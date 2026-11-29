@@ -87,6 +87,7 @@ try {
   }
   const invoice = await db.invoice.create({ data: { customer_id: users.get("Customer").user_id, departure_id: confirmed.departure_id,
     payment_code: "SMOKE1", total_amount: "500000", expires_at: new Date("2029-12-31") } });
+  await database.sql.query("UPDATE invoices SET created_at = '2026-10-12T18:00:00Z'::timestamptz WHERE invoice_id = $1", [invoice.invoice_id]);
   await startServer(process.env.UPSTASH_REDIS_REST_TOKEN);
   const guest = new BrowserSession();
   assert.equal((await guest.request("/api/account/me")).status, 401);
@@ -146,13 +147,30 @@ try {
         assert.match(portal.headers.get("cache-control"), /no-store/);
         const html = await portal.text();
         assert.ok(!html.includes(password_hash) && !html.includes(password));
-        if (group === "account" || group === "admin") assert.ok(html.includes("13/10/2026"), "Portal dates use Vietnam timezone on a UTC host");
-        if (group === "account" || group === "admin") assert.ok(!html.includes("12/10/2026"), "Near-midnight UTC fixture must not render the previous day");
-        if (group === "account") assert.ok(html.includes('href="/#system-trailbus"'));
+        if (group === "account") {
+          assert.ok(html.includes("13/10/2026"), "Portal dates use Vietnam timezone on a UTC host");
+          assert.ok(!html.includes("12/10/2026"), "Near-midnight UTC fixture must not render the previous day");
+          assert.ok(html.includes('href="/#system-trailbus"'));
+        }
+        if (group === "admin") {
+          assert.ok(html.includes("Tổng quan"), "Admin portal renders Q04 dashboard");
+          assert.ok(!html.includes("12/10/2026"), "Admin portal must not leak UTC-shifted dates");
+        }
       }
+    }
+    for (const adminSubpath of ["/admin/audit", "/admin/settings"]) {
+      const sub = await browser.request(adminSubpath);
+      assert.equal(sub.status, role === "Admin" ? 200 : 403, `${role}${adminSubpath}`);
+      if (sub.status === 200) assert.match(sub.headers.get("cache-control"), /no-store/);
     }
     sessions.set(role, browser);
   }
+  const vnRevenueRes = await sessions.get("Admin").request("/api/admin/reports/revenue?from_date=2026-10-13&to_date=2026-10-13&group_by=day");
+  assert.equal(vnRevenueRes.status, 200);
+  const vnRevenue = await vnRevenueRes.json();
+  const utcDayRevenue = await (await sessions.get("Admin").request("/api/admin/reports/revenue?from_date=2026-10-12&to_date=2026-10-12&group_by=day")).json();
+  assert.equal(vnRevenue.data.totals.pending, 1, "Q04 dashboard groups near-midnight UTC invoices into Vietnam date");
+  assert.equal(utcDayRevenue.data.totals.pending, 0, "Near-midnight UTC invoice must not count on previous UTC day");
   console.log("PASS: five-role login, secure cookies, current identity, Proxy route groups");
   const customer = sessions.get("Customer");
   for (const target of ["/admin", "/staff/login", "/auth/continue", "//evil.test", "https://evil.test", "/%61dmin"]) {
