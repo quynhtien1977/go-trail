@@ -54,7 +54,7 @@ export async function fetchPublicTrips(params?: {
   pageSize?: number;
   q?: string;
   city?: string;
-}): Promise<Page<TripSummaryDto>> {
+}, signal?: AbortSignal): Promise<Page<TripSummaryDto>> {
   const query = new URLSearchParams();
   if (params?.page) query.set("page", String(params.page));
   if (params?.pageSize) query.set("pageSize", String(params.pageSize));
@@ -65,6 +65,7 @@ export async function fetchPublicTrips(params?: {
     method: "GET",
     headers: { Accept: "application/json" },
     cache: "no-store",
+    signal,
   });
 
   if (!res.ok) {

@@ -369,7 +369,7 @@ export default function Home() {
         {/* =========================================================================
             8. SECTION FAQ (NHỮNG CÂU HỎI THƯỜNG GẶP - HOTLINE CỦA TEAM)
             ========================================================================= */}
-        <section className="section-faq bg-[#EEEEEE] py-16 px-4 sm:px-8">
+        <section id="faq" className="section-faq scroll-mt-[126px] bg-[#EEEEEE] py-16 px-4 sm:px-8">
           <div className="max-w-[1280px] mx-auto">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
               {/* Left Column: Title and Hotline của team */}
@@ -388,6 +388,10 @@ export default function Home() {
                   >
                     0972699242
                   </a>
+                </p>
+                <p id="booking-policy" className="scroll-mt-[126px] text-sm leading-relaxed text-neutral-700">
+                  Vé đã thanh toán không áp dụng hủy, hoàn hoặc chuyển chuyến. Chỗ chưa thanh toán
+                  được giữ đến thời hạn ghi trên hóa đơn.
                 </p>
               </div>
 
