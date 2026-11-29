@@ -2,6 +2,13 @@ import { z } from "zod";
 
 export const singleLine = (max: number) => z.string().trim().min(1).max(max).regex(/^[^\u0000-\u001f\u007f<>]+$/u);
 const content = z.string().trim().min(1).max(10000).regex(/^[^\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f<>]+$/u);
+export const tripDifficultyLevels = ["1", "2", "3", "4", "5"] as const;
+export const tripDifficultyLevelSchema = z.string().trim().pipe(z.enum(tripDifficultyLevels));
+export type TripDifficultyLevel = z.infer<typeof tripDifficultyLevelSchema>;
+export const tripTagLimits = { count: 6, length: 60 } as const;
+export const tripTagsSchema = z.array(singleLine(tripTagLimits.length)).max(tripTagLimits.count)
+  .refine((tags) => new Set(tags.map((tag) => tag.normalize("NFC").toLowerCase())).size === tags.length);
+
 const fields = {
   name: singleLine(200), city: singleLine(100), district: singleLine(100).nullish(),
   location_name: singleLine(200), difficulty_level: singleLine(100).nullish(),
