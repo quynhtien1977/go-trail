@@ -191,7 +191,7 @@ export function TripHeroSection({
                 <div className="pt-0.5">
                   {trip.difficulty_level ? (
                     <span className="inline-block px-2.5 py-0.5 bg-neutral-100 text-neutral-800 font-bold rounded text-[13px]">
-                      Cấp độ {trip.difficulty_level}
+                      Cấp độ {trip.difficulty_level}/5
                     </span>
                   ) : (
                     <span className="text-neutral-500 text-[13px] italic">

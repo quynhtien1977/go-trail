@@ -7,63 +7,12 @@ import type {
   TripInput,
   TripPatch,
 } from "@/schemas/catalog";
-import toursData from "./fixtures/gotrail-tours.json";
-
 import { getLegacyMediaUrl } from "@/lib/legacy-media";
 
 export const FALLBACK_TRIP_IMAGE = getLegacyMediaUrl(
   "shared-bus-background",
   "https://anqtlegcsrqzqenytrjo.supabase.co/storage/v1/object/public/gotrail-media/site/banners/d7cf75bcc0e815c69d0988e6cdee4add198766fc1dbac81e8c408049ccad1db8.webp"
 );
-
-interface FixtureTour {
-  slug: string;
-  link: string;
-  tags?: string[];
-  time?: string;
-  difficultyIcon?: string;
-}
-
-const fixtureMap = new Map<string, FixtureTour>();
-for (const item of toursData as FixtureTour[]) {
-  if (item.link) {
-    fixtureMap.set(item.link.trim(), item);
-    // Also map normalized key without trailing slash
-    fixtureMap.set(item.link.trim().replace(/\/+$/, ""), item);
-  }
-  if (item.slug) {
-    fixtureMap.set(item.slug.trim(), item);
-  }
-}
-
-/**
- * Maps a trip to display tags and difficulty icon based on its source_url or slug,
- * with graceful fallback for manual / custom trips. Images come from the API's cover_image_url.
- */
-export function getTripMedia(trip: { source_url?: string | null; name?: string }): {
-  tags: string[];
-  difficultyIcon: string;
-} {
-  if (trip.source_url) {
-    const rawUrl = trip.source_url.trim();
-    const matched =
-      fixtureMap.get(rawUrl) || fixtureMap.get(rawUrl.replace(/\/+$/, ""));
-    if (matched) {
-      return {
-        tags: (matched.tags || []).filter(
-          (t) => !t.toLowerCase().includes("chinh phục")
-        ),
-        difficultyIcon: matched.difficultyIcon || "/ref/i-do-kho-2.svg",
-      };
-    }
-  }
-
-  // Fallback for manual or unmatched trips
-  return {
-    tags: ["Trekking", "Xe bus khứ hồi", "Leader dẫn đoàn"],
-    difficultyIcon: "/ref/i-do-kho-2.svg",
-  };
-}
 
 /**
  * Formats Decimal/string VND amount into readable Vietnamese currency format.

@@ -3,11 +3,13 @@
 import { useState, useEffect, useTransition, useRef } from "react";
 import Link from "next/link";
 import type { Role } from "@/schemas/auth";
+import { tripDifficultyLevels, tripDifficultyLevelSchema, tripTagLimits, tripTagsSchema } from "@/schemas/catalog";
 import type {
   TripSummaryDto,
   PickupDto,
   TripInput,
   TripPatch,
+  TripDifficultyLevel,
   Page,
 } from "@/schemas/catalog";
 import {
@@ -1078,19 +1080,68 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
 // MODALS
 // ---------------------------------------------------------------------------
 
+function TripDifficultyField({ id, value, onChange }: {
+  id: string;
+  value: TripDifficultyLevel | null;
+  onChange: (value: TripDifficultyLevel | null) => void;
+}) {
+  return (
+    <div className="space-y-1">
+      <label htmlFor={id} className="font-bold text-neutral-800">Cấp độ khó</label>
+      <select
+        id={id}
+        value={value ?? ""}
+        onChange={(e) => onChange(tripDifficultyLevelSchema.safeParse(e.target.value).data ?? null)}
+        className="w-full px-3 py-2 rounded-lg border border-neutral-300"
+      >
+        <option value="">Chưa xác minh</option>
+        {tripDifficultyLevels.map((level) => <option key={level} value={level}>Cấp độ {level}/5</option>)}
+      </select>
+    </div>
+  );
+}
+
+function TripTagsField({ id, value, onChange }: { id: string; value: string; onChange: (value: string) => void }) {
+  return (
+    <div className="space-y-1">
+      <label htmlFor={id} className="font-bold text-neutral-800">Nhãn tuyến (tùy chọn)</label>
+      <textarea
+        id={id}
+        aria-describedby={`${id}-hint`}
+        rows={3}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="w-full px-3 py-2 rounded-lg border border-neutral-300"
+      />
+      <p id={`${id}-hint`} className="text-xs text-neutral-600">
+        Mỗi dòng một nhãn. Tối đa {tripTagLimits.count} nhãn, {tripTagLimits.length} ký tự mỗi nhãn.
+      </p>
+    </div>
+  );
+}
+
+function tagsFromDraft(draft: string): string[] {
+  const result = tripTagsSchema.safeParse(draft.split("\n").map((tag) => tag.trim()).filter(Boolean));
+  if (!result.success) {
+    throw new Error(`Nhập tối đa ${tripTagLimits.count} nhãn không trùng nhau, mỗi nhãn tối đa ${tripTagLimits.length} ký tự văn bản.`);
+  }
+  return result.data;
+}
+
 function CreateTripModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
   const [form, setForm] = useState<TripInput>({
     name: "",
     city: "",
     district: "",
     location_name: "",
-    difficulty_level: "",
+    difficulty_level: null,
     length_km: "10.00",
     peak_height_m: null,
     base_price: "500000",
     description: "",
     schedule_content: "",
   });
+  const [tagDraft, setTagDraft] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -1156,7 +1207,8 @@ function CreateTripModal({ onClose, onSuccess }: { onClose: () => void; onSucces
         city: form.city.trim(),
         district: form.district?.trim() || null,
         location_name: form.location_name.trim(),
-        difficulty_level: form.difficulty_level?.trim() || null,
+        difficulty_level: form.difficulty_level ?? null,
+        tags: tagsFromDraft(tagDraft),
         length_km: form.length_km.trim(),
         peak_height_m: form.peak_height_m ? Number(form.peak_height_m) : null,
         base_price: form.base_price.trim(),
@@ -1304,19 +1356,11 @@ function CreateTripModal({ onClose, onSuccess }: { onClose: () => void; onSucces
               />
             </div>
 
-            <div className="space-y-1">
-              <label htmlFor="create-difficulty" className="font-bold text-neutral-800">
-                Cấp độ khó
-              </label>
-              <input
-                id="create-difficulty"
-                type="text"
-                value={form.difficulty_level || ""}
-                onChange={(e) => setForm({ ...form, difficulty_level: e.target.value })}
-                placeholder="VD: Cấp 3 hoặc Trung bình"
-                className="w-full px-3 py-2 rounded-lg border border-neutral-300"
-              />
-            </div>
+            <TripDifficultyField
+              id="create-difficulty"
+              value={form.difficulty_level ?? null}
+              onChange={(value) => setForm({ ...form, difficulty_level: value })}
+            />
 
             <div className="space-y-1">
               <label htmlFor="create-base-price" className="font-bold text-neutral-800">
@@ -1334,6 +1378,7 @@ function CreateTripModal({ onClose, onSuccess }: { onClose: () => void; onSucces
             </div>
           </div>
 
+          <TripTagsField id="create-tags" value={tagDraft} onChange={setTagDraft} />
           <div className="space-y-1">
             <label htmlFor="create-description" className="font-bold text-neutral-800">
               Mô tả cung đường dã ngoại *
@@ -1401,7 +1446,8 @@ function EditTripModal({
   const [locationName, setLocationName] = useState(trip.location_name);
   const [lengthKm, setLengthKm] = useState(trip.length_km);
   const [basePrice, setBasePrice] = useState(trip.base_price);
-  const [difficultyLevel, setDifficultyLevel] = useState(trip.difficulty_level || "");
+  const [difficultyLevel, setDifficultyLevel] = useState(trip.difficulty_level);
+  const [tagDraft, setTagDraft] = useState(trip.tags.join("\n"));
   const [peakHeight, setPeakHeight] = useState<number | string>(trip.peak_height_m ?? "");
 
   const [submitting, setSubmitting] = useState(false);
@@ -1471,9 +1517,9 @@ function EditTripModal({
       if (locationName.trim() !== trip.location_name) patch.location_name = locationName.trim();
       if (lengthKm.trim() !== trip.length_km) patch.length_km = lengthKm.trim();
       if (basePrice.trim() !== trip.base_price) patch.base_price = basePrice.trim();
-      if ((difficultyLevel.trim() || null) !== trip.difficulty_level) {
-        patch.difficulty_level = difficultyLevel.trim() || null;
-      }
+      if (difficultyLevel !== trip.difficulty_level) patch.difficulty_level = difficultyLevel;
+      const tags = tagsFromDraft(tagDraft);
+      if (tags.length !== trip.tags.length || tags.some((tag, index) => tag !== trip.tags[index])) patch.tags = tags;
       const newHeight = peakHeight === "" ? null : Number(peakHeight);
       if (newHeight !== trip.peak_height_m) patch.peak_height_m = newHeight;
 
@@ -1613,19 +1659,7 @@ function EditTripModal({
               />
             </div>
 
-            <div className="space-y-1">
-              <label htmlFor="edit-difficulty" className="font-bold text-neutral-800">
-                Độ khó (tùy chọn)
-              </label>
-              <input
-                id="edit-difficulty"
-                type="text"
-                value={difficultyLevel}
-                onChange={(e) => setDifficultyLevel(e.target.value)}
-                placeholder="VD: Dễ, Trung bình, Khó"
-                className="w-full px-3 py-2 rounded-lg border border-neutral-300"
-              />
-            </div>
+            <TripDifficultyField id="edit-difficulty" value={difficultyLevel} onChange={setDifficultyLevel} />
 
             <div className="space-y-1">
               <label htmlFor="edit-peak-height" className="font-bold text-neutral-800">
@@ -1642,6 +1676,7 @@ function EditTripModal({
             </div>
           </div>
 
+          <TripTagsField id="edit-tags" value={tagDraft} onChange={setTagDraft} />
           <div className="flex items-center justify-end gap-3 pt-4 border-t border-neutral-200">
             <button
               type="button"

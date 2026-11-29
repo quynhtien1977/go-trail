@@ -77,6 +77,8 @@ try {
   assert.equal(trip.length_km, "8.50");
   assert.deepEqual(trip.media, []);
   assert.equal(trip.cover_image_url, null);
+  assert.deepEqual(trip.tags, []);
+  assert.equal(trip.difficulty_level, null);
   check(await request(`/api/trips/${trip.trip_id}`), 200);
   const list = await request("/api/trips?q=HTTP&pageSize=1");
   check(list, 200);
@@ -95,9 +97,21 @@ try {
     body: JSON.stringify({ name: "Rejected" }) }, manager), 403, "FORBIDDEN");
   console.log("PASS: all roles, signed spoofed role and foreign-Origin writes are rejected by real server handlers.");
 
-  const updated = await request(`/api/staff/trips/${trip.trip_id}`, { method: "PATCH", body: JSON.stringify({ base_price: "650000" }) }, admin);
+  check(await request(`/api/staff/trips/${trip.trip_id}`, { method: "PATCH",
+    body: JSON.stringify({ difficulty_level: "99" }) }, admin), 422, "INVALID_INPUT");
+  const metadata = { tags: ["Trekking rừng suối", "Đỉnh La Bàn"], difficulty_level: "2" };
+  const updated = await request(`/api/staff/trips/${trip.trip_id}`, { method: "PATCH",
+    body: JSON.stringify({ base_price: "650000", ...metadata }) }, admin);
   check(updated, 200);
   assert.equal(updated.body.data.base_price, "650000");
+  const refreshed = await request("/api/trips?q=HTTP&pageSize=1");
+  const detail = await request(`/api/trips/${trip.trip_id}`);
+  check(refreshed, 200);
+  check(detail, 200);
+  for (const data of [updated.body.data, refreshed.body.data.items[0], detail.body.data]) {
+    assert.deepEqual(data.tags, metadata.tags);
+    assert.equal(data.difficulty_level, metadata.difficulty_level);
+  }
   assert.equal(await database.client.auditLog.count({ where: { action: "TripPriceChanged" } }), 1);
   const pickupResult = await request(`/api/staff/trips/${trip.trip_id}/pickups`, { method: "POST", body: JSON.stringify({ name: "Điểm đón", address: "Địa chỉ tham khảo" }) }, manager);
   check(pickupResult, 201);

@@ -3,7 +3,7 @@ import type { z } from "zod";
 import { inTransaction, type Database, type Transaction } from "@/server/repositories/database";
 import * as catalog from "@/server/repositories/catalog";
 import { catalogQuerySchema, pageQuerySchema, createTripSchema, updateTripSchema,
-  createPickupSchema, updatePickupSchema, type TripDto, type TripSummaryDto,
+  createPickupSchema, updatePickupSchema, tripDifficultyLevelSchema, type TripDto, type TripSummaryDto,
   type DepartureDto, type Page } from "@/schemas/catalog";
 import { requireActor, requireRole, type Actor, type AuthDatabase } from "@/server/auth/authorization";
 import { writeAudit } from "@/server/audit";
@@ -19,8 +19,9 @@ function assertId(id: number) {
   if (!Number.isInteger(id) || id < 1 || id > 2147483647) throw new AppError("INVALID_INPUT", 422);
 }
 function summary(row: catalog.TripSummaryRow): TripSummaryDto {
-  const { media, ...fields } = row;
-  return { ...fields, base_price: row.base_price.toFixed(0), length_km: row.length_km.toFixed(2),
+  const { media, difficulty_level, ...fields } = row;
+  return { ...fields, difficulty_level: tripDifficultyLevelSchema.safeParse(difficulty_level).data ?? null,
+    base_price: row.base_price.toFixed(0), length_km: row.length_km.toFixed(2),
     cover_image_url: media.find(item => item.placement === "Cover")?.storage_url ?? null };
 }
 function tripDto(row: catalog.TripRow): TripDto {

@@ -4,7 +4,9 @@ import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight, Search, RefreshCw, MapPin, AlertCircle } from "lucide-react";
 import type { TripSummaryDto } from "@/schemas/catalog";
-import { fetchPublicTrips, getTripMedia, formatVnd, FALLBACK_TRIP_IMAGE } from "@/lib/catalog-client";
+import { fetchPublicTrips, formatVnd, FALLBACK_TRIP_IMAGE } from "@/lib/catalog-client";
+
+const defaultTripTags = ["Xe bus khứ hồi", "Leader dẫn đoàn"];
 
 interface TrailbusCarouselProps {
   initialCity?: string | null;
@@ -261,7 +263,7 @@ export function TrailbusCarousel({ initialCity = null, onCitySelect }: TrailbusC
           }}
         >
           {trips.map((trip) => {
-            const media = getTripMedia(trip);
+            const tags = trip.tags.length > 0 ? trip.tags : defaultTripTags;
             return (
               <div
                 key={trip.trip_id}
@@ -292,19 +294,17 @@ export function TrailbusCarousel({ initialCity = null, onCitySelect }: TrailbusC
                     </h3>
 
                     {/* Tour Tags */}
-                    {media.tags && media.tags.length > 0 && (
-                      <div className="flex flex-wrap gap-[7px] mb-5">
-                        {media.tags.map((tag, idx) => (
-                          <span
-                            key={idx}
-                            className="inline-flex items-center gap-[7px] px-2.5 py-1 rounded-[5px] bg-[#E6EAF0] text-black text-[14px] font-bold"
-                          >
-                            <img src="/ref/i-check.svg" alt="check" className="w-4 h-4" />
-                            <span>{tag}</span>
-                          </span>
-                        ))}
-                      </div>
-                    )}
+                    <div className="flex flex-wrap gap-[7px] mb-5">
+                      {tags.map((tag) => (
+                        <span
+                          key={tag}
+                          className="inline-flex items-center gap-[7px] px-2.5 py-1 rounded-[5px] bg-[#E6EAF0] text-black text-[14px] font-bold"
+                        >
+                          <img src="/ref/i-check.svg" alt="" className="w-4 h-4 shrink-0" />
+                          <span className="break-all">{tag}</span>
+                        </span>
+                      ))}
+                    </div>
 
                     {/* Tour Info */}
                     <div className="space-y-2 text-[15px] font-medium text-black pb-5 border-b border-[#ccc]">
@@ -327,12 +327,12 @@ export function TrailbusCarousel({ initialCity = null, onCitySelect }: TrailbusC
                         <span className="flex items-center gap-2">
                           <strong>Độ khó: </strong>
                           <span>
-                            {trip.difficulty_level ? `Cấp độ ${trip.difficulty_level}` : "Đang cập nhật"}
+                            {trip.difficulty_level ? `Cấp độ ${trip.difficulty_level}/5` : "Đang cập nhật"}
                           </span>
-                          {trip.difficulty_level && media.difficultyIcon && (
+                          {trip.difficulty_level && (
                             <img
-                              src={media.difficultyIcon}
-                              alt="dokho"
+                              src={`/ref/i-do-kho-${trip.difficulty_level}.svg`}
+                              alt=""
                               className="h-[14px] w-auto inline-block"
                             />
                           )}
