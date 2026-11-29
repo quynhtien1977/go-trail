@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import {
-  AccountClientError, DEMO_ACCOUNTS, ROLES, accountActions, applyAccessPatch, createDemoAccountSource, customerClient,
-  customerSearchParams, describeFailure, describeResponsible, describeTicket, directoryCapabilities, filterAccounts,
+  AccountClientError, ROLES, accountActions, customerClient,
+  customerSearchParams, describeFailure, describeResponsible, describeTicket, directoryCapabilities,
   formatDate, formatVnd, initials, roleLabel, roleOptions, updateAccountAccess,
 } from "../src/lib/customer-account-ui.ts";
+import { DEMO_ACCOUNTS, applyAccessPatch, createDemoAccountSource, filterAccounts } from "./helpers/account-demo.ts";
 
 const row = (overrides = {}) => ({
   user_id: 1, full_name: "Nguyễn Văn An", email: "an@gotrail.vn", phone: "0900000000", role: "Customer",
