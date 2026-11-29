@@ -1,32 +1,73 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useSession } from "next-auth/react";
 import { AlertTriangle, CalendarDays, CircleAlert, PackageX, RefreshCw } from "lucide-react";
-import { Notice, Tag, buttonOutline, smallButton } from "@/components/accounts/ui-parts";
+import { Notice, SkeletonRows, Tag, buttonOutline, smallButton } from "@/components/accounts/ui-parts";
 import { useLoad } from "@/components/accounts/use-load";
 import { cn } from "@/lib/utils";
 import { describeFailure, formatCount } from "@/lib/customer-account-ui";
 import {
-  DASHBOARD_PERIODS, dailySeries, dashboardClient, formatIsoDate, formatMillions, formatMoney, formatShortDate, growth, percent,
-  periodRange, previousRange, routeBreakdown, type DashboardPeriod, type RevenueReport, type StaffDashboard,
+  DASHBOARD_PERIODS, dailySeries, dashboardClient, formatIsoDate, formatMillions, formatMoney, formatShortDate, growth,
+  isUnauthorizedError, isUnauthorizedLoad, parseVnd, percent, periodRange, previousRange, ratioPercent, routeBreakdown,
+  watchUnauthorized, type DashboardPeriod, type RevenueReport, type StaffDashboard,
 } from "@/lib/admin-insights-ui";
 import type { Page, TripSummaryDto } from "@/schemas/catalog";
 
-// Q04 dashboard (Stitch "Q04 - Dashboard") on the SCRUM-45/46 APIs: ticket revenue = Paid invoices only (PRD 7.3).
+// Q04 dashboard (Stitch "Q04 - Dashboard") on the SCRUM-45/46 APIs: revenue is grouped by payment receipt date; paid invoice counts follow creation date (PRD 7.3).
 export function AdminDashboard() {
+  const { data: session, status: sessionStatus } = useSession();
+  const [revokedKey, setRevokedKey] = useState<string | null>(null);
+  const actorKey = sessionStatus === "authenticated" && session?.user
+    ? `${session.user.user_id}:${session.user.auth_version}`
+    : null;
+
+  if (revokedKey !== null && (sessionStatus === "unauthenticated" || (actorKey !== null && revokedKey !== actorKey))) {
+    setRevokedKey(null);
+  }
+
+  const handleUnauthorized = useCallback((failedActorKey: string) => {
+    setRevokedKey((current) => (actorKey && failedActorKey === actorKey ? actorKey : current));
+  }, [actorKey]);
+
+  if (sessionStatus === "loading") return <SkeletonRows />;
+  if (sessionStatus !== "authenticated" || !session?.user || !actorKey || revokedKey === actorKey) {
+    return (
+      <Notice tone="danger" title="Phiên đăng nhập đã kết thúc"
+        action={<Link href="/staff/login?callbackUrl=/admin" className={buttonOutline}>Đăng nhập lại</Link>}>
+        Vui lòng đăng nhập lại để tiếp tục xem số liệu quản trị.
+      </Notice>
+    );
+  }
+  if (session.user.role !== "Admin") {
+    return (
+      <Notice tone="danger" title="Bạn không có quyền xem bảng điều khiển">
+        Trang này chỉ dành cho quản trị viên.
+      </Notice>
+    );
+  }
+
+  return <AdminDashboardView key={actorKey} actorKey={actorKey} onUnauthorized={handleUnauthorized} />;
+}
+
+function AdminDashboardView({ actorKey, onUnauthorized }: { actorKey: string; onUnauthorized: (actorKey: string) => void }) {
   const [period, setPeriod] = useState<DashboardPeriod>("month");
   const [now, setNow] = useState(() => new Date());
   const range = periodRange(period, now);
   const previous = previousRange(range);
+  const reportUnauthorized = useCallback(() => onUnauthorized(actorKey), [onUnauthorized, actorKey]);
 
-  const load = useLoad<Loaded>(JSON.stringify(["admin-dashboard", range]), async (signal) => {
+  const load = useLoad<Loaded>(JSON.stringify(["admin-dashboard", actorKey, range]), async (signal) => {
     const [daily, byTrip, prior, operations, trips] = await Promise.all([
-      dashboardClient.revenue(range, "day", signal),
-      dashboardClient.revenue(range, "trip", signal),
-      dashboardClient.revenue(previous, "day", signal),
-      dashboardClient.operations(range, signal),
-      dashboardClient.trips(signal).catch(() => null), // names only; fall back to "Tuyến #id"
+      watchUnauthorized(dashboardClient.revenue(range, "day", signal), signal, reportUnauthorized),
+      watchUnauthorized(dashboardClient.revenue(range, "trip", signal), signal, reportUnauthorized),
+      watchUnauthorized(dashboardClient.revenue(previous, "day", signal), signal, reportUnauthorized),
+      watchUnauthorized(dashboardClient.operations(range, signal), signal, reportUnauthorized),
+      watchUnauthorized(dashboardClient.trips(signal), signal, reportUnauthorized).catch((cause) => {
+        if (isUnauthorizedError(cause)) throw cause;
+        return null;
+      }), // names only; fall back to "Tuyến #id"
     ]);
     return { daily, byTrip, prior, operations, trips };
   });
@@ -34,6 +75,14 @@ export function AdminDashboard() {
   const refresh = () => { setNow(new Date()); load.reload(); };
   const state = load.state;
   const data = state.phase === "ready" ? state.data : undefined;
+  const unauthorized = isUnauthorizedLoad(state);
+  const isError = state.phase === "error" && !unauthorized;
+
+  useEffect(() => {
+    if (unauthorized) reportUnauthorized();
+  }, [unauthorized, reportUnauthorized]);
+
+  if (unauthorized) return null;
 
   return (
     <div className="space-y-6">
@@ -62,25 +111,29 @@ export function AdminDashboard() {
         </p>
       </div>
 
-      {state.phase === "error" && (() => {
+      {isError && (() => {
         const failure = describeFailure(state.code, state.status);
         return (
           <Notice tone="danger" title={failure.title === "Không tìm thấy tài khoản" ? "Không tải được số liệu" : failure.title}
-            action={failure.retryable || state.status >= 500 || state.status === 0
-              ? <button type="button" onClick={refresh} className={buttonOutline}>Thử lại</button> : undefined}>
+            action={failure.signIn
+              ? <Link href="/staff/login?callbackUrl=/admin" className={buttonOutline}>Đăng nhập lại</Link>
+              : (failure.retryable || state.status >= 500 || state.status === 0
+                ? <button type="button" onClick={refresh} className={buttonOutline}>Thử lại</button> : undefined)}>
             {state.status >= 500 || state.status === 0 ? "Máy chủ báo cáo chưa phản hồi. Vui lòng thử lại." : failure.detail}
           </Notice>
         );
       })()}
 
-      <Kpis data={data} />
+      <Kpis data={data} isError={isError} />
 
       <section aria-labelledby="todo-heading">
         <div className="mb-3 flex items-center justify-between gap-2">
           <h2 id="todo-heading" className="text-base font-bold">Cần xử lý</h2>
           {data && <Tag tone="neutral">{todoCount(data) > 0 ? `${todoCount(data)} mục chờ xử lý` : "Không có mục nào"}</Tag>}
         </div>
-        {!data ? <div className="h-24 animate-pulse rounded-[5px] border border-[#E0E0E0] bg-white" /> : (
+        {isError ? (
+          <SectionUnavailable onRetry={refresh} />
+        ) : !data ? <div role="status" aria-label="Đang tải" className="h-24 animate-pulse rounded-[5px] border border-[#E0E0E0] bg-white" /> : (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <AlertCard tone={data.daily.totals.needs_review_count > 0 ? "warning" : "ok"} icon="review"
               title={data.daily.totals.needs_review_count > 0 ? `${data.daily.totals.needs_review_count} thanh toán cần rà soát` : "Không có thanh toán cần rà soát"}
@@ -100,15 +153,17 @@ export function AdminDashboard() {
         )}
       </section>
 
-      <RevenueChart data={data} range={range} />
+      <RevenueChart data={data} range={range} isError={isError} onRetry={refresh} />
 
       <section aria-labelledby="routes-heading" className="rounded-[5px] border border-[#E0E0E0] bg-white p-4">
         <div className="mb-4 flex items-center justify-between border-b border-[#E0E0E0] pb-3">
           <h2 id="routes-heading" className="text-sm font-bold">Doanh thu theo tuyến</h2>
           <span className="text-xs text-[#5C636A]">Top tuyến trong kỳ</span>
         </div>
-        {!data ? <div className="h-40 animate-pulse rounded-[5px] bg-neutral-100" /> : (() => {
-          const total = Number(data.byTrip.totals.ticket_revenue);
+        {isError ? (
+          <SectionUnavailable compact onRetry={refresh} />
+        ) : !data ? <div role="status" aria-label="Đang tải" className="h-40 animate-pulse rounded-[5px] bg-neutral-100" /> : (() => {
+          const totalRevenue = data.byTrip.totals.ticket_revenue;
           const names = new Map((data.trips?.items ?? []).map((trip) => [trip.trip_id, trip.name]));
           const rows = routeBreakdown(data.byTrip, names);
           if (rows.length === 0) return <p className="py-6 text-center text-sm text-[#5C636A]">Chưa có doanh thu vé trong kỳ này.</p>;
@@ -122,15 +177,16 @@ export function AdminDashboard() {
                       <span className="shrink-0 font-bold tabular-nums">{formatMoney(route.amount)}</span>
                     </div>
                     <div className="h-1.5 overflow-hidden rounded-[2px] bg-neutral-100">
-                      <div className={cn("h-full", route.other ? "bg-neutral-400" : "bg-[#186734]")} style={{ width: `${total ? (route.amount / total) * 100 : 0}%` }} />
+                      <div className={cn("h-full", route.other ? "bg-neutral-400" : "bg-[#186734]")}
+                        style={{ width: `${ratioPercent(route.amount, totalRevenue)}%` }} />
                     </div>
-                    <p className="text-xs text-[#5C636A]">{percent(route.amount, total)}</p>
+                    <p className="text-xs text-[#5C636A]">{percent(route.amount, totalRevenue)}</p>
                   </li>
                 ))}
               </ul>
               <div className="mt-4 flex items-center justify-between border-t border-[#E0E0E0] pt-3 text-xs">
                 <span className="font-medium text-[#5C636A]">Tổng doanh thu vé</span>
-                <span className="font-bold tabular-nums">{formatMoney(total)}</span>
+                <span className="font-bold tabular-nums">{formatMoney(totalRevenue)}</span>
               </div>
             </>
           );
@@ -146,7 +202,26 @@ function todoCount(data: Loaded) {
   return [data.daily.totals.needs_review_count > 0, (data.operations.warehouse_low_stock_now?.items.length ?? 0) > 0].filter(Boolean).length;
 }
 
-function Kpis({ data }: { data?: Loaded }) {
+function SectionUnavailable({ onRetry, compact }: { onRetry: () => void; compact?: boolean }) {
+  return (
+    <div className={cn("flex flex-col items-center justify-center gap-2 rounded-[5px] border border-[#E0E0E0] bg-[#FAFAFA] text-center",
+      compact ? "py-8" : "py-6")}>
+      <p className="text-sm text-[#5C636A]">Không tải được dữ liệu cho mục này.</p>
+      <button type="button" onClick={onRetry} className={cn(buttonOutline, smallButton)}>Thử lại</button>
+    </div>
+  );
+}
+
+function Kpis({ data, isError }: { data?: Loaded; isError: boolean }) {
+  if (isError) {
+    return (
+      <section aria-label="Chỉ số chính" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {["Doanh thu vé", "Vé hợp lệ", "Chuyến khởi hành", "Tỷ lệ lấp đầy"].map((label) => (
+          <Kpi key={label} label={label} value="—" helper="Không tải được dữ liệu" />
+        ))}
+      </section>
+    );
+  }
   if (!data) {
     return (
       <div role="status" aria-label="Đang tải số liệu" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -155,28 +230,37 @@ function Kpis({ data }: { data?: Loaded }) {
     );
   }
   const totals = data.daily.totals;
-  const revenue = Number(totals.ticket_revenue);
-  const change = growth(revenue, Number(data.prior.totals.ticket_revenue));
+  const change = growth(totals.ticket_revenue, data.prior.totals.ticket_revenue);
   const ops = data.operations.operations;
   return (
     <section aria-label="Chỉ số chính" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
       <Kpi label="Doanh thu vé" value={formatMoney(totals.ticket_revenue)}
-        helper={`${formatCount(totals.paid)} hóa đơn đã thanh toán${change ? ` · ${change} so với kỳ trước` : ""}`} />
+        helper={`${formatCount(totals.paid)} hóa đơn tạo trong kỳ hiện đã thanh toán${change ? ` · ${change} so với kỳ trước` : ""}`} />
       <Kpi label="Vé hợp lệ" value={`${formatCount(data.operations.passengers?.valid_tickets ?? 0)} vé`}
         helper={`${formatCount(data.operations.passengers?.checked_in ?? 0)} đã check-in · chuyến khởi hành trong kỳ`} />
       <Kpi label="Chuyến khởi hành" value={`${formatCount(ops.departures)} chuyến`} helper={`${formatCount(ops.vehicles)} xe · ${formatCount(ops.staff)} nhân sự`} />
       <Kpi label="Tỷ lệ lấp đầy" value={percent(ops.seats_sold, ops.seats)} helper={`${formatCount(ops.seats_sold)}/${formatCount(ops.seats)} ghế đã bán`} accent />
       <p className="text-xs text-[#5C636A] sm:col-span-2 xl:col-span-4">
-        Thực nhận {formatMoney(totals.received)} · chuyển thừa {formatMoney(totals.surplus)} (theo dõi ở đối soát, không cộng vào doanh thu vé).
+        Doanh thu vé và thực nhận tính theo ngày ghi nhận thanh toán; số hóa đơn đã thanh toán tính theo ngày tạo hóa đơn. Thực nhận {formatMoney(totals.received)} · chuyển thừa {formatMoney(totals.surplus)} (theo dõi ở đối soát, không cộng vào doanh thu vé).
       </p>
     </section>
   );
 }
 
-function RevenueChart({ data, range }: { data?: Loaded; range: { from: string; to: string } }) {
+function RevenueChart({ data, range, isError, onRetry }: { data?: Loaded; range: { from: string; to: string }; isError: boolean; onRetry: () => void }) {
+  const zero = BigInt(0);
+  const one = BigInt(1);
+  const two = BigInt(2);
   const days = data ? dailySeries(range, data.daily) : [];
-  const max = Math.max(...days.map((day) => day.amount), 1);
-  const ticks = [1, 0.5].map((ratio) => max * ratio);
+  const maxAmount = days.reduce<bigint>((acc, day) => {
+    const value = parseVnd(day.amount);
+    return value > acc ? value : acc;
+  }, one);
+  const halfAmount = maxAmount / two;
+  const ticks = [
+    { key: "max", value: maxAmount, bottom: 100 },
+    { key: "half", value: halfAmount, bottom: ratioPercent(halfAmount, maxAmount) },
+  ];
   return (
     <section aria-labelledby="chart-heading" className="rounded-[5px] border border-[#E0E0E0] bg-white p-4 sm:p-5">
       <div className="mb-4 flex flex-col gap-2 border-b border-[#E0E0E0] pb-3 sm:flex-row sm:items-center sm:justify-between">
@@ -186,37 +270,43 @@ function RevenueChart({ data, range }: { data?: Loaded; range: { from: string; t
         </div>
         <p className="flex items-center gap-2 text-xs text-[#5C636A]"><span aria-hidden="true" className="size-3 rounded-[2px] bg-[#186734]" /> Doanh thu vé</p>
       </div>
-      {!data ? <div className="h-48 animate-pulse rounded-[5px] bg-neutral-100" /> : days.every((day) => day.amount === 0) ? (
-        <p className="py-12 text-center text-sm text-[#5C636A]">Chưa có doanh thu vé trong kỳ này.</p>
-      ) : (
-        <>
-          <div className="overflow-x-auto">
-            <div style={{ minWidth: Math.max(320, days.length * 18) }}>
-              <div className="relative flex h-48 items-end gap-1 border-b border-[#E0E0E0] pl-12">
-                {ticks.map((tick) => (
-                  <div key={tick} aria-hidden="true" className="absolute inset-x-0 border-t border-dashed border-neutral-200" style={{ bottom: `${(tick / max) * 100}%` }}>
-                    <span className="absolute -top-2 left-0 text-xs text-[#9CA3AF]">{formatMillions(tick)}</span>
-                  </div>
-                ))}
-                {days.map((day) => (
-                  <div key={day.date} className="group relative z-10 flex h-full flex-1 items-end justify-center">
-                    <div title={`${formatIsoDate(day.date)}: ${formatMoney(day.amount)}`}
-                      className="w-full max-w-[24px] rounded-t-[2px] bg-[#186734] transition-colors group-hover:bg-[#004E22]"
-                      style={{ height: `${Math.max((day.amount / max) * 100, day.amount > 0 ? 1 : 0)}%` }} />
-                  </div>
-                ))}
-              </div>
-              <div aria-hidden="true" className="flex justify-between pl-12 pt-2 text-xs text-[#9CA3AF]">
-                <span>{formatShortDate(range.from)}</span><span>{formatShortDate(range.to)}</span>
+      {isError ? (
+        <SectionUnavailable compact onRetry={onRetry} />
+      ) : !data ? <div role="status" aria-label="Đang tải" className="h-48 animate-pulse rounded-[5px] bg-neutral-100" />
+        : days.every((day) => parseVnd(day.amount) === zero) ? (
+          <p className="py-12 text-center text-sm text-[#5C636A]">Chưa có doanh thu vé trong kỳ này.</p>
+        ) : (
+          <>
+            <div className="overflow-x-auto">
+              <div className="pt-4" style={{ minWidth: Math.max(320, days.length * 18) }}>
+                <div className="relative flex h-48 items-end gap-1 border-b border-[#E0E0E0] pl-14">
+                  {ticks.map((tick) => (
+                    <div key={tick.key} aria-hidden="true" className="absolute inset-x-0 border-t border-dashed border-neutral-200" style={{ bottom: `${tick.bottom}%` }}>
+                      <span className="absolute -top-2 left-0 bg-white/90 pr-1.5 text-xs text-[#9CA3AF]">{formatMillions(tick.value)}</span>
+                    </div>
+                  ))}
+                  {days.map((day) => {
+                    const amount = parseVnd(day.amount);
+                    return (
+                      <div key={day.date} className="group relative z-10 flex h-full flex-1 items-end justify-center">
+                        <div title={`${formatIsoDate(day.date)}: ${formatMoney(day.amount)}`}
+                          className="w-full max-w-[24px] rounded-t-[2px] bg-[#186734] transition-colors group-hover:bg-[#004E22]"
+                          style={{ height: `${Math.max(ratioPercent(amount, maxAmount), amount > zero ? 1 : 0)}%` }} />
+                      </div>
+                    );
+                  })}
+                </div>
+                <div aria-hidden="true" className="flex justify-between pl-14 pt-2 text-xs text-[#9CA3AF]">
+                  <span>{formatShortDate(range.from)}</span><span>{formatShortDate(range.to)}</span>
+                </div>
               </div>
             </div>
-          </div>
-          <table className="sr-only">
-            <caption>Doanh thu theo ngày</caption>
-            <tbody>{days.map((day) => <tr key={day.date}><th>{formatIsoDate(day.date)}</th><td>{formatMoney(day.amount)}</td></tr>)}</tbody>
-          </table>
-        </>
-      )}
+            <table className="sr-only">
+              <caption>Doanh thu theo ngày</caption>
+              <tbody>{days.map((day) => <tr key={day.date}><th>{formatIsoDate(day.date)}</th><td>{formatMoney(day.amount)}</td></tr>)}</tbody>
+            </table>
+          </>
+        )}
     </section>
   );
 }

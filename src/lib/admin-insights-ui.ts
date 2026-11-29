@@ -5,7 +5,22 @@
 import type { Role } from "@/schemas/auth";
 import type { Page, TripSummaryDto } from "@/schemas/catalog";
 import { settingRanges } from "@/schemas/admin";
-import { ROLE_LABELS, STATUS_LABELS, formatCount, formatVnd, request, type AccountStatus } from "@/lib/customer-account-ui";
+import { AccountClientError, ROLE_LABELS, STATUS_LABELS, formatCount, formatVnd, request, type AccountStatus } from "@/lib/customer-account-ui";
+
+export function isUnauthorizedError(cause: unknown): boolean {
+  return cause instanceof AccountClientError && (cause.status === 401 || cause.code === "UNAUTHENTICATED");
+}
+
+export function isUnauthorizedLoad(state: { phase: string; status?: number; code?: string }): boolean {
+  return state.phase === "error" && (state.status === 401 || state.code === "UNAUTHENTICATED");
+}
+
+export function watchUnauthorized<T>(promise: Promise<T>, signal: AbortSignal, onUnauthorized: () => void): Promise<T> {
+  return promise.catch((cause) => {
+    if (!signal.aborted && isUnauthorizedError(cause)) onUnauthorized();
+    throw cause;
+  });
+}
 
 // ---------- Shared labels ----------
 
@@ -72,45 +87,92 @@ export type StaffDashboard = {
   revenue?: RevenueMetrics;
 };
 
-// Fills days without payments with 0 so the chart has one bar per day of the range.
-export function dailySeries(range: DateRange, report: RevenueReport): { date: string; amount: number }[] {
-  const byDay = new Map(report.groups.map((group) => [group.bucket, Number(group.ticket_revenue)]));
+const ZERO = BigInt(0);
+const TWO = BigInt(2);
+const TEN = BigInt(10);
+const THOUSAND = BigInt(1000);
+const FIFTY_K = BigInt(50_000);
+const HUNDRED_K = BigInt(100_000);
+
+export function parseVnd(value: string | number | bigint): bigint {
+  if (typeof value === "bigint") return value;
+  if (typeof value === "number") return Number.isFinite(value) ? BigInt(Math.trunc(value)) : ZERO;
+  const trimmed = value.trim();
+  if (!/^-?\d+$/.test(trimmed)) return ZERO;
+  return BigInt(trimmed);
+}
+
+export function sumVnd(values: readonly (string | number | bigint)[]): string {
+  return values.reduce<bigint>((total, item) => total + parseVnd(item), ZERO).toString();
+}
+
+export function ratioPercent(part: number | string | bigint, whole: number | string | bigint): number {
+  const divisor = parseVnd(whole);
+  if (divisor <= ZERO) return 0;
+  const dividend = parseVnd(part);
+  if (dividend <= ZERO) return 0;
+  if (dividend >= divisor) return 100;
+  return Number((dividend * THOUSAND) / divisor) / 10;
+}
+
+// Fills days without payments with "0" so the chart has one bar per day without losing VND integer precision.
+export function dailySeries(range: DateRange, report: RevenueReport): { date: string; amount: string }[] {
+  const byDay = new Map<string, bigint>();
+  for (const group of report.groups) {
+    if (!group.bucket) continue;
+    byDay.set(group.bucket, (byDay.get(group.bucket) ?? ZERO) + parseVnd(group.ticket_revenue));
+  }
   return Array.from({ length: daysBetween(range.from, range.to) }, (_, index) => {
     const date = addDays(range.from, index);
-    return { date, amount: byDay.get(date) ?? 0 };
+    return { date, amount: (byDay.get(date) ?? ZERO).toString() };
   });
 }
 
-export type RouteRevenue = { label: string; amount: number; other?: boolean };
-// Top `limit` trips by ticket revenue, the rest folded into "Các tuyến khác"; parts always add up to the total.
+export type RouteRevenue = { label: string; amount: string; other?: boolean };
+// Top `limit` trips by ticket revenue using exact BigInt comparisons; parts always add up to the total.
 export function routeBreakdown(report: RevenueReport, tripNames: ReadonlyMap<number, string>, limit = 4): RouteRevenue[] {
   const rows = report.groups
-    .map((group) => ({ id: Number(group.bucket), amount: Number(group.ticket_revenue) }))
-    .filter((row) => row.amount > 0)
-    .sort((a, b) => b.amount - a.amount);
-  const top = rows.slice(0, limit).map((row) => ({ label: tripNames.get(row.id) ?? `Tuyến #${row.id}`, amount: row.amount }));
-  const rest = sum(rows.slice(limit).map((row) => row.amount));
-  return rest > 0 ? [...top, { label: "Các tuyến khác", amount: rest, other: true }] : top;
+    .map((group) => ({ id: Number(group.bucket), amount: parseVnd(group.ticket_revenue) }))
+    .filter((row) => row.amount > ZERO)
+    .sort((a, b) => (b.amount > a.amount ? 1 : b.amount < a.amount ? -1 : 0));
+  const top = rows.slice(0, limit).map((row) => ({ label: tripNames.get(row.id) ?? `Tuyến #${row.id}`, amount: row.amount.toString() }));
+  const rest = rows.slice(limit).reduce((total, row) => total + row.amount, ZERO);
+  return rest > ZERO ? [...top, { label: "Các tuyến khác", amount: rest.toString(), other: true }] : top;
 }
 
 export function sum(values: readonly number[]): number {
   return values.reduce((total, value) => total + value, 0);
 }
-export function percent(part: number, whole: number): string {
-  if (whole <= 0) return "0%";
-  return `${(Math.round((part / whole) * 1000) / 10).toLocaleString("vi-VN")}%`;
+export function percent(part: number | string | bigint, whole: number | string | bigint): string {
+  const divisor = parseVnd(whole);
+  if (divisor <= ZERO) return "0%";
+  const dividend = parseVnd(part);
+  if (dividend <= ZERO) return "0%";
+  const tenths = Number((dividend * THOUSAND + divisor / TWO) / divisor) / 10;
+  return `${tenths.toLocaleString("vi-VN")}%`;
 }
-export function growth(current: number, previous: number): string | null {
-  if (previous <= 0) return null;
-  const value = Math.round(((current - previous) / previous) * 1000) / 10;
+export function growth(current: number | string | bigint, previous: number | string | bigint): string | null {
+  const prev = parseVnd(previous);
+  if (prev <= ZERO) return null;
+  const diff = parseVnd(current) - prev;
+  const sign = diff < ZERO ? -1 : 1;
+  const absDiff = diff < ZERO ? -diff : diff;
+  const value = (Number((absDiff * THOUSAND + prev / TWO) / prev) * sign) / 10;
   return `${value > 0 ? "+" : ""}${value.toLocaleString("vi-VN")}%`;
 }
-export function formatMoney(value: number | string): string {
+export function formatMoney(value: number | string | bigint): string {
+  if (typeof value === "bigint") return formatVnd(value.toString());
   return formatVnd(String(typeof value === "number" ? Math.round(value) : value));
 }
-// Short axis label: 30.400.000 → "30,4tr".
-export function formatMillions(value: number): string {
-  return `${(Math.round(value / 100_000) / 10).toLocaleString("vi-VN")}tr`;
+// Short axis label: 30.400.000 → "30,4tr", preserving BigInt precision up to display scale.
+export function formatMillions(value: number | string | bigint): string {
+  const amount = parseVnd(value);
+  const sign = amount < ZERO ? "-" : "";
+  const abs = amount < ZERO ? -amount : amount;
+  const tenths = (abs + FIFTY_K) / HUNDRED_K;
+  const whole = tenths / TEN;
+  const frac = tenths % TEN;
+  return frac === ZERO ? `${sign}${whole.toLocaleString("vi-VN")}tr` : `${sign}${whole.toLocaleString("vi-VN")},${frac}tr`;
 }
 
 function rangeParams(range: DateRange, extra: Record<string, string> = {}) {
@@ -221,7 +283,7 @@ const SETTING_LABELS: Record<string, string> = Object.fromEntries(SETTING_FIELDS
 
 export type AuditEvent = { action: string; record_id?: unknown; [field: string]: unknown };
 export type AuditItem = {
-  log_id: number; user_id: number; action: string; table_name: string; record_id: string;
+  log_id: number; user_id: number | null; action: string; table_name: string; record_id: string;
   actor_name: string; created_at: string; event: AuditEvent | null;
 };
 
@@ -319,13 +381,44 @@ export function validRecordId(value: string): boolean {
 export type AuditPage = { items: AuditItem[]; pagination: Page<unknown>["pagination"] };
 export type StaffAccount = { user_id: number; full_name: string; role: Role };
 
+export type AuditActorLookup = {
+  items: StaffAccount[];
+  totalItems: number;
+  truncated: boolean;
+};
+
+export function parseAuditUserId(raw: string): { value?: number; valid: boolean } {
+  const normalized = raw.trim().replace(/^#/, "");
+  if (!normalized) return { valid: true };
+  if (!/^\d+$/.test(normalized)) return { valid: false };
+  const parsed = Number(normalized);
+  if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 2_147_483_647) return { valid: false };
+  return { valid: true, value: parsed };
+}
+
 export const auditClient = {
   list: (query: AuditQuery, now: Date, signal?: AbortSignal) => request<AuditPage>(`/api/admin/audit?${auditSearchParams(query, now)}`, signal),
-  // Staff who can write audit events (the actor filter). Customers never act on audited records.
-  staff: async (signal?: AbortSignal) => {
-    const pages = await Promise.all((["Admin", "RouteMgr", "HRMgr", "Leader"] as const).map((role) =>
-      request<Page<StaffAccount>>(`/api/admin/users?page=1&pageSize=50&role=${role}`, signal)));
-    return pages.flatMap((page) => page.items).sort((a, b) => a.full_name.localeCompare(b.full_name, "vi"));
+  // Look up accounts across all roles (including Customers who were previously staff) with pagination and optional search.
+  actors: async (options?: { q?: string; maxPages?: number }, signal?: AbortSignal): Promise<AuditActorLookup> => {
+    const params = new URLSearchParams({ page: "1", pageSize: "50" });
+    const q = options?.q?.trim();
+    if (q) params.set("q", q.slice(0, 100));
+    const first = await request<Page<StaffAccount>>(`/api/admin/users?${params}`, signal);
+    const maxPages = Math.max(1, options?.maxPages ?? 10);
+    const totalPages = Math.max(1, first.pagination.totalPages);
+    const limit = Math.min(totalPages, maxPages);
+    const items = [...first.items];
+    for (let page = 2; page <= limit; page += 1) {
+      const nextParams = new URLSearchParams(params);
+      nextParams.set("page", String(page));
+      const next = await request<Page<StaffAccount>>(`/api/admin/users?${nextParams}`, signal);
+      items.push(...next.items);
+    }
+    return {
+      items: items.sort((a, b) => a.full_name.localeCompare(b.full_name, "vi")),
+      totalItems: first.pagination.totalItems,
+      truncated: totalPages > limit,
+    };
   },
   count: async (query: Omit<AuditQuery, "page" | "pageSize">, now: Date, signal?: AbortSignal) =>
     (await request<AuditPage>(`/api/admin/audit?${auditSearchParams({ ...query, page: 1, pageSize: 1 }, now)}`, signal)).pagination.totalItems,
