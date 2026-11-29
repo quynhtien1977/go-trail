@@ -291,7 +291,8 @@ erDiagram
         nvarchar city "Province or city"
         nvarchar district "District or area, nullable"
         nvarchar location_name "Specific place, e.g. Nui Ba Den"
-        nvarchar difficulty_level "Nullable = unknown"
+        nvarchar difficulty_level "1-5; nullable when unknown"
+        text_array tags "Ordered public route labels; default empty"
         decimal length_km
         int peak_height_m "Nullable = unknown or not applicable"
         decimal base_price
@@ -532,6 +533,7 @@ erDiagram
 - Các nullable khác theo ERD: `district`, `price_override`, `locked_until`, khóa hóa đơn của ghế, khóa payment không khớp mã và khóa refund của vé. Các FK dùng `ON DELETE RESTRICT` để giữ lịch sử; không cascade xóa tài chính.
 - Prisma migrations là lịch sử schema duy nhất. Bật RLS và thu hồi quyền table/sequence của `PUBLIC`, `anon`, `authenticated`, `service_role` trên bảng nghiệp vụ. Truy cập qua Prisma backend; quyền ứng dụng theo Auth.js/service, chưa mở Data API policies.
 - Catalog tham khảo từ GoTrail: `TRIPS.difficulty_level` và `peak_height_m` nullable khi chưa xác minh/không áp dụng; không dùng 0 hoặc độ cao tích lũy thay độ cao đỉnh. `source_url` nullable + unique nhận diện tuyến import, `source_fetched_at` lưu thời điểm snapshot UTC. `PICKUP_POINTS.is_active=false` giữ điểm cũ để bảo toàn FK; `DEPARTURES.is_demo=true` phân biệt chuyến kiểm thử với lịch vận hành.
+- C02 (`SCRUM-75`) lưu `TRIPS.tags` dưới dạng `TEXT[]`, mặc định `[]`. Migration bổ sung nhãn cho tám tuyến theo `source_url` và điền độ khó tham chiếu vào ô còn `NULL`. Mức độ đã nhập và các tuyến không khớp nguồn được giữ lại. Bản import mới lấy nhãn và độ khó trong `data/reference/gotrail/import-review.json`.
 - Quyết định catalog ngày 14/10/2026 đã được người dùng duyệt: `TRIPS.is_active` Boolean default true, khóa tuyến bằng false thay xóa cứng. Migration giữ tất cả tuyến cũ active; không xóa hoặc thay đổi chuyến/vé đã có.
 - Media theo lựa chọn A ngày 15/10/2026: `TripMedia` thuộc một tuyến, unique `(trip_id, placement, sort_order)`; Cover chỉ có order 0. File nằm Supabase Storage, bảng chỉ lưu metadata; cùng file có thể dùng nhiều placement. FK RESTRICT, RLS và thu hồi quyền Data API như các business tables hiện có. Không thêm binary tuyến vào src/public/data.
 - Bước Auth chỉ thêm `USERS.auth_version` số nguyên không âm, default 0, dùng thu hồi JWT cũ sau đổi role hoặc khóa/mở khóa. Rate counters lưu trong Upstash Redis với TTL, không có bảng `AUTH_RATE_LIMITS`. Không thêm bảng Auth.js account/session vì dùng credentials + JWT.
@@ -629,6 +631,8 @@ Theo quyết định B04 (10/11/2026), một payment `Success` có thể lớn h
 - Trigger `departures_active_trip_check` kiểm tra parent active khi INSERT Departure, đổi parent hoặc chuyển sang Open; khóa parent bằng `FOR SHARE`, xung đột với khóa cập nhật/khóa tuyến, để tránh race check-then-write. Trạng thái khác của chuyến cũ không bị trigger chặn. Trigger không thay thế kiểm quyền, kiểm quan hệ chéo và máy trạng thái ở services khi triển khai bước chuyến.
 - Tạo tuyến, đổi `base_price` và đổi `is_active` ghi audit allowlist trong cùng transaction; khóa row tuyến khi sửa để giá trước/sau nối đúng lịch sử. Không ghi nội dung tuyến, địa chỉ, credentials hoặc request body vào log.
 - API catalog dùng DTO, VND/length dạng chuỗi, thời gian UTC ISO; giới hạn pageSize 50. POST tạo mới không có idempotency key, không tự retry sau timeout chưa biết kết quả; PATCH/khóa cùng giá trị không tạo thêm audit giá/trạng thái.
+- `TripSummaryDto` và `TripDto` trả `tags` theo thứ tự đã lưu và `difficulty_level` là chuỗi `"1"` đến `"5"` hoặc `null`. Mức tham chiếu lấy từ số vạch được tô trong biểu tượng nguồn. Mức cũ ngoài thang được giữ trong DB và trả `null` cho đến khi nhân viên xác minh lại.
+- RouteMgr/Admin nhập tối đa 6 nhãn văn bản, mỗi nhãn 1–60 ký tự, không trùng sau khi chuẩn hóa chữ hoa/thường. PATCH bỏ qua các trường không gửi. Gửi `tags: []` xóa nhãn riêng, `difficulty_level: null` bỏ mức đã đặt. Carousel dùng thông tin gói vé mặc định khi danh sách nhãn rỗng và hiện “Đang cập nhật” khi chưa có độ khó.
 
 ### 7.7. Media tuyến và dữ liệu tham chiếu
 

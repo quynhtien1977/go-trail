@@ -63,11 +63,12 @@ async function legacyFixtures() {
   }
 }
 
-test("review keeps unknown trail values and only 13 bus pickups, including exact Lang Biang selector price", () => {
+test("review maps the source difficulty scale, preserves unknown heights and keeps 13 bus pickups", () => {
   assert.equal(entries.length, 8);
   assert.equal(entries.reduce((sum, row) => sum + row.pickups.length, 0), 13);
   assert.equal(entries.filter((row) => row.trip.peak_height_m === null).length, 2);
-  assert.ok(entries.every((row) => row.trip.difficulty_level === null));
+  assert.deepEqual(entries.map((row) => row.trip.difficulty_level), ["4", "2", "2", "2", "2", "2", "3", "3"]);
+  assert.deepEqual(entries[0].trip.tags, ["Đường Cột Điện", "Dốc đá"]);
   assert.equal(entries.find((row) => row.source_url.includes("lang-biang")).trip.base_price, "1385999");
   assert.ok(entries.find((row) => row.source_url.includes("lao-than")).trip.schedule_content.includes("email"));
 });
@@ -88,6 +89,8 @@ test("source edits invalidate the review; duplicate URLs and invalid money fail 
     const rereview = { ...approval, catalog_sha256: createHash("sha256").update(JSON.stringify(changed)).digest("hex") };
     assert.throws(() => validateReviewedCatalog(changed, rereview));
   }
+  approval.items[0].display_metadata = { difficulty_level: "6", tags: ["Đường Cột Điện"] };
+  assert.throws(() => validateReviewedCatalog(original, approval), /reviewed trip display metadata/);
 });
 
 test("write target accepts local PostgreSQL and each member's Supabase URL without a separate project variable", () => {
@@ -111,6 +114,8 @@ test("fresh import creates eight trips without real departures; repeat leaves al
   assert.equal(first.created_trips, 8);
   assert.equal(first.created_pickups, 13);
   const before = await snapshot();
+  assert.deepEqual(before[0][0].tags, ["Đường Cột Điện", "Dốc đá"]);
+  assert.equal(before[0][0].difficulty_level, "4");
   const second = await runImport();
   assert.equal(second.preserved_trips, 8);
   assert.equal(second.created_trips, 0);
@@ -118,9 +123,9 @@ test("fresh import creates eight trips without real departures; repeat leaves al
   assert.equal(before[2].length, 0);
 });
 
-test("rerun preserves manual changes to source-derived prices and pickup addresses", async () => {
+test("rerun preserves manual changes to source-derived prices, display metadata and pickup addresses", async () => {
   await runImport();
-  await db.query("UPDATE trips SET base_price=510000, description='Edited by admin' WHERE trip_id=1");
+  await db.query("UPDATE trips SET base_price=510000, description='Edited by admin', difficulty_level=NULL, tags=ARRAY[]::text[] WHERE trip_id=1");
   await db.query("UPDATE pickup_points SET address='Edited by admin' WHERE pickup_id=1");
   const before = await snapshot();
   await runImport();

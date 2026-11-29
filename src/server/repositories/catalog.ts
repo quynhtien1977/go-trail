@@ -5,7 +5,7 @@ import type { catalogQuerySchema, TripInput, TripPatch, PickupDto } from "@/sche
 import type { DataClient } from "./database";
 
 const summarySelect = { trip_id: true, name: true, city: true, district: true, location_name: true,
-  difficulty_level: true, length_km: true, peak_height_m: true, base_price: true, source_url: true, is_active: true,
+  difficulty_level: true, tags: true, length_km: true, peak_height_m: true, base_price: true, source_url: true, is_active: true,
   media: { where: { placement: "Cover", is_active: true }, select: { placement: true, storage_url: true }, take: 1 } } as const;
 const tripSelect = { ...summarySelect, description: true, schedule_content: true,
   media: { where: { is_active: true }, orderBy: [{ placement: "asc" }, { sort_order: "asc" }],

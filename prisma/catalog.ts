@@ -1,5 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
+import { z } from "zod";
+import { tripDifficultyLevelSchema, tripTagsSchema, type TripDifficultyLevel } from "../src/schemas/catalog";
 
 export class CatalogValidationError extends Error {}
 
@@ -8,11 +10,13 @@ export type CatalogEntry = {
   fetched_at: string;
   trip: {
     name: string; city: string; district: string | null; location_name: string;
-    difficulty_level: string | null; length_km: string; peak_height_m: number | null;
+    difficulty_level: TripDifficultyLevel | null; tags: string[]; length_km: string; peak_height_m: number | null;
     base_price: string; description: string; schedule_content: string;
   };
   pickups: { name: string; address: string }[];
 };
+
+const displayMetadataSchema = z.strictObject({ difficulty_level: tripDifficultyLevelSchema.nullable(), tags: tripTagsSchema });
 
 function requireValue(valid: unknown, message: string): asserts valid {
   if (!valid) throw new CatalogValidationError(message);
@@ -62,6 +66,10 @@ export function validateReviewedCatalog(input: unknown, approval: unknown): Cata
       && Number.isFinite(Date.parse(fetched_at)), "Invalid UTC source timestamp.");
     requireValue(["ready_for_review", "needs_review"].includes(String(item.review_status)), "Invalid review status.");
     const trip = object(item.trip);
+    const displayMetadata = displayMetadataSchema.safeParse(decision.display_metadata === undefined
+      ? { difficulty_level: trip.difficulty_level, tags: [] }
+      : decision.display_metadata);
+    requireValue(displayMetadata.success, "Invalid reviewed trip display metadata.");
     const ticket = object(item.ticket);
     requireValue(ticket.includes_bus === true && ticket.includes_leader === true && ticket.candidate_price_kind === "displayed",
       "Only the Bus + Leader package is supported by this import.");
@@ -88,7 +96,7 @@ export function validateReviewedCatalog(input: unknown, approval: unknown): Cata
       source_url, fetched_at, pickups,
       trip: {
         name: text(trip.name), city: text(trip.city), district: trip.district === null ? null : text(trip.district),
-        location_name: text(trip.location_name), difficulty_level: trip.difficulty_level === null ? null : text(trip.difficulty_level),
+        location_name: text(trip.location_name), ...displayMetadata.data,
         length_km: trip.length_km, peak_height_m: trip.peak_height_m as number | null,
         base_price: money(decision.base_price), description: text(trip.description),
         schedule_content: text(decision.schedule_content ?? trip.schedule_content),

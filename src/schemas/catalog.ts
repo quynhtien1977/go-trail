@@ -2,9 +2,16 @@ import { z } from "zod";
 
 export const singleLine = (max: number) => z.string().trim().min(1).max(max).regex(/^[^\u0000-\u001f\u007f<>]+$/u);
 const content = z.string().trim().min(1).max(10000).regex(/^[^\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f<>]+$/u);
+export const tripDifficultyLevels = ["1", "2", "3", "4", "5"] as const;
+export const tripDifficultyLevelSchema = z.string().trim().pipe(z.enum(tripDifficultyLevels));
+export type TripDifficultyLevel = z.infer<typeof tripDifficultyLevelSchema>;
+export const tripTagLimits = { count: 6, length: 60 } as const;
+export const tripTagsSchema = z.array(singleLine(tripTagLimits.length)).max(tripTagLimits.count)
+  .refine((tags) => new Set(tags.map((tag) => tag.normalize("NFC").toLowerCase())).size === tags.length);
+
 const fields = {
   name: singleLine(200), city: singleLine(100), district: singleLine(100).nullish(),
-  location_name: singleLine(200), difficulty_level: singleLine(100).nullish(),
+  location_name: singleLine(200), difficulty_level: tripDifficultyLevelSchema.nullish(), tags: tripTagsSchema.optional(),
   length_km: z.string().regex(/^(0|[1-9]\d{0,5})(\.\d{1,2})?$/),
   peak_height_m: z.number().int().min(0).max(2147483647).nullish(),
   base_price: z.string().regex(/^(0|[1-9]\d{0,13})$/), description: content, schedule_content: content,
@@ -30,7 +37,7 @@ export type TripMediaDto = {
 };
 export type TripDto = {
   trip_id: number; name: string; city: string; district: string | null; location_name: string;
-  difficulty_level: string | null; length_km: string; peak_height_m: number | null; base_price: string;
+  difficulty_level: TripDifficultyLevel | null; tags: string[]; length_km: string; peak_height_m: number | null; base_price: string;
   description: string; schedule_content: string; source_url: string | null; is_active: boolean;
   cover_image_url: string | null; media: TripMediaDto[];
 };

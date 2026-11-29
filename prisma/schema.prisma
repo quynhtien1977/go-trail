@@ -240,6 +240,7 @@ model Trip {
   district         String?
   location_name    String
   difficulty_level String?
+  tags             String[]      @default([])
   length_km        Decimal       @db.Decimal(8, 2)
   peak_height_m    Int?
   base_price       Decimal       @db.Decimal(14, 0)

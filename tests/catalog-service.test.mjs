@@ -29,6 +29,8 @@ test("RouteMgr/Admin create and read trips with decimal DTOs, immutable provenan
   assert.equal(created.peak_height_m, null);
   assert.equal(created.district, null);
   assert.equal(created.source_url, null);
+  assert.deepEqual(created.tags, []);
+  assert.equal(created.difficulty_level, null);
   assert.deepEqual(await readPublicTrip(db, created.trip_id), created);
   assert.deepEqual(await readManagedTrip(db, admin, created.trip_id), created);
   const log = await db.auditLog.findFirst();
@@ -79,6 +81,8 @@ test("PATCH preserves omitted nullable fields and import provenance; only change
   assert.equal(updated.district, "Khu vực núi");
   assert.equal(updated.peak_height_m, 986);
   assert.equal(updated.source_url, saved.source_url);
+  assert.equal(updated.difficulty_level, null);
+  assert.equal((await db.trip.findUniqueOrThrow({ where: { trip_id: saved.trip_id } })).difficulty_level, "Chưa xác minh");
   assert.equal(updated.base_price, "600000");
   const log = await db.auditLog.findFirst();
   assert.deepEqual(JSON.parse(log.description), { action: "TripPriceChanged", record_id: saved.trip_id, from: "500000", to: "600000" });
@@ -86,6 +90,24 @@ test("PATCH preserves omitted nullable fields and import provenance; only change
   assert.equal(await db.auditLog.count(), 1);
   assert.equal((await readPublicTrip(db, saved.trip_id)).district, null);
   await assert.rejects(updateTrip(db, manager, saved.trip_id, { source_url: null }), { code: "INVALID_INPUT" });
+});
+
+test("catalog metadata is editable on manual trips and consistent across list and detail reads", async () => {
+  const trip = await createTrip(db, manager, { ...input, difficulty_level: "4", tags: ["  Đường Cột Điện  ", "Dốc đá"] });
+  const tripId = trip.trip_id;
+  assert.deepEqual(trip.tags, ["Đường Cột Điện", "Dốc đá"]);
+  assert.equal(trip.difficulty_level, "4");
+  const updated = await updateTrip(db, admin, tripId, { difficulty_level: "5" });
+  assert.deepEqual(updated.tags, trip.tags);
+  assert.equal(updated.difficulty_level, "5");
+  const [summary] = (await listPublicTrips(db)).items;
+  assert.equal(summary.difficulty_level, "5");
+  assert.deepEqual(summary.tags, trip.tags);
+  await assert.rejects(updateTrip(db, manager, tripId, { difficulty_level: "99", tags: [] }), { status: 422 });
+  assert.deepEqual(await readPublicTrip(db, tripId), updated);
+  const cleared = await updateTrip(db, manager, tripId, { difficulty_level: null, tags: [] });
+  assert.equal(cleared.difficulty_level, null);
+  assert.deepEqual(cleared.tags, []);
 });
 
 test("catalog mutations validate all IDs and inputs even when called outside a handler", async () => {
