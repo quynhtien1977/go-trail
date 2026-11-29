@@ -983,6 +983,23 @@ try {
   assert.equal(systemAudit.body.data.items[0].event.source, "cron");
   assert.equal(systemAudit.body.data.items[0].event.reason, "deadline");
   expect(await request({ ...audit, path: "/api/admin/audit?user_id=2147483648" }, admin), 422, "INVALID_INPUT");
+
+  // Q04 server guard on /admin/audit: active Admin gets 200; revoked, locked or spoofed sessions cannot bypass via JWT-only proxy.
+  const auditPage = { method: "GET", route: "admin/audit/page", path: "/admin/audit" };
+  const assertAuditLoginRedirect = (response) => {
+    assert.equal(response.status, 307);
+    const location = new URL(response.headers.get("location") ?? "", origin);
+    assert.equal(location.pathname, "/staff/login");
+    assert.equal(location.searchParams.get("callbackUrl"), "/admin/audit");
+  };
+  assert.equal((await sendRequest(auditPage, admin)).status, 200);
+  assertAuditLoginRedirect(await sendRequest(auditPage));
+  assert.equal((await sendRequest(auditPage, newCustomer)).status, 403);
+  assertAuditLoginRedirect(await sendRequest(auditPage, { ...admin, auth_version: admin.auth_version - 1 }));
+  await db.user.update({ where: { user_id: admin.user_id }, data: { status: "Locked" } });
+  assertAuditLoginRedirect(await sendRequest(auditPage, admin));
+  await db.user.update({ where: { user_id: admin.user_id }, data: { status: "Active" } });
+  assert.equal((await sendRequest(auditPage, newCustomer, { claims: { role: "Admin" } })).status >= 400, true);
   if (child?.pid && child.exitCode === null) { child.kill(); await once(child, "exit"); }
   await startServer({ CRON_SECRET: "" });
   for (const endpoint of cronEndpoints) {
