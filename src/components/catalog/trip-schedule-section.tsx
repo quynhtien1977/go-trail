@@ -2,11 +2,13 @@
 
 import { useState, useRef, useEffect, useCallback } from "react";
 import Image from "next/image";
-import type { TripDto, PickupDto, Page } from "@/schemas/catalog";
+import type { DepartureEquipmentDto, TripDto, PickupDto, Page } from "@/schemas/catalog";
 import { RefreshCw, AlertCircle, ChevronLeft, ChevronRight, Maximize2, ImageOff } from "lucide-react";
 import type { LightboxImage } from "./trip-lightbox";
+import { DepartureSupplies } from "./departure-equipment";
 
 interface TripScheduleSectionProps {
+  supplies?: DepartureEquipmentDto["supplies"];
   trip: TripDto;
   pickups: PickupDto[];
   pickupsPageMeta: Page<PickupDto>["pagination"] | null;
@@ -22,6 +24,7 @@ interface TripScheduleSectionProps {
 }
 
 export function TripScheduleSection({
+  supplies,
   trip,
   pickups,
   pickupsPageMeta,
@@ -348,6 +351,7 @@ export function TripScheduleSection({
           </div>
         </div>
       </div>
+      {supplies && <DepartureSupplies supplies={supplies} />}
     </div>
   );
 }

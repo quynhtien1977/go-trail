@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import Image from "next/image";
 import { DepartureSeatPicker } from "@/components/booking/departure-seat-picker";
-import { DepartureEquipment } from "@/components/catalog/departure-equipment";
+import { DepartureVehicles } from "@/components/catalog/departure-equipment";
 import type { DeparturePickupSource } from "@/lib/booking-checkout";
 import { formatVnd, formatVietnamDateTime } from "@/lib/catalog-client";
 import type { TripDto, DepartureDto, Page } from "@/schemas/catalog";
@@ -286,7 +286,7 @@ export function TripBookingSidebar({
         </div>
 
         {selectedDeparture?.equipment && !departuresLoading && !departuresError && (
-          <DepartureEquipment {...selectedDeparture.equipment} />
+          <DepartureVehicles vehicles={selectedDeparture.equipment.vehicles} />
         )}
 
         {/* =========================================================================

@@ -478,6 +478,7 @@ function TripDetail() {
               <div className="lg:col-span-8">
                 <TripScheduleSection
                   trip={trip}
+                  supplies={departuresLoading || departuresError ? undefined : selectedDeparture?.equipment?.supplies}
                   pickups={pickups}
                   pickupsPageMeta={pickupsPageMeta}
                   pickupsLoading={pickupsLoading}
