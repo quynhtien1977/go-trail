@@ -72,8 +72,8 @@ export function TripHeroSection({
                       (prev) => (prev - 1 + heroImages.length) % heroImages.length
                     );
                   }}
-                  className="absolute left-3 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-black/40 hover:bg-black/70 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all duration-200 cursor-pointer"
-                  aria-label="Previous image"
+                  className="absolute left-3 top-1/2 z-20 flex size-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/75 text-white hover:bg-black"
+                  aria-label="Ảnh trước"
                 >
                   <ChevronLeft className="w-5 h-5" />
                 </button>
@@ -83,8 +83,8 @@ export function TripHeroSection({
                     e.stopPropagation();
                     setHeroIndex((prev) => (prev + 1) % heroImages.length);
                   }}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-black/40 hover:bg-black/70 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all duration-200 cursor-pointer"
-                  aria-label="Next image"
+                  className="absolute right-3 top-1/2 z-20 flex size-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/75 text-white hover:bg-black"
+                  aria-label="Ảnh tiếp theo"
                 >
                   <ChevronRight className="w-5 h-5" />
                 </button>

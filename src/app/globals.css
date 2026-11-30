@@ -100,4 +100,10 @@ body {
   html {
     @apply font-sans;
   }
+  a[href], button:not(:disabled), select:not(:disabled), label:has(input[type="checkbox"]:not(:disabled)) {
+    cursor: pointer;
+  }
+  button:disabled, select:disabled, [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
 }

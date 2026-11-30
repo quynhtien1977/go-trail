@@ -80,8 +80,9 @@ export function TripScheduleSection({
       {/* LỊCH TRÌNH CHI TIẾT */}
       <div className="schedule-box">
         <h2 className="text-[26px] sm:text-[30px] font-bold text-black uppercase mb-4 tracking-tight">
-          LỊCH TRÌNH CHI TIẾT
+          LỊCH TRÌNH THAM KHẢO
         </h2>
+        <p className="mb-4 text-sm text-[#5C636A]">Giờ khởi hành và giờ đón thực tế được hiển thị khi chọn chuyến.</p>
 
         <div className="border border-neutral-300 rounded-[5px] overflow-hidden bg-white shadow-2xs">
           <button

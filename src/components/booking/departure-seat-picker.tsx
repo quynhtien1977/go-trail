@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useSession } from "next-auth/react";
 import type { SeatMapDto } from "@/schemas/seat-map";
 import { fetchDeparturePickups, fetchDepartureSeats } from "@/lib/booking-client";
 import { availableSelection } from "@/lib/booking-presentation";
@@ -13,6 +15,10 @@ export function DepartureSeatPicker({ tripId, tripName, departureId, departureDa
   tripId: number; tripName: string; departureId: number; departureDate: string; price: string; departurePickups?: DeparturePickupSource;
   onBookingLockChange?: (locked: boolean) => void;
 }) {
+  const { status: sessionStatus, data: session } = useSession();
+  const canChoose = sessionStatus === "authenticated" && ["Customer", "Admin"].includes(session?.user.role ?? "");
+  const callbackUrl = `/trips/${tripId}?departure=${departureId}#seat-selection`;
+  const loginQuery = new URLSearchParams({ callbackUrl });
   const [map, setMap] = useState<SeatMapDto | null>(null);
   const [selected, setSelected] = useState<number[]>([]);
   const [loading, setLoading] = useState(true);
@@ -69,7 +75,17 @@ export function DepartureSeatPicker({ tripId, tripName, departureId, departureDa
     .map(seat => ({ id: seat.dep_seat_id, label: seat.seat_name, vehicle: `Xe ${index + 1}` }))) ?? [];
 
   return (
-    <div className="space-y-4 text-[#212529]" aria-busy={loading}>
+    <div id="seat-selection" className="scroll-mt-[118px] space-y-4 text-[#212529]" aria-busy={loading}>
+      {sessionStatus === "loading" ? <p role="status" className="text-sm text-[#5C636A]">Đang kiểm tra đăng nhập…</p>
+        : sessionStatus === "unauthenticated" ? (
+          <div className="space-y-3 rounded-[5px] border border-neutral-200 bg-neutral-50 p-3">
+            <p className="text-sm">Đăng nhập để chọn ghế và đặt vé cho chuyến này.</p>
+            <div className="flex flex-wrap items-center gap-3">
+              <Link href={`/login?${loginQuery}`} className="inline-flex min-h-11 items-center rounded-[5px] bg-[#FEBB02] px-3 text-sm font-bold text-black hover:bg-[#E5A800]">Đăng nhập để đặt vé</Link>
+              <Link href={`/register?${loginQuery}`} className="inline-flex min-h-11 items-center text-sm font-semibold text-[#186734] underline underline-offset-4">Tạo tài khoản</Link>
+            </div>
+          </div>
+        ) : !canChoose && <p className="text-sm text-[#5C636A]">Vui lòng dùng tài khoản khách hàng để đặt vé.</p>}
       {loading && <p role="status" className="py-8 text-center text-sm text-[#5C636A]">Đang tải sơ đồ ghế…</p>}
       {error && <p role="alert" className="text-sm text-[#C62828]">{error}</p>}
       {!loading && (
@@ -78,7 +94,7 @@ export function DepartureSeatPicker({ tripId, tripName, departureId, departureDa
           Cập nhật ghế
         </button>
       )}
-      {map && <SeatMap map={map} selected={currentSelection} disabled={loading || !!error || bookingLocked}
+      {map && <SeatMap map={map} selected={currentSelection} disabled={loading || !!error || bookingLocked || !canChoose}
         onToggle={id => { setNotice(""); setSelected(ids => ids.includes(id) ? ids.filter(value => value !== id) : [...ids, id]); }} />}
       {!loading && !error && map && !map.vehicles.some(vehicle => vehicle.seats.length) &&
         <p className="text-sm text-[#5C636A]">Chuyến này chưa có sơ đồ ghế. Vui lòng liên hệ để được hỗ trợ.</p>}

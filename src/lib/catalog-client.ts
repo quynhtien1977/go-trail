@@ -138,7 +138,7 @@ export async function fetchPublicTripPickups(
 
 export async function fetchPublicTripDeparturesPage(
   tripId: number | string,
-  params?: { page?: number; pageSize?: number }
+  params?: { page?: number; pageSize?: number; signal?: AbortSignal }
 ): Promise<Page<DepartureDto>> {
   const query = new URLSearchParams();
   if (params?.page) query.set("page", String(params.page));
@@ -149,6 +149,7 @@ export async function fetchPublicTripDeparturesPage(
     method: "GET",
     headers: { Accept: "application/json" },
     cache: "no-store",
+    signal: params?.signal,
   });
 
   if (!res.ok) {

@@ -6,9 +6,10 @@ import { formatVietnamDateTime } from "@/lib/catalog-client";
 export type PassengerSeat = { id: number; label: string; vehicle: string };
 const inputStyle = "mt-1 min-h-11 w-full rounded-[5px] border border-[#6B7280] bg-white px-3 py-2 text-sm text-[#212529] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#186734] disabled:bg-neutral-100";
 
-export function PassengerFields({ seat, draft, errors, pickups, loading, confirmed, onChange }: {
+export function PassengerFields({ seat, draft, errors, pickups, loading, confirmed, onChange, onUseContact }: {
   seat: PassengerSeat; draft: PassengerDraft; errors: PassengerErrors; pickups: CheckoutPickup[];
   loading: boolean; confirmed: boolean; onChange: (patch: Partial<PassengerDraft>) => void;
+  onUseContact?: () => void;
 }) {
   const prefix = `passenger-${seat.id}`;
   const pickup = pickups.find(item => item.key === draft.pickup_key);
@@ -20,6 +21,9 @@ export function PassengerFields({ seat, draft, errors, pickups, loading, confirm
   return (
     <fieldset className="min-w-0 space-y-4 border-t border-neutral-200 py-5">
       <legend className="pr-3 text-base font-bold">{seat.vehicle} · Ghế {seat.label}</legend>
+      {onUseContact && <button type="button" onClick={onUseContact} className="min-h-10 rounded-[5px] border border-neutral-300 px-3 text-sm font-semibold text-[#186734] hover:bg-neutral-50">
+        Dùng họ tên và số điện thoại tài khoản
+      </button>}
       <div className="grid gap-4 sm:grid-cols-2">
         {textFields.map(([field, label, type, maxLength, autoComplete]) => (
           <div key={field} className={field === "emergency_contact" ? "sm:col-span-2" : ""}>
@@ -40,7 +44,8 @@ export function PassengerFields({ seat, draft, errors, pickups, loading, confirm
           </select>
           <p id={`${prefix}-pickup-help`} className="mt-2 text-sm text-[#5C636A]">
             {pickup && <span className="block break-words">{pickup.address}</span>}
-            {pickup?.pickup_time ? `Giờ đón: ${formatVietnamDateTime(pickup.pickup_time, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}` : "Giờ đón theo chuyến chưa được công bố. Điểm đón dự kiến chưa phải xác nhận đặt chỗ."}
+            {pickup?.pickup_time ? `Giờ đón: ${formatVietnamDateTime(pickup.pickup_time, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}`
+              : confirmed ? "Chọn điểm đón để xem địa chỉ và giờ đón." : "Điểm đón dự kiến, chưa có giờ đón của chuyến."}
           </p>
           {errors.pickup_key && <p id={`${prefix}-pickup-error`} className="mt-1 text-sm text-[#C62828]">{errors.pickup_key}</p>}
         </div>

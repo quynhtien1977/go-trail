@@ -147,6 +147,20 @@ test("public departures show only real Open/future/unexpired rows with effective
   const common = { trip_id: trip.trip_id, departure_date: new Date("2030-01-01T22:00:00Z"), booking_deadline: new Date("2029-12-31"), min_passengers: 6 };
   const valid = await db.departure.create({ data: { ...common, status: "Open", price_override: "650000" } });
   await db.departure.create({ data: { ...common, status: "Open" } });
+  const photoRoot = "https://abcdefghijklmnopqrst.supabase.co/storage/v1/object/public/gotrail-media";
+  const vehicle = await db.vehicle.create({ data: { plate_number: "51B-12345", vehicle_type: "Xe ghế ngồi",
+    seat_count: 29, image_url: photoRoot + "/fleet/29.webp" } });
+  await db.departureVehicle.create({ data: { vehicle_id: vehicle.vehicle_id, departure_id: valid.departure_id } });
+  const gauze = await db.supplyItem.create({ data: { name: "Băng gạc", category: "Medical",
+    unit: "gói", image_url: photoRoot + "/supplies/gauze.webp" } });
+  const returned = await db.supplyItem.create({ data: { name: "Áo mưa", category: "Gear", unit: "cái" } });
+  await db.supplyTransaction.createMany({ data: [
+    { item_id: gauze.item_id, txn_type: "Issue", quantity: 2 },
+    { item_id: gauze.item_id, txn_type: "Return", quantity: 1 },
+    { item_id: returned.item_id, txn_type: "Issue", quantity: 1 },
+    { item_id: returned.item_id, txn_type: "Return", quantity: 1 },
+  ].map((entry, index) => ({ ...entry, departure_id: valid.departure_id, created_by_user_id: admin.user_id,
+    idempotency_key: "catalog-assets-ledger-" + index, note: "Nội bộ" })) });
   for (const status of ["Draft", "Closed", "Confirmed", "Running", "Ended", "Cancelled", "Rescheduled"]) await db.departure.create({ data: { ...common, status } });
   await db.departure.create({ data: { ...common, status: "Open", is_demo: true } });
   await db.departure.create({ data: { ...common, status: "Open", booking_deadline: now } });
@@ -156,7 +170,13 @@ test("public departures show only real Open/future/unexpired rows with effective
   assert.equal(result.items[0].departure_id, valid.departure_id);
   assert.equal(result.items[0].price, "650000");
   assert.equal(result.items[0].departure_date, "2030-01-01T22:00:00.000Z");
-  assert.equal((await listPublicDepartures(db, trip.trip_id, { page: "2", pageSize: "1" }, now)).items[0].price, "500000");
+  assert.deepEqual(result.items[0].equipment, {
+    vehicles: [{ vehicle_type: "Xe ghế ngồi", seat_count: 29, image_url: photoRoot + "/fleet/29.webp" }],
+    supplies: [{ name: "Băng gạc", image_url: photoRoot + "/supplies/gauze.webp", quantity: 1, unit: "gói" }],
+  });
+  const next = (await listPublicDepartures(db, trip.trip_id, { page: "2", pageSize: "1" }, now)).items[0];
+  assert.equal(next.price, "500000");
+  assert.deepEqual(next.equipment, { vehicles: [], supplies: [] });
   for (const key of ["invoices", "staff", "vehicles", "is_demo", "customer_id", "price_override"]) assert.equal(key in result.items[0], false);
 });
 

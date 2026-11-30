@@ -1,11 +1,14 @@
 import Link from "next/link";
-import { Ticket } from "lucide-react";
+import { ArrowRight, Ticket } from "lucide-react";
 
 export function AccountTicketsEntry() {
-  return <section aria-labelledby="account-tickets-title" className="md:col-span-2 rounded-[8px] border border-neutral-300 bg-white p-6 sm:p-8">
-    <Ticket aria-hidden="true" className="size-7 text-[#186734]" /><h2 id="account-tickets-title" className="mt-4 text-xl font-bold text-[#212529]">Vé xe và chuyến trekking của tôi</h2>
-    <p className="mt-3 text-sm leading-6 text-[#5C636A]">Xem vé, mã QR đã phát hành, điểm đón và hóa đơn của bạn. Danh sách sẽ phản ánh dữ liệu từ hệ thống khi dịch vụ vé sẵn sàng.</p>
-    <Link href="/account/tickets" className="mt-5 inline-flex min-h-11 items-center rounded-[5px] bg-[#186734] px-4 text-sm font-bold text-white">Mở vé của tôi</Link>
-    <p className="mt-4 text-xs text-[#5C636A]">Vé đã mua không hủy, không hoàn và không chuyển chuyến.</p>
+  return <section aria-labelledby="account-tickets-title" className="min-w-0 rounded-lg border border-zinc-200 bg-white p-5 sm:p-6">
+    <h2 id="account-tickets-title" className="flex items-center gap-2 text-lg font-bold text-zinc-950">
+      <Ticket aria-hidden="true" className="size-5 text-[#186734]" /> Vé và hóa đơn của tôi
+    </h2>
+    <p className="mt-2 max-w-prose text-sm leading-6 text-zinc-600">Xem điểm đón, giờ khởi hành và mở mã QR để lên xe.</p>
+    <Link href="/account/tickets" className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-[5px] border border-zinc-300 px-4 text-sm font-semibold hover:bg-zinc-50">
+      Xem vé của tôi <ArrowRight aria-hidden="true" className="size-4" />
+    </Link>
   </section>;
 }

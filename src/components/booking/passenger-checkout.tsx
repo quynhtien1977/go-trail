@@ -10,6 +10,8 @@ import { buildHoldInput, emptyPassengerDraft, holdAttempt, validatePassengerDraf
   type CheckoutPickup, type DeparturePickupSource, type HoldAttempt, type PassengerDraft, type PassengerErrors } from "@/lib/booking-checkout";
 import { formatVietnamDateTime, formatVnd } from "@/lib/catalog-client";
 import { PassengerFields, type PassengerSeat } from "./passenger-fields";
+import { readCustomerContact } from "@/lib/customer-profile-client";
+import type { CustomerProfileInput } from "@/schemas/auth";
 
 type ReviewPassenger = { seat: PassengerSeat; draft: PassengerDraft; pickup: CheckoutPickup };
 const actionStyle = "inline-flex min-h-11 items-center justify-center rounded-[5px] px-4 py-2 text-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:bg-neutral-200 disabled:text-[#5C636A]";
@@ -37,11 +39,23 @@ export function PassengerCheckout({ tripId, tripName, departureId, departureDate
   const [uncertain, setUncertain] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [needsLogin, setNeedsLogin] = useState(false);
+  const [contact, setContact] = useState<{ userId: number; data: CustomerProfileInput | null } | null>(null);
   const confirmed = departurePickups?.departure_id === departureId;
   const pickups: CheckoutPickup[] = confirmed ? departurePickups.pickups.map(item => ({ ...item, key: `departure-${item.dep_pickup_id}` })) : catalog.options;
   const pickupLoading = !confirmed && catalog.loading;
   const authenticated = sessionStatus === "authenticated" && !needsLogin;
   const canBook = authenticated && (session?.user.role === "Customer" || session?.user.role === "Admin");
+  const contactUserId = canBook && session?.user.role === "Customer" ? session.user.user_id : undefined;
+  const savedContact = contact?.userId === contactUserId ? contact?.data : undefined;
+
+  useEffect(() => {
+    if (!open || !contactUserId) return;
+    const controller = new AbortController();
+    readCustomerContact(controller.signal)
+      .then(data => { if (!controller.signal.aborted) setContact({ userId: contactUserId, data }); })
+      .catch(() => { if (!controller.signal.aborted) setContact({ userId: contactUserId, data: null }); });
+    return () => controller.abort();
+  }, [open, contactUserId]);
 
   useEffect(() => {
     if (!open) return;
@@ -89,7 +103,7 @@ export function PassengerCheckout({ tripId, tripName, departureId, departureDate
 
   function reviewDetails(event: FormEvent) {
     event.preventDefault();
-    if (!seats.length || !available) return;
+    if (!seats.length || !available || !canBook) return;
     const nextErrors = Object.fromEntries(seats.map(seat => [seat.id, validatePassengerDraft(drafts[seat.id] ?? emptyPassengerDraft(), pickups)]));
     setErrors(nextErrors);
     if (Object.values(nextErrors).some(value => Object.keys(value).length)) {
@@ -150,20 +164,20 @@ export function PassengerCheckout({ tripId, tripName, departureId, departureDate
 
   return (
     <>
-      <button type="button" disabled={(!seats.length || !available) && !uncertain} onClick={() => setOpen(true)}
+      {(canBook || uncertain) && <button type="button" disabled={(!seats.length || !available) && !uncertain} onClick={() => setOpen(true)}
         className={`${actionStyle} w-full bg-[#FEBB02] text-black hover:bg-[#E5A800]`}>
         {uncertain ? "Kiểm tra yêu cầu giữ ghế" : "Nhập thông tin hành khách"}
-      </button>
-      {!seats.length && <p className="mt-2 text-xs text-[#5C636A]">Chọn ghế để tiếp tục nhập thông tin và kiểm tra đơn.</p>}
+      </button>}
+      {canBook && !seats.length && <p className="mt-2 text-xs text-[#5C636A]">Chọn ghế để tiếp tục nhập thông tin và kiểm tra đơn.</p>}
       <dialog ref={dialog} aria-labelledby="passenger-checkout-title" aria-describedby="passenger-checkout-description"
         onClose={() => setOpen(false)} onCancel={event => { if (sending.current) event.preventDefault(); }}
-        className="fixed inset-0 m-auto max-h-[92dvh] w-[calc(100%_-_1rem)] max-w-3xl overflow-y-auto rounded-[8px] border border-neutral-300 bg-white p-0 text-[#212529] shadow-xl backdrop:bg-black/60">
+        className="fixed inset-0 m-auto max-h-[92dvh] w-[calc(100%_-_1rem)] max-w-3xl overflow-y-auto overscroll-contain scroll-pt-24 rounded-[8px] border border-neutral-300 bg-white p-0 text-[#212529] shadow-xl backdrop:bg-black/60">
+        <header className="sticky top-0 z-10 flex min-h-16 items-center justify-between gap-3 border-b border-neutral-200 bg-white px-4 py-2 sm:px-6">
+          <h2 id="passenger-checkout-title" className="text-lg font-bold sm:text-xl">{review ? "Kiểm tra đơn đặt vé" : "Thông tin hành khách"}</h2>
+          <button type="button" disabled={submitting} aria-label="Đóng thông tin hành khách" onClick={() => setOpen(false)} className="flex size-11 shrink-0 items-center justify-center rounded-[5px] border border-[#6B7280] hover:bg-neutral-50 disabled:opacity-50"><X aria-hidden="true" className="size-5" /></button>
+        </header>
         <div className="p-4 sm:p-6">
-          <div className="flex items-start justify-between gap-3">
-            <div><p className="text-sm font-semibold text-[#186734]">Go-Trail · Đặt vé</p><h2 id="passenger-checkout-title" className="mt-2 text-xl font-bold sm:text-2xl">{review ? "Kiểm tra đơn đặt vé" : "Thông tin hành khách"}</h2></div>
-            <button type="button" disabled={submitting} aria-label="Đóng thông tin hành khách" onClick={() => setOpen(false)} className="flex size-11 shrink-0 items-center justify-center rounded-[5px] border border-[#6B7280] disabled:opacity-50"><X aria-hidden="true" className="size-5" /></button>
-          </div>
-          <p id="passenger-checkout-description" className="mt-3 text-sm text-[#5C636A]">Ghế chỉ được giữ sau khi hệ thống tạo hóa đơn thành công. Thông tin nhập ở đây chưa được gửi khi bạn kiểm tra đơn.</p>
+          <p id="passenger-checkout-description" className="text-sm text-[#5C636A]">Ghế được giữ sau khi bạn xác nhận thông tin và tạo hóa đơn.</p>
           <ol aria-label="Các bước đặt vé" className="my-5 grid grid-cols-3 border-y border-neutral-200 py-3 text-center text-xs sm:text-sm">
             <li>1. Chọn ghế</li><li aria-current={!review ? "step" : undefined} className={!review ? "font-bold text-[#186734]" : ""}>2. Hành khách</li><li aria-current={review ? "step" : undefined} className={review ? "font-bold text-[#186734]" : ""}>3. Kiểm tra đơn</li>
           </ol>
@@ -177,8 +191,10 @@ export function PassengerCheckout({ tripId, tripName, departureId, departureDate
           {!review ? (
             <form noValidate onSubmit={reviewDetails} className="mt-5">
               <p className="mb-4 text-xs text-[#5C636A]">Các mục có dấu * là bắt buộc.</p>
+              {contactUserId && savedContact === null && <p role="status" className="mb-4 text-sm text-[#5C636A]">Không tải được thông tin tài khoản. Bạn vẫn có thể nhập thông tin hành khách.</p>}
               {seats.map(seat => <PassengerFields key={seat.id} seat={seat} draft={drafts[seat.id] ?? emptyPassengerDraft()} errors={errors[seat.id] ?? {}}
-                pickups={pickups} loading={pickupLoading} confirmed={confirmed} onChange={patch => updateDraft(seat.id, patch)} />)}
+                pickups={pickups} loading={pickupLoading} confirmed={confirmed} onChange={patch => updateDraft(seat.id, patch)}
+                onUseContact={savedContact ? () => updateDraft(seat.id, { passenger_name: savedContact.full_name, passenger_phone: savedContact.phone }) : undefined} />)}
               {!seats.length && <p role="status" className="py-5 text-sm">Không còn ghế trong lựa chọn. Vui lòng quay lại sơ đồ ghế.</p>}
               <p className="border-t border-neutral-200 py-4 text-sm">Vé đã mua không hủy, không hoàn và không chuyển chuyến.</p>
               <div className="flex flex-wrap justify-between gap-3"><button type="button" onClick={() => setOpen(false)} className={`${actionStyle} border border-[#6B7280]`}>Quay lại chọn ghế</button><button type="submit" disabled={!seats.length || !available || pickupLoading || !pickups.length} className={`${actionStyle} bg-[#FEBB02] text-black hover:bg-[#E5A800]`}>Kiểm tra thông tin</button></div>

@@ -4,11 +4,15 @@ import { inTransaction, type Database, type Transaction } from "@/server/reposit
 import * as catalog from "@/server/repositories/catalog";
 import { catalogQuerySchema, pageQuerySchema, createTripSchema, updateTripSchema,
   createPickupSchema, updatePickupSchema, tripDifficultyLevelSchema, type TripDto, type TripSummaryDto,
-  type DepartureDto, type Page } from "@/schemas/catalog";
+  type DepartureDto, type DepartureEquipmentDto, type Page } from "@/schemas/catalog";
+import { storageImageUrl } from "@/schemas/storage-image";
 import { requireActor, requireRole, type Actor, type AuthDatabase } from "@/server/auth/authorization";
 import { writeAudit } from "@/server/audit";
 import { AppError } from "@/server/errors";
 import { bindDb } from "./bind-db";
+
+const fleetPhoto = storageImageUrl("fleet");
+const supplyPhoto = storageImageUrl("supplies");
 
 function parse<T>(schema: z.ZodType<T>, input: unknown): T {
   const parsed = schema.safeParse(input);
@@ -91,9 +95,23 @@ export async function listPublicDepartures(db: Database, tripId: number, input: 
   return inTransaction(db, async (tx) => {
     const trip = await findTrip(tx, tripId, false);
     const result = await catalog.findPublicDeparturesPage(tx, tripId, now, query);
-    const items: DepartureDto[] = result.items.map(({ price_override, ...row }) => ({ ...row, status: "Open",
+    const supplies = new Map<number, DepartureEquipmentDto["supplies"]>();
+    if (result.items.length) {
+      const rows = await catalog.findPublicDepartureSupplies(tx, result.items.map(row => row.departure_id));
+      for (const { departure_id, image_url, ...item } of rows) {
+        const items = supplies.get(departure_id) ?? [];
+        items.push({ ...item, image_url: supplyPhoto.safeParse(image_url).data ?? null });
+        supplies.set(departure_id, items);
+      }
+    }
+    const items: DepartureDto[] = result.items.map(({ price_override, vehicles, ...row }) => ({ ...row, status: "Open",
       departure_date: row.departure_date.toISOString(), booking_deadline: row.booking_deadline.toISOString(),
-      price: (price_override ?? trip.base_price).toFixed(0) }));
+      price: (price_override ?? trip.base_price).toFixed(0),
+      equipment: {
+        vehicles: vehicles.map(({ vehicle }) => ({ ...vehicle, image_url: fleetPhoto.safeParse(vehicle.image_url).data ?? null })),
+        supplies: supplies.get(row.departure_id) ?? [],
+      },
+    }));
     return page(items, result.totalItems, query);
   }, { isolationLevel: "RepeatableRead" });
 }

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { Navbar } from "@/components/ui/navbar";
+import { BackLink } from "@/components/ui/back-link";
 import { Footer } from "@/components/ui/footer";
 import { getLegacyMediaUrl } from "@/lib/legacy-media";
 
@@ -15,12 +16,12 @@ export default function AboutUsPage() {
       <Navbar />
 
       <main className="flex-1 pt-[102px]">
+        <div className="mx-auto max-w-[1240px] px-4 py-1">
+          <BackLink href="/">Về trang chủ</BackLink>
+        </div>
         {/* Banner Header */}
-        <section className="bg-black text-white py-20 px-4 text-center relative overflow-hidden">
+        <section className="relative overflow-hidden bg-black px-4 py-12 text-center text-white lg:py-16">
           <div className="max-w-[1000px] mx-auto space-y-4">
-            <span className="inline-block px-4 py-1 rounded-full bg-[#FEBB02] text-black text-xs font-black uppercase tracking-wider">
-              About Go Trail
-            </span>
             <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-white tracking-tight">
               KẾT NỐI BẠN VỚI NHỮNG HÀNH TRÌNH XANH
             </h1>
@@ -118,7 +119,7 @@ export default function AboutUsPage() {
             </p>
             <div className="pt-2">
               <Link
-                href="/#system-trailbus"
+                href="/trips"
                 className="inline-block px-8 py-3.5 rounded-full bg-[#FEBB02] hover:bg-[#E5A800] text-black font-extrabold text-sm uppercase tracking-wider transition-transform hover:scale-105 shadow-md"
               >
                 Khám phá các tuyến xe

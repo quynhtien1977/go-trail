@@ -1,5 +1,5 @@
 import "server-only";
-import type { Prisma } from "@/generated/prisma/client";
+import { Prisma } from "@/generated/prisma/client";
 import type { z } from "zod";
 import type { catalogQuerySchema, TripInput, TripPatch, PickupDto } from "@/schemas/catalog";
 import type { DataClient } from "./database";
@@ -53,9 +53,24 @@ export async function findPublicDeparturesPage(db: DataClient, tripId: number, n
   const items = await db.departure.findMany({ where,
     orderBy: [{ departure_date: "asc" }, { departure_id: "asc" }],
     select: { departure_id: true, trip_id: true, departure_date: true, booking_deadline: true,
-      min_passengers: true, price_override: true },
+      min_passengers: true, price_override: true,
+      vehicles: { orderBy: { dep_vehicle_id: "asc" },
+        select: { vehicle: { select: { vehicle_type: true, seat_count: true, image_url: true } } } },
+    },
     skip: (query.page - 1) * query.pageSize, take: query.pageSize });
   return { items, totalItems: await db.departure.count({ where }) };
+}
+
+export function findPublicDepartureSupplies(db: DataClient, departureIds: number[]) {
+  return db.$queryRaw<{ departure_id: number; name: string; image_url: string | null; quantity: number; unit: string }[]>`
+    SELECT t.departure_id, i.name, i.image_url, i.unit,
+      SUM(CASE WHEN t.txn_type = 'Issue' THEN t.quantity ELSE -t.quantity END)::int AS quantity
+    FROM supply_transactions t JOIN supply_items i USING (item_id)
+    WHERE t.departure_id IN (${Prisma.join(departureIds)})
+      AND t.txn_type IN ('Issue', 'Return') AND i.is_active
+    GROUP BY t.departure_id, i.item_id
+    HAVING SUM(CASE WHEN t.txn_type = 'Issue' THEN t.quantity ELSE -t.quantity END) > 0
+    ORDER BY t.departure_id, i.name, i.item_id`;
 }
 
 export function insertTrip(db: DataClient, data: TripInput) {
