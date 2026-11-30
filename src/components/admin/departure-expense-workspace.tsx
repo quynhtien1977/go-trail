@@ -44,7 +44,7 @@ function ExpenseView() {
         <h1 className="text-2xl font-bold">Chi phí vận hành</h1>
         <div className="flex flex-wrap gap-2">
           <Link href="/staff?tab=fleet" className={buttonOutline}>Ghi bảo dưỡng</Link>
-          <Link href="/staff/supplies" className={buttonOutline}>Ghi chi vật tư</Link>
+          <Link href="/staff/supplies/receipts" className={buttonOutline}>Duyệt phiếu nhập</Link>
         </div>
       </div>
       <section className="space-y-4 rounded-[5px] border border-[#E0E0E0] bg-white p-4 sm:p-5" aria-labelledby="expense-trip-title">

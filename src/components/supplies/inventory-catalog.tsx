@@ -1,18 +1,18 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import Image from "next/image";
-import { PackagePlus, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { filterToolbarClass } from "@/components/ui/filter-toolbar";
-import { generateSupplyIdempotencyKey, SUPPLY_CATEGORY_LABELS, SUPPLY_UNIT_SUGGESTIONS } from "@/lib/supply-ui";
+import { SUPPLY_CATEGORY_LABELS, SUPPLY_UNIT_SUGGESTIONS } from "@/lib/supply-ui";
 import { ApiError, errorMessage, supplyApi } from "@/lib/staff-ops-client";
-import { createSupplyItemSchema, receiveSupplySchema, supplyCategories, type SupplyCategory, type SupplyItemDto } from "@/schemas/inventory";
-import { EmptyState, Pager, Pill, ResourceView, SelectField, TableShell, TextAreaField, useResource } from "@/components/staff-ops/shared";
+import { createSupplyItemSchema, supplyCategories, type SupplyCategory, type SupplyItemDto } from "@/schemas/inventory";
+import { EmptyState, Pager, Pill, ResourceView, SelectField, TableShell, useResource } from "@/components/staff-ops/shared";
 import { SupplyActionDialog } from "./supply-action-dialog";
 
-type FormMode = { kind: "edit"; item?: SupplyItemDto } | { kind: "receive"; item: SupplyItemDto };
+type FormMode = { item?: SupplyItemDto };
 const categoryOptions = supplyCategories.map(value => ({ value, label: SUPPLY_CATEGORY_LABELS[value] }));
 
 export function InventoryCatalog() {
@@ -33,7 +33,7 @@ export function InventoryCatalog() {
       <SelectField id="stock-status" label="Trạng thái" value={status}
         onChange={value => { setStatus(value as typeof status); setPage(1); }}
         options={[{ value: "", label: "Tất cả trạng thái" }, { value: "true", label: "Đang dùng" }, { value: "false", label: "Ngừng sử dụng" }]} />
-      <Button type="button" variant="brand" className="min-h-11 shrink-0" onClick={() => setForm({ kind: "edit" })}><Plus aria-hidden="true" /> Thêm vật tư</Button>
+      <Button type="button" variant="brand" className="min-h-11 shrink-0" onClick={() => setForm({})}><Plus aria-hidden="true" /> Thêm vật tư</Button>
     </div>
     {notice && <p role="status" className="text-sm font-semibold text-[#186734]">{notice}</p>}
     <ResourceView resource={items} loadingLabel="Đang tải danh mục vật tư…" errorTitle="Không tải được danh mục vật tư"
@@ -62,8 +62,7 @@ export function InventoryCatalog() {
                   : item.low_stock_threshold !== null && item.on_hand <= item.low_stock_threshold ? <Pill color="amber">Sắp hết</Pill>
                   : <Pill color="green">Còn hàng</Pill>}</td>
                 <td className="p-3"><div className="flex justify-end gap-2">
-                  <Button type="button" size="sm" variant="outline" aria-label={`Sửa ${item.name}`} onClick={() => setForm({ kind: "edit", item })}>Sửa</Button>
-                  {item.is_active && <Button type="button" size="sm" variant="outline" aria-label={`Nhập kho ${item.name}`} onClick={() => setForm({ kind: "receive", item })}><PackagePlus aria-hidden="true" /> Nhập kho</Button>}
+                  <Button type="button" size="sm" variant="outline" aria-label={`Sửa ${item.name}`} onClick={() => setForm({ item })}>Sửa</Button>
                 </div></td>
               </tr>
             ))}</tbody>
@@ -79,10 +78,8 @@ function InventoryForm({ mode, onClose, onSaved }: { mode: FormMode; onClose: ()
   const item = mode.item;
   const [category, setCategory] = useState<SupplyCategory>(item?.category ?? "Drink");
   const [active, setActive] = useState(item?.is_active ?? true);
-  const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const receiveAttempt = useRef<{ quantity: number; unitCost: string; note: string; key: string } | null>(null);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -91,44 +88,22 @@ function InventoryForm({ mode, onClose, onSaved }: { mode: FormMode; onClose: ()
     setError("");
     setBusy(true);
     try {
-      if (mode.kind === "receive") {
-        const quantity = Number(data.get("quantity"));
-        const unitCost = String(data.get("unit_cost") ?? "").trim();
-        const cleanNote = note.trim();
-        const previous = receiveAttempt.current;
-        const key = previous?.quantity === quantity && previous.unitCost === unitCost && previous.note === cleanNote
-          ? previous.key : generateSupplyIdempotencyKey();
-        const parsed = receiveSupplySchema.safeParse({ item_id: mode.item.item_id, quantity, unit_cost: unitCost || null,
-          note: cleanNote || null, idempotency_key: key });
-        if (!parsed.success) { setError("Kiểm tra số lượng, đơn giá VND và tổng tiền của phiếu nhập."); return; }
-        receiveAttempt.current = { quantity, unitCost, note: cleanNote, key };
-        await supplyApi.receive(parsed.data);
-        onSaved("Đã nhập kho vật tư.");
-      } else {
-        const threshold = String(data.get("threshold") ?? "").trim();
-        const imageUrl = String(data.get("image_url") ?? "").trim();
-        const parsed = createSupplyItemSchema.safeParse({ name: data.get("name"), category, unit: data.get("unit"),
-          image_url: imageUrl || null, low_stock_threshold: threshold ? Number(threshold) : null });
-        if (!parsed.success) { setError("Kiểm tra tên, đơn vị tính, URL ảnh và ngưỡng cảnh báo."); return; }
-        await supplyApi.save(item?.item_id ?? null, item ? { ...parsed.data, is_active: active } : parsed.data);
-        onSaved(item ? "Đã cập nhật vật tư." : "Đã thêm vật tư.");
-      }
+      const threshold = String(data.get("threshold") ?? "").trim();
+      const imageUrl = String(data.get("image_url") ?? "").trim();
+      const parsed = createSupplyItemSchema.safeParse({ name: data.get("name"), category, unit: data.get("unit"),
+        image_url: imageUrl || null, low_stock_threshold: threshold ? Number(threshold) : null });
+      if (!parsed.success) { setError("Kiểm tra tên, đơn vị tính, URL ảnh và ngưỡng cảnh báo."); return; }
+      await supplyApi.save(item?.item_id ?? null, item ? { ...parsed.data, is_active: active } : parsed.data);
+      onSaved(item ? "Đã cập nhật vật tư." : "Đã thêm vật tư.");
     } catch (cause) {
-      setError(cause instanceof ApiError && cause.status === 409 && mode.kind === "edit"
+      setError(cause instanceof ApiError && cause.status === 409
         ? "Tên vật tư có thể đã được sử dụng hoặc đơn vị tính đã có lịch sử giao dịch. Kiểm tra lại rồi thử lại."
         : errorMessage(cause));
     } finally { setBusy(false); }
   }
 
-  return <SupplyActionDialog title={mode.kind === "receive" ? "Nhập kho" : item ? "Chỉnh sửa vật tư" : "Thêm vật tư"} onClose={onClose} busy={busy}>
+  return <SupplyActionDialog title={item ? "Chỉnh sửa vật tư" : "Thêm vật tư"} onClose={onClose} busy={busy}>
     <form method="post" onSubmit={save} className="space-y-4" aria-busy={busy}>
-      {mode.kind === "receive" ? <>
-        <p className="font-semibold">{mode.item.name} <span className="text-sm font-normal text-[#5C636A]">· tồn {mode.item.on_hand} {mode.item.unit}</span></p>
-        <Input id="receive-quantity" name="quantity" label={`Số lượng (${mode.item.unit})`} type="number" min={1} max={1_000_000} required />
-        <Input id="receive-unit-cost" name="unit_cost" label={`Đơn giá nhập (₫ / ${mode.item.unit})`} inputMode="numeric" maxLength={14}
-          pattern="0|[1-9][0-9]{0,13}" helperText="Để trống khi chưa có giá. Tổng chi tính theo số lượng × đơn giá." />
-        <TextAreaField id="receive-note" label="Ghi chú" value={note} onChange={setNote} maxLength={500} />
-      </> : <>
         <Input id="stock-name" name="name" label="Tên vật tư" defaultValue={item?.name} maxLength={100} required />
         <SelectField id="stock-item-category" label="Nhóm vật tư" value={category} onChange={value => setCategory(value as SupplyCategory)} options={categoryOptions} />
         <Input id="stock-unit" name="unit" label="Đơn vị tính" list="stock-units" defaultValue={item?.unit} maxLength={50} required />
@@ -139,11 +114,10 @@ function InventoryForm({ mode, onClose, onSaved }: { mode: FormMode; onClose: ()
           defaultValue={item?.low_stock_threshold ?? ""} helperText="Để trống nếu chỉ muốn báo khi hết hàng." />
         {item && <SelectField id="stock-active" label="Trạng thái" value={String(active)} onChange={value => setActive(value === "true")}
           options={[{ value: "true", label: "Đang dùng" }, { value: "false", label: "Ngừng sử dụng" }]} />}
-      </>}
       {error && <p role="alert" className="text-sm text-[#C62828]">{error}</p>}
       <div className="flex flex-wrap justify-end gap-2">
         <Button type="button" variant="outline" disabled={busy} onClick={onClose}>Hủy</Button>
-        <Button type="submit" variant="brand" isLoading={busy}>{mode.kind === "receive" ? "Ghi phiếu nhập" : "Lưu vật tư"}</Button>
+        <Button type="submit" variant="brand" isLoading={busy}>Lưu vật tư</Button>
       </div>
     </form>
   </SupplyActionDialog>;

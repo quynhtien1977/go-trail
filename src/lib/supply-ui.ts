@@ -5,7 +5,6 @@ import {
   type ReceiveSupplyInput,
   type SupplyCategory,
   type SupplyItemDto,
-  type SupplyTransactionDto,
   type UpdateSupplyItemInput,
 } from "@/schemas/inventory";
 import { BookingClientError } from "./booking-client";
@@ -145,7 +144,6 @@ export type SupplyWorkspaceQuery = {
 export type SupplyWorkspaceSource = {
   readWorkspace: (query: SupplyWorkspaceQuery, signal: AbortSignal) => Promise<SupplyWorkspaceSnapshot>;
   saveCatalogItem?: (input: CatalogItemMutationInput) => Promise<void>;
-  recordStockIn?: (input: StockInMutationInput) => Promise<void>;
   issueToDeparture?: (input: DepartureIssueMutationInput) => Promise<void>;
   returnFromDeparture?: (input: DepartureReturnMutationInput) => Promise<void>;
 };
@@ -371,14 +369,6 @@ export function createSupplyWorkspaceSource(
         "/api/staff/supplies",
         undefined,
         { method: "POST", body: buildCreateSupplyItemPayload(input) },
-      );
-    },
-    async recordStockIn(input) {
-      await requestSupplyJson<SupplyTransactionDto>(
-        fetchFn,
-        "/api/staff/supplies/receive",
-        undefined,
-        { method: "POST", body: buildReceiveSupplyPayload(input) },
       );
     },
   };

@@ -276,6 +276,7 @@ export const AUDIT_ACTION_LABELS = {
   TripAvailabilityChanged: "Đổi trạng thái mở bán tuyến",
   VehicleStatusChanged: "Đổi trạng thái xe",
   MoneyRecorded: "Ghi nhận tiền",
+  StockReceiptChanged: "Cập nhật phiếu nhập kho",
   SupplyItemCreated: "Tạo vật tư",
   SupplyItemUpdated: "Sửa vật tư",
   SupplyReceived: "Nhập kho vật tư",
@@ -288,11 +289,11 @@ export const AUDIT_ACTIONS = Object.keys(AUDIT_ACTION_LABELS) as AuditAction[];
 export const AUDIT_TABLE_LABELS = {
   users: "Tài khoản", departures: "Chuyến", trips: "Tuyến", vehicles: "Xe", payments: "Thanh toán",
   refunds: "Hoàn tiền", departure_costs: "Chi phí chuyến", vehicle_maintenance: "Bảo dưỡng xe",
-  supply_items: "Vật tư", supply_transactions: "Phiếu kho", system_settings: "Cấu hình",
+  supply_items: "Vật tư", supply_transactions: "Sổ kho", stock_receipts: "Phiếu nhập kho", system_settings: "Cấu hình",
 } as const;
 export type AuditTable = keyof typeof AUDIT_TABLE_LABELS;
 export const AUDIT_TABLE_FILTERS: readonly AuditTable[] = [
-  "users", "departures", "trips", "vehicles", "payments", "supply_items", "supply_transactions", "system_settings",
+  "users", "departures", "trips", "vehicles", "payments", "supply_items", "supply_transactions", "stock_receipts", "system_settings",
 ];
 
 const SETTING_LABELS: Record<string, string> = Object.fromEntries(SETTING_FIELDS.map((field) => [field.key, field.label]));
@@ -362,6 +363,9 @@ export function describeAuditChange(item: Pick<AuditItem, "action" | "event">): 
       return { after: formatVnd(asString(event.base_price)), summary: `Giá gốc ${formatVnd(asString(event.base_price))}` };
     case "MoneyRecorded":
       return { after: formatVnd(asString(event.amount)), summary: formatVnd(asString(event.amount)) };
+    case "StockReceiptChanged":
+      return { summary: label({ created: "Lập phiếu", edited: "Sửa phiếu", submitted: "Gửi duyệt",
+        returned: "Trả về bổ sung", posted: "Duyệt nhập kho" }, event.change) };
     case "SupplyReceived":
       return { after: `+${formatCount(Number(event.quantity ?? 0))}`, summary: `+${formatCount(Number(event.quantity ?? 0))} · Vật tư #${asString(event.item_id)}` };
     case "SupplyIssued":

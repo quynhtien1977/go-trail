@@ -122,7 +122,12 @@ export function financeYears(db: DataClient, latestYear: number) {
       UNION ALL
       SELECT EXTRACT(YEAR FROM s.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::int AS year, 0, 0, 0, s.unit_cost * s.quantity
       FROM supply_transactions s
-      WHERE s.txn_type = 'Receive' AND s.unit_cost IS NOT NULL AND s.created_at >= ${start} AND s.created_at < ${end}
+      WHERE s.txn_type = 'Receive' AND s.receipt_line_id IS NULL
+        AND s.unit_cost IS NOT NULL AND s.created_at >= ${start} AND s.created_at < ${end}
+      UNION ALL
+      SELECT EXTRACT(YEAR FROM r.posted_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::int AS year, 0, 0, 0, r.invoice_total
+      FROM stock_receipts r
+      WHERE r.status = 'Posted' AND r.posted_at >= ${start} AND r.posted_at < ${end}
     ), expense_totals AS (
       SELECT year, SUM(departure_cost) AS departure_cost, SUM(staff_cost) AS staff_cost,
         SUM(maintenance_cost) AS maintenance_cost, SUM(supplies_cost) AS supplies_cost,

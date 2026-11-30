@@ -165,6 +165,8 @@ try {
       assert.equal(sub.status, role === "Admin" ? 200 : 403, `${role}${adminSubpath}`);
       if (sub.status === 200) assert.match(sub.headers.get("cache-control"), /no-store/);
     }
+    const receiptsPortal = await browser.request("/staff/supplies/receipts");
+    assert.equal(receiptsPortal.status, role === "Admin" || role === "HRMgr" ? 200 : 403);
     sessions.set(role, browser);
   }
   const vnRevenueRes = await sessions.get("Admin").request("/api/admin/reports/revenue?from_date=2026-10-13&to_date=2026-10-13&group_by=day");

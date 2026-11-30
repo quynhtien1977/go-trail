@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { buttonOutline } from "@/components/accounts/ui-parts";
 import { supplyReadScope, supplyRoleCapabilities } from "@/lib/supply-ui";
 import { InventoryCatalog } from "./inventory-catalog";
 import { DepartureSuppliesPanel } from "./departure-supplies-panel";
@@ -24,7 +25,10 @@ function SupplyWorkspaceView({ portal, role }: { portal: "staff" | "leader"; rol
   const manage = portal === "staff" && capability.canManageCatalog;
   const [tab, setTab] = useState("catalog");
   return <div className="space-y-5">
-    {portal === "staff" && <h1 className="text-2xl font-bold sm:text-3xl">{manage ? "Kho vật tư" : "Vật tư theo chuyến"}</h1>}
+    {portal === "staff" && <div className="flex flex-wrap items-center justify-between gap-3">
+      <h1 className="text-2xl font-bold sm:text-3xl">{manage ? "Kho vật tư" : "Vật tư theo chuyến"}</h1>
+      {manage && <Link href="/staff/supplies/receipts" className={buttonOutline}>Phiếu nhập kho</Link>}
+    </div>}
     {manage ? <Tabs value={tab} onValueChange={setTab}>
       <TabsList className="max-w-full" aria-label="Nghiệp vụ vật tư">
         <TabsTrigger value="catalog">Danh mục và tồn kho</TabsTrigger>

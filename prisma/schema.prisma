@@ -129,6 +129,13 @@ enum SupplyTransactionType {
   Dispose
 }
 
+enum StockReceiptStatus {
+  Draft
+  Pending
+  Returned
+  Posted
+}
+
 model User {
   user_id       Int        @id @default(autoincrement())
   email         String     @unique
@@ -149,6 +156,8 @@ model User {
   approvals     Refund[]   @relation("RefundApprover")
   owned_departures Departure[] @relation("DepartureInvoiceOwner")
   supply_transactions SupplyTransaction[] @relation("SupplyTransactionCreator")
+  stock_receipts_created StockReceipt[] @relation("StockReceiptAuthor")
+  stock_receipts_reviewed StockReceipt[] @relation("StockReceiptReviewer")
 
   @@map("users")
 }
@@ -542,6 +551,7 @@ model SupplyItem {
   created_at   DateTime            @default(now()) @db.Timestamptz(6)
   low_stock_threshold Int?
   transactions SupplyTransaction[]
+  receipt_lines StockReceiptLine[]
 
   @@map("supply_items")
 }
@@ -553,6 +563,8 @@ model SupplyTransaction {
   txn_type           SupplyTransactionType
   quantity           Int
   unit_cost          Decimal?              @db.Decimal(14, 0)
+  receipt_line_id    Int?                  @unique
+  receipt_line       StockReceiptLine?     @relation(fields: [receipt_line_id], references: [line_id], onDelete: Restrict)
   departure_id       Int?
   created_by_user_id Int
   recipient_staff_id Int?
@@ -568,4 +580,50 @@ model SupplyTransaction {
   @@index([departure_id])
   @@index([created_by_user_id])
   @@map("supply_transactions")
+}
+
+model StockReceipt {
+  receipt_id       Int                @id @default(autoincrement())
+  status           StockReceiptStatus @default(Draft)
+  version          Int                @default(0)
+  idempotency_key  String             @unique
+  supplier_name    String
+  supplier_tax_id  String?
+  supplier_key     String
+  invoice_number   String
+  invoice_key      String
+  invoice_date     DateTime           @db.Date
+  adjustment       Decimal            @db.Decimal(14, 0)
+  invoice_total    Decimal            @db.Decimal(14, 0)
+  note             String?
+  author_id        Int
+  reviewer_id      Int?
+  review_note      String?
+  created_at       DateTime           @default(now()) @db.Timestamptz(6)
+  posted_at        DateTime?          @db.Timestamptz(6)
+  author           User               @relation("StockReceiptAuthor", fields: [author_id], references: [user_id], onDelete: Restrict)
+  reviewer         User?              @relation("StockReceiptReviewer", fields: [reviewer_id], references: [user_id], onDelete: Restrict)
+  lines            StockReceiptLine[]
+
+  @@unique([supplier_key, invoice_key])
+  @@index([author_id, receipt_id])
+  @@index([status, receipt_id])
+  @@map("stock_receipts")
+}
+
+model StockReceiptLine {
+  line_id     Int                @id @default(autoincrement())
+  receipt_id  Int
+  item_id     Int
+  item_name   String
+  unit        String
+  quantity    Int
+  unit_cost   Decimal            @db.Decimal(14, 0)
+  receipt     StockReceipt       @relation(fields: [receipt_id], references: [receipt_id], onDelete: Restrict)
+  item        SupplyItem         @relation(fields: [item_id], references: [item_id], onDelete: Restrict)
+  transaction SupplyTransaction?
+
+  @@unique([receipt_id, item_id])
+  @@index([item_id])
+  @@map("stock_receipt_lines")
 }

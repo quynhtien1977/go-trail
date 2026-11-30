@@ -55,7 +55,8 @@ async function assertRouteCoverage(endpoints) {
       }
     }
   }
-  assert.deepEqual(actual.sort(), expected.sort(), "Every API method needs an explicit public/role policy and HTTP coverage; review new endpoints against A03.");
+  // A method can have several actions with distinct role policies in the matrix.
+  assert.deepEqual(actual.sort(), [...new Set(expected)].sort(), "Every API method needs an explicit public/role policy and HTTP coverage; review new endpoints against A03.");
 }
 
 const lease = createServer();
@@ -328,10 +329,39 @@ try {
   route("staff/supplies", "/api/staff/supplies", ["HRMgr", "Admin"], { GET: undefined });
   route("staff/supplies", "/api/staff/supplies", ["HRMgr", "Admin"], { POST: () => ({ name: `Vật tư ${next()}`, category: "Gear", unit: "hộp" }) });
   route("staff/supplies/[id]", `/api/staff/supplies/${fixtureItem.item_id}`, ["HRMgr", "Admin"], { GET: undefined });
-  route("staff/supplies/[id]", `/api/staff/supplies/${fixtureItem.item_id}`, ["HRMgr", "Admin"], { PATCH: () => ({ unit: "gói" }) });
-  route("staff/supplies/receive", "/api/staff/supplies/receive", ["HRMgr", "Admin"], {
-    POST: () => ({ item_id: fixtureItem.item_id, quantity: 10, idempotency_key: `receive-rbac-${next()}`, note: "Nhập kho test" }),
+  route("staff/supplies/[id]", `/api/staff/supplies/${fixtureItem.item_id}`, ["HRMgr", "Admin"], { PATCH: () => ({ low_stock_threshold: 3 }) });
+  await db.supplyTransaction.create({ data: { item_id: fixtureItem.item_id, quantity: 20, txn_type: "Receive",
+    created_by_user_id: actors.get("HRMgr").user_id, idempotency_key: "receipt-stock-legacy-rbac" } });
+  const receiptPath = "/api/staff/supplies/receipts";
+  const receiptFields = number => ({ supplier_name: "Kho fixture", supplier_tax_id: "RBAC-123",
+    invoice_number: String(number), invoice_date: "2026-01-01", adjustment: "0", invoice_total: "300",
+    lines: [{ item_id: fixtureItem.item_id, quantity: 3, unit_cost: "100" }] });
+  function receiptFixture(number, status) {
+    const { lines, ...fields } = receiptFields(number);
+    return db.stockReceipt.create({ data: { ...fields, invoice_date: new Date("2026-01-01"), author_id: actors.get("HRMgr").user_id,
+      supplier_key: "tax:rbac-123", invoice_key: String(number), idempotency_key: `receipt-seeded-${number}`, status,
+      lines: { create: lines.map(line => ({ ...line, item_name: fixtureItem.name, unit: fixtureItem.unit })) } } });
+  }
+  const draftReceipt = await receiptFixture(1, "Draft");
+  const pendingReceipt = await receiptFixture(2, "Pending");
+  const returnReceipt = await receiptFixture(3, "Pending");
+  const editReceipt = await receiptFixture(4, "Draft");
+  route("staff/supplies/receipts", receiptPath, ["HRMgr", "Admin"], { GET: undefined });
+  route("staff/supplies/receipts", receiptPath, ["HRMgr"], {
+    POST: () => ({ ...receiptFields(`new-${next()}`), idempotency_key: `receipt-created-rbac-${next()}` }),
   });
+  route("staff/supplies/receipts/[id]", `${receiptPath}/${draftReceipt.receipt_id}`, ["HRMgr", "Admin"], { GET: undefined });
+  route("staff/supplies/receipts/[id]", `${receiptPath}/${editReceipt.receipt_id}`, ["HRMgr"], {
+    PATCH: () => ({ ...receiptFields(4), note: "Đã rà hóa đơn", version: 0 }),
+  });
+  route("staff/supplies/receipts/[id]", `${receiptPath}/${draftReceipt.receipt_id}`, ["HRMgr"], { POST: () => ({ action: "submit", version: 0 }) });
+  endpoints.at(-1).success = 200;
+  route("staff/supplies/receipts/[id]", `${receiptPath}/${pendingReceipt.receipt_id}`, ["Admin"], { POST: () => ({ action: "approve", version: 0 }) });
+  endpoints.at(-1).success = 200;
+  route("staff/supplies/receipts/[id]", `${receiptPath}/${returnReceipt.receipt_id}`, ["Admin"], {
+    POST: () => ({ action: "return", version: 0, reason: "Bổ sung chứng từ" }),
+  });
+  endpoints.at(-1).success = 200;
   const supplyPath = `/api/staff/departures/${departures[3].departure_id}/supplies`;
   route("staff/departures/[id]/supplies", supplyPath, ["Leader", "RouteMgr", "HRMgr", "Admin"], { GET: undefined });
   for (const operation of ["issue", "return"]) {
@@ -371,6 +401,7 @@ try {
       db.vehicleSeat.findMany({ orderBy: { seat_id: "asc" } }), db.vehicleMaintenance.findMany({ orderBy: { maintenance_id: "asc" } }),
       db.departure.findMany({ orderBy: { departure_id: "asc" } }), db.departurePickup.findMany({ orderBy: { dep_pickup_id: "asc" } }),
       db.departureCost.findMany({ orderBy: { cost_id: "asc" } }), db.supplyTransaction.findMany({ orderBy: { txn_id: "asc" } }),
+      db.stockReceipt.findMany({ orderBy: { receipt_id: "asc" } }), db.stockReceiptLine.findMany({ orderBy: { line_id: "asc" } }),
       db.departureVehicle.findMany({ orderBy: { dep_vehicle_id: "asc" } }), db.departureStaff.findMany({ orderBy: { dep_staff_id: "asc" } }),
       db.departureSeat.findMany({ orderBy: { dep_seat_id: "asc" } }),
       db.auditLog.findMany({ orderBy: { log_id: "asc" } }), db.invoice.findMany({ orderBy: { invoice_id: "asc" } }),
@@ -408,6 +439,15 @@ try {
     }
   }
   console.log("PASS: every allowed role executes each permitted method successfully; DTOs omit credentials/session versions and expose receiving-bank fields only in the authorized invoice payment contract.");
+  const beforeDirectReceipt = await deniedSnapshot();
+  for (const role of ["Admin", "HRMgr"]) {
+    const result = await sendRequest({ route: "staff/supplies/receive", path: "/api/staff/supplies/receive", method: "POST",
+      body: () => ({ item_id: fixtureItem.item_id, quantity: 9, idempotency_key: "retired-direct-warehouse-receive" }) }, actors.get(role));
+    assert.ok([404, 405].includes(result.status));
+    await result.arrayBuffer();
+  }
+  assert.equal(await deniedSnapshot(), beforeDirectReceipt);
+  console.log("PASS: direct receipt endpoint cannot bypass approval for either Admin or HRMgr.");
 
   const revenueRead = endpoints.find(e => e.route === "admin/reports/revenue");
   for (const fromDate of ["0000-01-01", "0001-01-01"]) {

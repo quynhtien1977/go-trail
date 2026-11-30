@@ -204,5 +204,4 @@ export const inventoryService = bindDb({
   updateSupplyItem,
   readSupplyItem,
   listSupplyItems,
-  receiveSupply,
 });
