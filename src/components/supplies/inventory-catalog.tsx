@@ -1,0 +1,145 @@
+"use client";
+
+import { useRef, useState, type FormEvent } from "react";
+import Image from "next/image";
+import { PackagePlus, Plus } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { filterToolbarClass } from "@/components/ui/filter-toolbar";
+import { generateSupplyIdempotencyKey, SUPPLY_CATEGORY_LABELS, SUPPLY_UNIT_SUGGESTIONS } from "@/lib/supply-ui";
+import { ApiError, errorMessage, supplyApi } from "@/lib/staff-ops-client";
+import { createSupplyItemSchema, receiveSupplySchema, supplyCategories, type SupplyCategory, type SupplyItemDto } from "@/schemas/inventory";
+import { EmptyState, Pager, Pill, ResourceView, SelectField, TableShell, TextAreaField, useResource } from "@/components/staff-ops/shared";
+import { SupplyActionDialog } from "./supply-action-dialog";
+
+type FormMode = { kind: "edit"; item?: SupplyItemDto } | { kind: "receive"; item: SupplyItemDto };
+const categoryOptions = supplyCategories.map(value => ({ value, label: SUPPLY_CATEGORY_LABELS[value] }));
+
+export function InventoryCatalog() {
+  const [category, setCategory] = useState<SupplyCategory | "">("");
+  const [status, setStatus] = useState<"true" | "false" | "">("true");
+  const [page, setPage] = useState(1);
+  const [form, setForm] = useState<FormMode | null>(null);
+  const [notice, setNotice] = useState("");
+  const items = useResource(`inventory:${category}:${status}:${page}`, () => supplyApi.list({ page, category: category || undefined, is_active: status || undefined }));
+  const lastPage = items.data ? Math.max(1, items.data.pagination.totalPages) : page;
+  if (page > lastPage) setPage(lastPage);
+
+  return <div className="space-y-4">
+    <div className={`${filterToolbarClass} flex flex-col gap-3 sm:flex-row sm:items-end`}>
+      <SelectField id="stock-category" label="Nhóm vật tư" value={category}
+        onChange={value => { setCategory(value as SupplyCategory | ""); setPage(1); }}
+        options={[{ value: "", label: "Tất cả nhóm" }, ...categoryOptions]} />
+      <SelectField id="stock-status" label="Trạng thái" value={status}
+        onChange={value => { setStatus(value as typeof status); setPage(1); }}
+        options={[{ value: "", label: "Tất cả trạng thái" }, { value: "true", label: "Đang dùng" }, { value: "false", label: "Ngừng sử dụng" }]} />
+      <Button type="button" variant="brand" className="min-h-11 shrink-0" onClick={() => setForm({ kind: "edit" })}><Plus aria-hidden="true" /> Thêm vật tư</Button>
+    </div>
+    {notice && <p role="status" className="text-sm font-semibold text-[#186734]">{notice}</p>}
+    <ResourceView resource={items} loadingLabel="Đang tải danh mục vật tư…" errorTitle="Không tải được danh mục vật tư"
+      isEmpty={data => data.items.length === 0} empty={<EmptyState title="Không có vật tư trong danh sách" message="Thử đổi bộ lọc hoặc thêm vật tư." />}>
+      {data => <>
+        <TableShell tableClassName="min-w-[620px] text-sm">
+            <caption className="sr-only">Danh mục và tồn kho vật tư</caption>
+            <thead className="border-b border-neutral-200 bg-neutral-50"><tr>
+              <th scope="col" className="p-3 font-semibold">Vật tư</th><th scope="col" className="p-3 font-semibold">Nhóm</th>
+              <th scope="col" className="p-3 text-right font-semibold">Tồn kho</th><th scope="col" className="p-3 font-semibold">Trạng thái</th>
+              <th scope="col" className="p-3 text-right font-semibold">Thao tác</th>
+            </tr></thead>
+            <tbody className="divide-y divide-neutral-200">{data.items.map(item => (
+              <tr key={item.item_id}>
+                <th scope="row" className="p-3 font-semibold">
+                  <div className="flex items-center gap-3">
+                    {item.image_url && <Image src={item.image_url} alt="" width={56} height={56} unoptimized
+                      className="size-14 shrink-0 rounded-[5px] bg-white object-contain" />}
+                    {item.name}
+                  </div>
+                </th>
+                <td className="p-3">{SUPPLY_CATEGORY_LABELS[item.category]}</td>
+                <td className="p-3 text-right tabular-nums">{item.on_hand} {item.unit}</td>
+                <td className="p-3">{!item.is_active ? <Pill color="gray">Ngừng sử dụng</Pill>
+                  : item.on_hand <= 0 ? <Pill color="red">Hết hàng</Pill>
+                  : item.low_stock_threshold !== null && item.on_hand <= item.low_stock_threshold ? <Pill color="amber">Sắp hết</Pill>
+                  : <Pill color="green">Còn hàng</Pill>}</td>
+                <td className="p-3"><div className="flex justify-end gap-2">
+                  <Button type="button" size="sm" variant="outline" aria-label={`Sửa ${item.name}`} onClick={() => setForm({ kind: "edit", item })}>Sửa</Button>
+                  {item.is_active && <Button type="button" size="sm" variant="outline" aria-label={`Nhập kho ${item.name}`} onClick={() => setForm({ kind: "receive", item })}><PackagePlus aria-hidden="true" /> Nhập kho</Button>}
+                </div></td>
+              </tr>
+            ))}</tbody>
+        </TableShell>
+        <Pager label="Phân trang vật tư" {...data.pagination} onChange={setPage} disabled={items.loading} />
+      </>}
+    </ResourceView>
+    {form && <InventoryForm mode={form} onClose={() => setForm(null)} onSaved={message => { setForm(null); setNotice(message); items.reload(); }} />}
+  </div>;
+}
+
+function InventoryForm({ mode, onClose, onSaved }: { mode: FormMode; onClose: () => void; onSaved: (message: string) => void }) {
+  const item = mode.item;
+  const [category, setCategory] = useState<SupplyCategory>(item?.category ?? "Drink");
+  const [active, setActive] = useState(item?.is_active ?? true);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const receiveAttempt = useRef<{ quantity: number; note: string; key: string } | null>(null);
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const data = new FormData(event.currentTarget);
+    setError("");
+    setBusy(true);
+    try {
+      if (mode.kind === "receive") {
+        const quantity = Number(data.get("quantity"));
+        const cleanNote = note.trim();
+        const previous = receiveAttempt.current;
+        const key = previous?.quantity === quantity && previous.note === cleanNote ? previous.key : generateSupplyIdempotencyKey();
+        const parsed = receiveSupplySchema.safeParse({ item_id: mode.item.item_id, quantity, note: cleanNote || null, idempotency_key: key });
+        if (!parsed.success) { setError("Nhập số lượng hợp lệ để ghi phiếu nhập kho."); return; }
+        receiveAttempt.current = { quantity, note: cleanNote, key };
+        await supplyApi.receive(parsed.data);
+        onSaved("Đã nhập kho vật tư.");
+      } else {
+        const threshold = String(data.get("threshold") ?? "").trim();
+        const imageUrl = String(data.get("image_url") ?? "").trim();
+        const parsed = createSupplyItemSchema.safeParse({ name: data.get("name"), category, unit: data.get("unit"),
+          image_url: imageUrl || null, low_stock_threshold: threshold ? Number(threshold) : null });
+        if (!parsed.success) { setError("Kiểm tra tên, đơn vị tính, URL ảnh và ngưỡng cảnh báo."); return; }
+        await supplyApi.save(item?.item_id ?? null, item ? { ...parsed.data, is_active: active } : parsed.data);
+        onSaved(item ? "Đã cập nhật vật tư." : "Đã thêm vật tư.");
+      }
+    } catch (cause) {
+      setError(cause instanceof ApiError && cause.status === 409 && mode.kind === "edit"
+        ? "Tên vật tư có thể đã được sử dụng hoặc đơn vị tính đã có lịch sử giao dịch. Kiểm tra lại rồi thử lại."
+        : errorMessage(cause));
+    } finally { setBusy(false); }
+  }
+
+  return <SupplyActionDialog title={mode.kind === "receive" ? "Nhập kho" : item ? "Chỉnh sửa vật tư" : "Thêm vật tư"} onClose={onClose} busy={busy}>
+    <form method="post" onSubmit={save} className="space-y-4" aria-busy={busy}>
+      {mode.kind === "receive" ? <>
+        <p className="font-semibold">{mode.item.name} <span className="text-sm font-normal text-[#5C636A]">· tồn {mode.item.on_hand} {mode.item.unit}</span></p>
+        <Input id="receive-quantity" name="quantity" label={`Số lượng (${mode.item.unit})`} type="number" min={1} max={1_000_000} required />
+        <TextAreaField id="receive-note" label="Ghi chú" value={note} onChange={setNote} maxLength={500} />
+      </> : <>
+        <Input id="stock-name" name="name" label="Tên vật tư" defaultValue={item?.name} maxLength={100} required />
+        <SelectField id="stock-item-category" label="Nhóm vật tư" value={category} onChange={value => setCategory(value as SupplyCategory)} options={categoryOptions} />
+        <Input id="stock-unit" name="unit" label="Đơn vị tính" list="stock-units" defaultValue={item?.unit} maxLength={50} required />
+        <Input id="stock-image" name="image_url" type="url" label="URL ảnh vật tư" defaultValue={item?.image_url ?? ""} maxLength={2048}
+          helperText="Đường dẫn ảnh công khai trong thư mục supplies của kho ảnh dự án." />
+        <datalist id="stock-units">{SUPPLY_UNIT_SUGGESTIONS.map(unit => <option key={unit} value={unit} />)}</datalist>
+        <Input id="stock-threshold" name="threshold" label="Ngưỡng cảnh báo tồn" type="number" min={0} max={2147483647}
+          defaultValue={item?.low_stock_threshold ?? ""} helperText="Để trống nếu chỉ muốn báo khi hết hàng." />
+        {item && <SelectField id="stock-active" label="Trạng thái" value={String(active)} onChange={value => setActive(value === "true")}
+          options={[{ value: "true", label: "Đang dùng" }, { value: "false", label: "Ngừng sử dụng" }]} />}
+      </>}
+      {error && <p role="alert" className="text-sm text-[#C62828]">{error}</p>}
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button type="button" variant="outline" disabled={busy} onClick={onClose}>Hủy</Button>
+        <Button type="submit" variant="brand" isLoading={busy}>{mode.kind === "receive" ? "Ghi phiếu nhập" : "Lưu vật tư"}</Button>
+      </div>
+    </form>
+  </SupplyActionDialog>;
+}

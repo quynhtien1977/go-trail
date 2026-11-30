@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { CalendarDays, CheckCircle2, Circle, Plus, Search } from "lucide-react";
 import type { Role } from "@/schemas/auth";
-import type { ManagedDepartureDto } from "@/schemas/departure";
+import type { DepartureOptionDto, ManagedDepartureDto } from "@/schemas/departure";
 import type { AssignmentDto } from "@/schemas/assignment";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,7 +13,9 @@ import {
   type DepartureInput, type DepartureStatus,
 } from "@/lib/staff-ops-client";
 import { cn } from "@/lib/utils";
+import { fetchRouteManagerOptions } from "@/lib/customer-account-ui";
 import { AssignmentPanel, summarizeCrew } from "./assignment-panel";
+import { StaffDepartureSelect } from "./departure-select";
 import {
   DepartureStatusPill, departureStatusLabel, Drawer, EmptyState, Notice, Pager, Panel, RefreshButton, ResourceView,
   SectionHeader, SelectField, useResource, type NoticeValue,
@@ -76,7 +78,6 @@ function TripDepartures({ actorRole, canAssign }: { actorRole: Role; canAssign: 
     <Panel className="space-y-5">
       <SectionHeader
         title="Chuyến khởi hành"
-        description="Tạo chuyến nháp, lập lịch điểm đón, chọn nhân viên phụ trách hóa đơn và chuyển trạng thái Nháp → Mở bán → Đóng bán → Chốt → Đang chạy. MVP không có hủy hoặc dời chuyến."
         actions={<>
           <RefreshButton onClick={() => { trips.reload(); departures.reload(); }} loading={trips.loading || departures.loading} label="Làm mới danh sách chuyến" />
           <Button type="button" variant="brand" disabled={!selectedTrip?.is_active} onClick={() => setForm({ mode: "create" })}
@@ -138,7 +139,12 @@ function TripDepartures({ actorRole, canAssign }: { actorRole: Role; canAssign: 
           departure={form.mode === "edit" ? form.departure : null} onClose={() => setForm(null)}
           onSaved={(departure, created) => {
             setForm(null);
-            setNotice({ type: "success", text: created ? `Đã tạo chuyến nháp #${departure.departure_id}. Gán xe rồi mở bán khi sẵn sàng.` : `Đã cập nhật chuyến #${departure.departure_id}.` });
+            setNotice({ type: "success", text: created ? `Đã tạo chuyến nháp #${departure.departure_id}.` : `Đã cập nhật chuyến #${departure.departure_id}.` });
+            if (created) {
+              setStatus("Draft");
+              setPage(1);
+              setDetailId(departure.departure_id);
+            }
             departures.reload();
           }} />
       )}
@@ -223,8 +229,7 @@ function DepartureDetailDrawer({ departureId, actorRole, canAssign, onClose, onC
   const close = () => { setNotice(null); setCrew(null); onClose(); };
 
   return (
-    <Drawer open={departureId !== null} onClose={close} title={`Chuyến #${departureId ?? ""}`}
-      description="Kiểm tra điều kiện, phân công nguồn lực và chuyển trạng thái chuyến.">
+    <Drawer open={departureId !== null} onClose={close} title={`Chuyến #${departureId ?? ""}`}>
       <Notice notice={notice} onClose={() => setNotice(null)} />
       <ResourceView resource={departure} loadingLabel="Đang tải chuyến..." errorTitle="Không thể tải chuyến" isEmpty={() => false} empty={null}>
         {(data) => {
@@ -280,6 +285,9 @@ function DepartureDetailDrawer({ departureId, actorRole, canAssign, onClose, onC
               )}
 
               {/* Remount on status change: editable actions depend on the departure status. */}
+              {data.status === "Draft" && !canAssign && <p className="rounded-[5px] border border-neutral-200 p-3 text-sm text-[#5C636A]">
+                Nhờ quản lý nhân sự gán xe cho chuyến này trước khi mở bán. Họ có thể chọn chuyến trong mục Vận hành.
+              </p>}
               <AssignmentPanel key={`${data.departure_id}:${data.status}`} departureId={data.departure_id} canEdit={canAssign} onChanged={setCrew} />
             </div>
           );
@@ -324,6 +332,7 @@ function DepartureFormDrawer({ tripId, actorRole, departure, onClose, onSaved }:
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const isAdmin = actorRole === "Admin";
+  const managers = useResource(isAdmin ? "active-invoice-owners" : null, () => fetchRouteManagerOptions({ activeOnly: true }));
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -342,6 +351,15 @@ function DepartureFormDrawer({ tripId, actorRole, departure, onClose, onSaved }:
         pickups: buildPickupSchedule(schedule),
         ...(isAdmin && owner ? { invoice_owner_user_id: Number(owner) } : {}),
       };
+      if (Date.parse(input.booking_deadline) <= Date.now() || Date.parse(input.booking_deadline) > Date.parse(input.departure_date)) {
+        setError("Hạn đặt vé phải sau thời điểm hiện tại và trước hoặc bằng giờ khởi hành.");
+        return;
+      }
+      const pickupTimes = input.pickups.map(pickup => Date.parse(pickup.pickup_time));
+      if (pickupTimes.some(time => time < Date.parse(input.booking_deadline) || Math.abs(time - Date.parse(input.departure_date)) > 86_400_000)) {
+        setError("Kiểm tra giờ đón. Giờ này phải từ hạn đặt vé trở đi và cách giờ khởi hành tối đa 24 giờ.");
+        return;
+      }
       onSaved(departure ? await departureApi.update(departure.departure_id, input) : await departureApi.create(tripId, input), !departure);
     } catch (err) {
       setError(errorMessage(err));
@@ -354,7 +372,7 @@ function DepartureFormDrawer({ tripId, actorRole, departure, onClose, onSaved }:
   const activePickups = (pickups.data?.items ?? []).filter((item) => item.is_active || item.pickup_id in schedule);
 
   return (
-    <Drawer open onClose={onClose} title={title}
+    <Drawer open onClose={onClose} title={title} busy={busy}
       description={ownerOnly ? "Chỉ áp dụng cho hóa đơn mới; hóa đơn đã lập giữ nguyên tên nhân viên phụ trách lúc lập." : "Giờ nhập theo giờ Việt Nam (UTC+7)."}>
       <form onSubmit={submit} className="space-y-4">
         <Notice notice={error ? { type: "error", text: error, hint: ownerOnly
@@ -419,9 +437,16 @@ function DepartureFormDrawer({ tripId, actorRole, departure, onClose, onSaved }:
         <fieldset className="space-y-2 rounded-2xl border border-zinc-200 p-3 dark:border-zinc-800">
           <legend className="px-1 text-xs font-bold text-zinc-700 dark:text-zinc-300">Nhân viên phụ trách hóa đơn</legend>
           {isAdmin ? (
-            <Input id="dep-owner" label="Mã tài khoản RouteMgr (user_id)" type="number" min={1} required={ownerOnly || !departure} value={owner}
-              onChange={(event) => setOwner(event.target.value)}
-              helperText={`${departure?.invoice_owner ? `Hiện tại: ${departure.invoice_owner.full_name} (#${departure.invoice_owner.user_id}). ` : ""}Phải là tài khoản RouteMgr đang hoạt động; bắt buộc trước khi mở bán.`} />
+            <>
+              <SelectField id="dep-owner" label="Người phụ trách" required={ownerOnly || !departure} value={owner} onChange={setOwner}
+                disabled={managers.loading || !!managers.error || busy}
+                options={[{ value: "", label: managers.loading ? "Đang tải nhân viên…" : "Chọn quản lý tuyến" },
+                  ...((departure?.invoice_owner && !managers.data?.some(item => item.user_id === departure.invoice_owner?.user_id)) ?
+                    [{ value: String(departure.invoice_owner.user_id), label: `${departure.invoice_owner.full_name} (hiện tại)` }] : []),
+                  ...(managers.data ?? []).map(item => ({ value: String(item.user_id), label: item.full_name }))]} />
+              {managers.error && <Button type="button" variant="outline" onClick={managers.reload}>Tải lại danh sách nhân viên</Button>}
+              {!managers.loading && managers.data?.length === 0 && <p className="text-sm text-[#5C636A]">Cần một tài khoản quản lý tuyến đang hoạt động để phụ trách chuyến.</p>}
+            </>
           ) : (
             <p className="text-xs text-zinc-600 dark:text-zinc-400">
               {departure?.invoice_owner ? `${departure.invoice_owner.full_name} — ` : ""}Chuyến do bạn tạo sẽ do chính bạn phụ trách hóa đơn. Chỉ Admin đổi được người phụ trách.
@@ -431,7 +456,9 @@ function DepartureFormDrawer({ tripId, actorRole, departure, onClose, onSaved }:
 
         <div className="flex justify-end gap-2 pt-2">
           <Button type="button" variant="outline" onClick={onClose}>Hủy</Button>
-          <Button type="submit" variant="brand" isLoading={busy}>{departure ? "Lưu thay đổi" : "Tạo chuyến nháp"}</Button>
+          <Button type="submit" variant="brand" isLoading={busy} disabled={isAdmin && (ownerOnly || !departure) && !owner}>
+            {departure ? "Lưu thay đổi" : "Tạo chuyến nháp"}
+          </Button>
         </div>
       </form>
     </Drawer>
@@ -439,27 +466,16 @@ function DepartureFormDrawer({ tripId, actorRole, departure, onClose, onSaved }:
 }
 
 // ---------------------------------------------------------------------------
-// HRMgr: no departure listing API for this role, so assignments are opened by departure ID.
+// HRMgr selects a departure, then manages its vehicle and crew assignments.
 // ---------------------------------------------------------------------------
 function DepartureLookup() {
-  const [value, setValue] = useState("");
-  const [departureId, setDepartureId] = useState<number | null>(null);
+  const [departure, setDeparture] = useState<DepartureOptionDto | null>(null);
   return (
     <Panel className="space-y-5">
-      <SectionHeader title="Phân công cho chuyến"
-        description="Nhập mã chuyến (do Quản lý Tuyến cung cấp) để gán xe, sinh ghế và phân công tài xế, phụ xe, Leader." />
-      <form className="flex flex-col gap-3 sm:flex-row sm:items-end"
-        onSubmit={(event) => { event.preventDefault(); const id = Number(value); if (Number.isInteger(id) && id > 0) setDepartureId(id); }}>
-        <div className="flex-1 sm:max-w-xs">
-          <Input id="lookup-departure" label="Mã chuyến" type="number" min={1} required value={value} onChange={(event) => setValue(event.target.value)} placeholder="Ví dụ: 12" />
-        </div>
-        <Button type="submit" variant="brand"><Search /> Mở phân công</Button>
-      </form>
-      {departureId === null ? (
-        <EmptyState icon={<Search className="size-9 text-zinc-300" aria-hidden />} title="Chưa chọn chuyến" message="Nhập mã chuyến để xem và chỉnh phân công." />
-      ) : (
-        <AssignmentPanel key={departureId} departureId={departureId} canEdit />
-      )}
+      <SectionHeader title="Phân công cho chuyến" />
+      <StaffDepartureSelect id="lookup-departure" value={departure} onSelect={setDeparture} />
+      {departure ? <AssignmentPanel key={departure.departure_id} departureId={departure.departure_id} canEdit />
+        : <EmptyState icon={<Search className="size-8 text-zinc-400" aria-hidden />} title="Chưa chọn chuyến" message="Chọn chuyến để gán xe và tổ lái." />}
     </Panel>
   );
 }

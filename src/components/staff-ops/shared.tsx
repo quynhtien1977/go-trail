@@ -3,7 +3,8 @@
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, Inbox, RefreshCw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Drawer as DetailDrawer } from "@/components/accounts/ui-parts";
+import { filterControlClass } from "@/components/ui/filter-toolbar";
 import { errorMessage, type DepartureStatus, type StaffStatus, type VehicleStatus } from "@/lib/staff-ops-client";
 import { cn } from "@/lib/utils";
 
@@ -175,12 +176,11 @@ export function Pager({ page, totalPages, totalItems, onChange, disabled, label 
 // ---------------------------------------------------------------------------
 // Form controls that match components/ui/input
 // ---------------------------------------------------------------------------
-const controlClass =
-  "h-10 w-full min-w-0 rounded-xl border border-zinc-300 bg-white px-3 text-sm text-zinc-900 outline-none transition-all focus-visible:border-[#febb02] focus-visible:ring-3 focus-visible:ring-[#febb02]/25 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700/80 dark:bg-zinc-900/90 dark:text-zinc-100";
+const controlClass = filterControlClass;
 
 export function FieldLabel({ htmlFor, children, required }: { htmlFor: string; children: ReactNode; required?: boolean }) {
   return (
-    <label htmlFor={htmlFor} className="block text-xs font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
+    <label htmlFor={htmlFor} className="block text-sm font-semibold text-zinc-700">
       {children}
       {required && <span className="ml-1 text-red-500">*</span>}
     </label>
@@ -217,22 +217,10 @@ export function TextAreaField({ id, label, value, onChange, required, maxLength 
 // ---------------------------------------------------------------------------
 // Side drawer (accessible dialog from components/ui/sheet)
 // ---------------------------------------------------------------------------
-export function Drawer({ open, onClose, title, description, children }: {
-  open: boolean; onClose: () => void; title: string; description?: string; children: ReactNode;
+export function Drawer({ open, onClose, title, description, children, busy }: {
+  open: boolean; onClose: () => void; title: string; description?: string; children: ReactNode; busy?: boolean;
 }) {
-  return (
-    <Sheet open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
-      {/* The site Navbar is fixed at z-[99999]; the drawer and its backdrop must sit above it. */}
-      <SheetContent side="right" overlayClassName="z-[100000]"
-        className="z-[100001] data-[side=right]:w-full data-[side=right]:sm:max-w-xl gap-0 bg-white dark:bg-zinc-950">
-        <SheetHeader className="border-b border-zinc-200 pr-12 dark:border-zinc-800">
-          <SheetTitle className="text-base font-black text-zinc-950 dark:text-white">{title}</SheetTitle>
-          {description && <SheetDescription className="text-xs text-zinc-500">{description}</SheetDescription>}
-        </SheetHeader>
-        <div className="flex-1 space-y-5 overflow-y-auto p-4 sm:p-5">{children}</div>
-      </SheetContent>
-    </Sheet>
-  );
+  return open && <DetailDrawer onClose={onClose} title={title} description={description} busy={busy}>{children}</DetailDrawer>;
 }
 
 // ---------------------------------------------------------------------------
@@ -284,11 +272,11 @@ export function DepartureStatusPill({ status }: { status: DepartureStatus }) {
   return <Pill color={item.color}>{item.label}</Pill>;
 }
 
-export function TableShell({ children }: { children: ReactNode }) {
+export function TableShell({ children, tableClassName = "min-w-[560px] text-xs" }: { children: ReactNode; tableClassName?: string }) {
   return (
     <div className="overflow-hidden rounded-2xl border border-zinc-200/90 dark:border-zinc-800">
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[560px] text-left text-xs">{children}</table>
+        <table className={cn("w-full text-left", tableClassName)}>{children}</table>
       </div>
     </div>
   );

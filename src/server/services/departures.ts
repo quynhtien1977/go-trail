@@ -4,7 +4,7 @@ import { inTransaction, type Database, type Transaction } from "@/server/reposit
 import * as departures from "@/server/repositories/departures";
 import { assertConfirmingAssignments, assertOpeningAssignments } from "./assignments";
 import type { Page } from "@/schemas/catalog";
-import { createDepartureSchema, departureQuerySchema, updateDepartureSchema, type EndedDepartureDto, type ManagedDepartureDto } from "@/schemas/departure";
+import { createDepartureSchema, departureQuerySchema, updateDepartureSchema, type DepartureOptionDto, type EndedDepartureDto, type ManagedDepartureDto } from "@/schemas/departure";
 import { requireActor, requireRole, type Actor, type AuthDatabase } from "@/server/auth/authorization";
 import { writeAudit } from "@/server/audit";
 import { AppError } from "@/server/errors";
@@ -201,4 +201,16 @@ export async function endLeaderDeparture(db: Database, identity: Actor, departur
   });
 }
 
-export const departureService = bindDb({ createDeparture, endLeaderDeparture, listManagedDepartures, readManagedDeparture, updateDeparture });
+export async function listDepartureOptions(db: Database, identity: Actor, input: unknown = {}): Promise<Page<DepartureOptionDto>> {
+  const query = parse(departureQuerySchema, input);
+  return inTransaction(db, async (tx) => {
+    const actor = await requireActor(tx, identity);
+    requireRole(actor, ["HRMgr", "RouteMgr"]);
+    const { rows, totalItems } = await departures.pageDepartureOptions(tx, query, actor.role === "RouteMgr" ? actor.user_id : undefined);
+    return { items: rows.map(({ departure_id, departure_date, status, trip }) => ({ departure_id,
+      departure_date: departure_date.toISOString(), status, trip_name: trip.name })),
+    pagination: { page: query.page, pageSize: query.pageSize, totalItems, totalPages: Math.ceil(totalItems / query.pageSize) } };
+  }, { isolationLevel: "RepeatableRead" });
+}
+
+export const departureService = bindDb({ createDeparture, endLeaderDeparture, listManagedDepartures, listDepartureOptions, readManagedDeparture, updateDeparture });

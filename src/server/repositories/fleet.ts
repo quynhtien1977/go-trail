@@ -6,7 +6,7 @@ import type { DataClient } from "./database";
 
 const seatSelect = { seat_id: true, vehicle_id: true, seat_name: true, floor_level: true,
   x_position: true, y_position: true, is_active: true } as const;
-const summarySelect = { vehicle_id: true, plate_number: true, vehicle_type: true, seat_count: true, status: true } as const;
+const summarySelect = { vehicle_id: true, plate_number: true, vehicle_type: true, image_url: true, seat_count: true, status: true } as const;
 const vehicleSelect = { ...summarySelect, seats: { select: seatSelect,
   orderBy: [{ floor_level: "asc" }, { y_position: "asc" }, { x_position: "asc" }, { seat_id: "asc" }] } } satisfies Prisma.VehicleSelect;
 const maintenanceSelect = { maintenance_id: true, vehicle_id: true, start_date: true, end_date: true,
@@ -25,9 +25,11 @@ export async function lockVehicleForUpdate(tx: Prisma.TransactionClient, id: num
 }
 
 export function countAssignments(db: DataClient, vehicleId: number, excludedStatuses: readonly DepartureStatus[],
-  range?: { gte: Date; lt: Date }, exceptDepartureId?: number) {
+  filters: { range?: { gte: Date; lt: Date }; exceptDepartureId?: number; excludeDemo?: boolean } = {}) {
+  const { range, exceptDepartureId, excludeDemo } = filters;
   return db.departureVehicle.count({ where: { vehicle_id: vehicleId,
-    departure: { status: { notIn: [...excludedStatuses] }, ...(range ? { departure_date: range } : {}),
+    departure: { status: { notIn: [...excludedStatuses] }, ...(excludeDemo ? { is_demo: false } : {}),
+      ...(range ? { departure_date: range } : {}),
       ...(exceptDepartureId !== undefined ? { departure_id: { not: exceptDepartureId } } : {}) } } });
 }
 

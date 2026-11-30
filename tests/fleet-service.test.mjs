@@ -37,6 +37,7 @@ const assignable = (vehicleId, date) => db.$transaction((tx) => assertVehicleAss
 test("HRMgr and Admin create, read, list, update and deactivate vehicles", async () => {
   const created = await createVehicle(db, hr, input);
   assert.equal(created.plate_number, "51B-123.45");
+  assert.equal(created.image_url, null);
   assert.equal(created.seat_count, 2);
   assert.equal(created.status, "Ready");
   assert.deepEqual(created.seats.map((seat) => seat.seat_name), ["A01", "A02"]);
@@ -160,4 +161,16 @@ test("vehicle status and maintenance writes roll back when durable audit recordi
   } finally {
     await database.sql.exec("DROP TRIGGER reject_fleet_audit ON audit_logs; DROP FUNCTION reject_fleet_audit();");
   }
+});
+
+test("only live departures keep a vehicle from being retired", async () => {
+  const imageUrl = "https://abcdefghijklmnopqrst.supabase.co/storage/v1/object/public/gotrail-media/fleet/assets/coach.webp";
+  const vehicle = await createVehicle(db, hr, { ...input, image_url: imageUrl });
+  await assign(vehicle.vehicle_id, new Date("2026-11-20T01:00:00Z"));
+  assert.equal((await readVehicle(db, hr, vehicle.vehicle_id)).image_url, imageUrl);
+  await assert.rejects(updateVehicle(db, hr, vehicle.vehicle_id, { status: "Inactive" }), { code: "VEHICLE_UNAVAILABLE" });
+  await db.departure.updateMany({ data: { is_demo: true } });
+  await assert.rejects(updateVehicle(db, hr, vehicle.vehicle_id, { status: "Maintenance" }), { code: "VEHICLE_UNAVAILABLE" });
+  assert.equal((await updateVehicle(db, hr, vehicle.vehicle_id, { status: "Inactive" })).status, "Inactive");
+  assert.equal(await db.departureVehicle.count(), 1);
 });
