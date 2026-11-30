@@ -82,7 +82,7 @@ function InventoryForm({ mode, onClose, onSaved }: { mode: FormMode; onClose: ()
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const receiveAttempt = useRef<{ quantity: number; note: string; key: string } | null>(null);
+  const receiveAttempt = useRef<{ quantity: number; unitCost: string; note: string; key: string } | null>(null);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -93,12 +93,15 @@ function InventoryForm({ mode, onClose, onSaved }: { mode: FormMode; onClose: ()
     try {
       if (mode.kind === "receive") {
         const quantity = Number(data.get("quantity"));
+        const unitCost = String(data.get("unit_cost") ?? "").trim();
         const cleanNote = note.trim();
         const previous = receiveAttempt.current;
-        const key = previous?.quantity === quantity && previous.note === cleanNote ? previous.key : generateSupplyIdempotencyKey();
-        const parsed = receiveSupplySchema.safeParse({ item_id: mode.item.item_id, quantity, note: cleanNote || null, idempotency_key: key });
-        if (!parsed.success) { setError("Nhập số lượng hợp lệ để ghi phiếu nhập kho."); return; }
-        receiveAttempt.current = { quantity, note: cleanNote, key };
+        const key = previous?.quantity === quantity && previous.unitCost === unitCost && previous.note === cleanNote
+          ? previous.key : generateSupplyIdempotencyKey();
+        const parsed = receiveSupplySchema.safeParse({ item_id: mode.item.item_id, quantity, unit_cost: unitCost || null,
+          note: cleanNote || null, idempotency_key: key });
+        if (!parsed.success) { setError("Kiểm tra số lượng, đơn giá VND và tổng tiền của phiếu nhập."); return; }
+        receiveAttempt.current = { quantity, unitCost, note: cleanNote, key };
         await supplyApi.receive(parsed.data);
         onSaved("Đã nhập kho vật tư.");
       } else {
@@ -122,6 +125,8 @@ function InventoryForm({ mode, onClose, onSaved }: { mode: FormMode; onClose: ()
       {mode.kind === "receive" ? <>
         <p className="font-semibold">{mode.item.name} <span className="text-sm font-normal text-[#5C636A]">· tồn {mode.item.on_hand} {mode.item.unit}</span></p>
         <Input id="receive-quantity" name="quantity" label={`Số lượng (${mode.item.unit})`} type="number" min={1} max={1_000_000} required />
+        <Input id="receive-unit-cost" name="unit_cost" label={`Đơn giá nhập (₫ / ${mode.item.unit})`} inputMode="numeric" maxLength={14}
+          pattern="0|[1-9][0-9]{0,13}" helperText="Để trống khi chưa có giá. Tổng chi tính theo số lượng × đơn giá." />
         <TextAreaField id="receive-note" label="Ghi chú" value={note} onChange={setNote} maxLength={500} />
       </> : <>
         <Input id="stock-name" name="name" label="Tên vật tư" defaultValue={item?.name} maxLength={100} required />

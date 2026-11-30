@@ -160,7 +160,7 @@ try {
         }
       }
     }
-    for (const adminSubpath of ["/admin/audit", "/admin/settings", "/admin/statistics"]) {
+    for (const adminSubpath of ["/admin/audit", "/admin/settings", "/admin/statistics", "/admin/expenses"]) {
       const sub = await browser.request(adminSubpath);
       assert.equal(sub.status, role === "Admin" ? 200 : 403, `${role}${adminSubpath}`);
       if (sub.status === 200) assert.match(sub.headers.get("cache-control"), /no-store/);

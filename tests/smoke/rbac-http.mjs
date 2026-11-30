@@ -354,6 +354,11 @@ try {
   route("admin/reports/revenue", "/api/admin/reports/revenue?from_date=2026-11-01&to_date=2026-11-30", ["Admin"], { GET: undefined });
   route("admin/reports/revenue/quarterly", "/api/admin/reports/revenue/quarterly?year=2026", ["Admin"], { GET: undefined });
   route("admin/reports/finance", "/api/admin/reports/finance", ["Admin"], { GET: undefined });
+  route("admin/departure-costs", `/api/admin/departure-costs?departure_id=${departures[0].departure_id}`, ["Admin"], {
+    GET: undefined,
+    POST: () => ({ departure_id: departures[0].departure_id, cost_type: "Fuel", amount: "95000",
+      description: "Nhiên liệu", idempotency_key: `cost-rbac-receipt-${next()}` }),
+  });
   route("admin/payments", "/api/admin/payments", ["Admin"], { GET: undefined });
   route("admin/payments/[id]", `/api/admin/payments/${paymentFixture.payment_id}`, ["Admin"], { GET: undefined });
   await assertRouteCoverage(endpoints);
@@ -365,6 +370,7 @@ try {
       db.pickupPoint.findMany({ orderBy: { pickup_id: "asc" } }), db.vehicle.findMany({ orderBy: { vehicle_id: "asc" } }),
       db.vehicleSeat.findMany({ orderBy: { seat_id: "asc" } }), db.vehicleMaintenance.findMany({ orderBy: { maintenance_id: "asc" } }),
       db.departure.findMany({ orderBy: { departure_id: "asc" } }), db.departurePickup.findMany({ orderBy: { dep_pickup_id: "asc" } }),
+      db.departureCost.findMany({ orderBy: { cost_id: "asc" } }), db.supplyTransaction.findMany({ orderBy: { txn_id: "asc" } }),
       db.departureVehicle.findMany({ orderBy: { dep_vehicle_id: "asc" } }), db.departureStaff.findMany({ orderBy: { dep_staff_id: "asc" } }),
       db.departureSeat.findMany({ orderBy: { dep_seat_id: "asc" } }),
       db.auditLog.findMany({ orderBy: { log_id: "asc" } }), db.invoice.findMany({ orderBy: { invoice_id: "asc" } }),

@@ -136,16 +136,18 @@ function AnnualFinance({ rows }: { rows: FinanceYear[] }) {
           </tbody>
         </table>
       </div>
-      <p className="text-xs text-[#5C636A]">Chi phí chuyến theo ngày khởi hành. Chi phí bảo dưỡng theo ngày bắt đầu bảo dưỡng.</p>
+      <p className="text-xs text-[#5C636A]">Chi phí nhân sự và chuyến theo ngày khởi hành, bảo dưỡng theo ngày bắt đầu, vật tư theo ngày nhập kho có giá.</p>
     </section>
   );
 }
 
 function ExpenseBreakdown({ row }: { row: FinanceYear }) {
+  if (!row.expense_entries) return <p className="mt-0.5 text-xs text-[#5C636A]">Chưa ghi nhận khoản chi</p>;
   return (
-    <p className="mt-0.5 text-xs text-[#5C636A]">{row.expense_entries
-      ? `Chuyến ${formatMoney(row.departure_cost)} · Bảo dưỡng ${formatMoney(row.maintenance_cost)}`
-      : "Chưa ghi nhận khoản chi"}</p>
+    <div className="mt-0.5 space-y-0.5 text-xs text-[#5C636A]">
+      <p>Nhân sự {formatMoney(row.staff_cost)} · Chuyến {formatMoney(BigInt(row.departure_cost) - BigInt(row.staff_cost))}</p>
+      <p>Bảo dưỡng {formatMoney(row.maintenance_cost)} · Vật tư {formatMoney(row.supplies_cost)}</p>
+    </div>
   );
 }
 

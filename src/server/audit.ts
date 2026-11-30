@@ -19,7 +19,7 @@ const eventSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("DepartureStatusChanged"), record_id: id,
     from: z.enum(departureStatuses), to: z.enum(departureStatuses) }),
   z.strictObject({ action: z.literal("MoneyRecorded"), record_id: id,
-    table_name: z.enum(["payments", "refunds", "departure_costs", "vehicle_maintenance"]), amount: z.string().regex(/^(0|[1-9]\d{0,13})$/) }),
+    table_name: z.enum(["payments", "refunds", "departure_costs", "vehicle_maintenance", "supply_transactions"]), amount: z.string().regex(/^(0|[1-9]\d{0,13})$/) }),
   z.strictObject({ action: z.literal("DepartureOwnerChanged"), record_id: id, from: id.nullable(), to: id }),
   z.strictObject({ action: z.literal("LeaderAccountCreated"), record_id: id }),
   z.strictObject({ action: z.literal("InternalAccountCreated"), record_id: id, role: z.enum(internalAccountRoles) }),

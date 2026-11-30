@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { vndAmount } from "./expense";
 import { storageImageUrl } from "./storage-image";
 
 export const supplyCategories = ["Food", "Drink", "Gear", "Medical"] as const;
@@ -24,14 +25,18 @@ export const updateSupplyItemSchema = z.strictObject({
   is_active: z.boolean().optional(),
 }).refine((value) => Object.values(value).some((v) => v !== undefined));
 
-export const receiveSupplySchema = z.strictObject({
+const quantityFields = z.strictObject({
   item_id: id,
   quantity: z.number().int().positive().max(1_000_000),
   idempotency_key: idempotencyKey,
   note: z.string().trim().max(500).nullish(),
 });
 
-export const movementSchema = receiveSupplySchema.extend({
+export const receiveSupplySchema = quantityFields.extend({ unit_cost: vndAmount.nullish() }).refine(data =>
+  data.unit_cost == null || (vndAmount.safeParse(data.unit_cost).success && Number.isInteger(data.quantity) &&
+    BigInt(data.unit_cost) * BigInt(data.quantity) <= BigInt("99999999999999")));
+
+export const movementSchema = quantityFields.extend({
   recipient_staff_id: id,
   note: z.string().trim().min(1).max(500),
 });
@@ -78,6 +83,7 @@ export type SupplyTransactionDto = {
   item_id: number;
   txn_type: "Receive" | "Issue" | "Return" | "Dispose";
   quantity: number;
+  unit_cost?: string;
   departure_id: number | null;
   created_by_user_id: number;
   idempotency_key: string;

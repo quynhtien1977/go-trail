@@ -110,27 +110,34 @@ export function financeYears(db: DataClient, latestYear: number) {
       GROUP BY 1
     ), costs AS (
       SELECT EXTRACT(YEAR FROM d.departure_date AT TIME ZONE 'Asia/Ho_Chi_Minh')::int AS year,
-        c.amount AS departure_cost, 0::numeric AS maintenance_cost
+        c.amount AS departure_cost, CASE WHEN c.cost_type = 'Staff' THEN c.amount ELSE 0 END AS staff_cost,
+        0::numeric AS maintenance_cost, 0::numeric AS supplies_cost
       FROM departure_costs c JOIN departures d USING (departure_id)
       WHERE d.departure_date >= ${start} AND d.departure_date < ${end} AND NOT d.is_demo
       UNION ALL
-      SELECT EXTRACT(YEAR FROM m.start_date)::int AS year, 0, m.cost
+      SELECT EXTRACT(YEAR FROM m.start_date)::int AS year, 0, 0, m.cost, 0
       FROM vehicle_maintenance m
       WHERE m.start_date >= make_date(${firstYear}::int, 1, 1)
         AND m.start_date < make_date(${nextYear}::int, 1, 1)
+      UNION ALL
+      SELECT EXTRACT(YEAR FROM s.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::int AS year, 0, 0, 0, s.unit_cost * s.quantity
+      FROM supply_transactions s
+      WHERE s.txn_type = 'Receive' AND s.unit_cost IS NOT NULL AND s.created_at >= ${start} AND s.created_at < ${end}
     ), expense_totals AS (
-      SELECT year, SUM(departure_cost) AS departure_cost, SUM(maintenance_cost) AS maintenance_cost,
+      SELECT year, SUM(departure_cost) AS departure_cost, SUM(staff_cost) AS staff_cost,
+        SUM(maintenance_cost) AS maintenance_cost, SUM(supplies_cost) AS supplies_cost,
         COUNT(*)::int AS expense_entries
       FROM costs GROUP BY year
     ), yearly AS (
       SELECT year, COALESCE(revenue, 0) AS revenue, COALESCE(departure_cost, 0) AS departure_cost,
+        COALESCE(staff_cost, 0) AS staff_cost, COALESCE(supplies_cost, 0) AS supplies_cost,
         COALESCE(maintenance_cost, 0) AS maintenance_cost, COALESCE(expense_entries, 0) AS expense_entries
       FROM generate_series(${firstYear}::int, ${latestYear}::int) AS years(year)
       LEFT JOIN receipts USING (year) LEFT JOIN expense_totals USING (year)
     )
-    SELECT year, revenue::text, departure_cost::text, maintenance_cost::text, expense_entries,
-      (departure_cost + maintenance_cost)::text AS expenses,
-      (revenue - departure_cost - maintenance_cost)::text AS balance
+    SELECT year, revenue::text, departure_cost::text, staff_cost::text, maintenance_cost::text, supplies_cost::text, expense_entries,
+      (departure_cost + maintenance_cost + supplies_cost)::text AS expenses,
+      (revenue - departure_cost - maintenance_cost - supplies_cost)::text AS balance
     FROM yearly ORDER BY year DESC`;
 }
 

@@ -29,7 +29,9 @@ export type FinanceYear = {
   year: number;
   revenue: string;
   departure_cost: string;
+  staff_cost: string;
   maintenance_cost: string;
+  supplies_cost: string;
   expenses: string;
   balance: string;
   expense_entries: number;

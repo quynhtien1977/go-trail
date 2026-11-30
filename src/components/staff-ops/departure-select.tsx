@@ -6,7 +6,7 @@ import { departureApi, formatVietnamDate } from "@/lib/staff-ops-client";
 import { departureStatusLabel, ErrorState, Pager, SelectField, useResource } from "./shared";
 
 export function departureOptionLabel(item: DepartureOptionDto) {
-  return `${item.trip_name} · ${formatVietnamDate(item.departure_date)} · ${departureStatusLabel[item.status]}`;
+  return `${item.trip_name} · ${formatVietnamDate(item.departure_date)} · ${departureStatusLabel[item.status].label}`;
 }
 
 export function StaffDepartureSelect({ id, value, onSelect }: {

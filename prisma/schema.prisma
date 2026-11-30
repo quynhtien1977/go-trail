@@ -189,6 +189,7 @@ model Staff {
   user           User?            @relation(fields: [user_id], references: [user_id], onDelete: Restrict)
   supply_handoffs SupplyTransaction[]
   assignments    DepartureStaff[]
+  departure_costs DepartureCost[]
 
   @@map("staff")
 }
@@ -388,6 +389,10 @@ model DepartureCost {
   cost_type    CostType
   amount       Decimal   @db.Decimal(14, 0)
   description  String
+  staff_id     Int?
+  idempotency_key String?  @unique
+  created_at   DateTime?  @default(now()) @db.Timestamptz(6)
+  staff        Staff?     @relation(fields: [staff_id], references: [staff_id], onDelete: Restrict)
   departure    Departure @relation(fields: [departure_id], references: [departure_id], onDelete: Restrict)
 
   @@index([departure_id])
@@ -547,6 +552,7 @@ model SupplyTransaction {
   item_id            Int
   txn_type           SupplyTransactionType
   quantity           Int
+  unit_cost          Decimal?              @db.Decimal(14, 0)
   departure_id       Int?
   created_by_user_id Int
   recipient_staff_id Int?

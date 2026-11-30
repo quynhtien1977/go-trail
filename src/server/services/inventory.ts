@@ -40,12 +40,13 @@ function itemDto(item: { item_id: number; name: string; category: string; unit: 
   };
 }
 
-function txnDto(txn: { txn_id: number; item_id: number; txn_type: string; quantity: number; departure_id: number | null; created_by_user_id: number; idempotency_key: string; note: string | null; created_at: Date }): SupplyTransactionDto {
+function txnDto(txn: { txn_id: number; item_id: number; txn_type: string; quantity: number; unit_cost: { toFixed(digits: number): string } | null; departure_id: number | null; created_by_user_id: number; idempotency_key: string; note: string | null; created_at: Date }): SupplyTransactionDto {
   return {
     txn_id: txn.txn_id,
     item_id: txn.item_id,
     txn_type: txn.txn_type as SupplyTransactionDto["txn_type"],
     quantity: txn.quantity,
+    ...(txn.unit_cost == null ? {} : { unit_cost: txn.unit_cost.toFixed(0) }),
     departure_id: txn.departure_id,
     created_by_user_id: txn.created_by_user_id,
     idempotency_key: txn.idempotency_key,
@@ -147,10 +148,10 @@ export async function listSupplyItems(db: Database, identity: Actor, input: unkn
 // The key is checked after the item lock: a concurrent retry of the same receipt waits on that lock and then sees the
 // committed row. Postgres aborts the transaction on a unique violation, so the P2002 path never queries again; it can
 // only be the same key reused for another item (a different lock), which is a conflict.
-function sameReceipt(row: { item_id: number; quantity: number; txn_type: string; note: string | null },
-  data: { item_id: number; quantity: number; note?: string | null }) {
+function sameReceipt(row: Parameters<typeof txnDto>[0], data: { item_id: number; quantity: number; note?: string | null; unit_cost?: string | null }) {
   return row.item_id === data.item_id && row.quantity === data.quantity && row.txn_type === "Receive"
-    && (row.note ?? null) === (data.note?.trim() || null);
+    && (row.note ?? null) === (data.note?.trim() || null)
+    && (row.unit_cost?.toFixed(0) ?? null) === (data.unit_cost ?? null);
 }
 
 export async function receiveSupply(db: Database, identity: Actor, input: unknown): Promise<SupplyTransactionDto> {
@@ -172,6 +173,7 @@ export async function receiveSupply(db: Database, identity: Actor, input: unknow
         item_id: data.item_id,
         txn_type: "Receive",
         quantity: data.quantity,
+        unit_cost: data.unit_cost,
         departure_id: null,
         created_by_user_id: actor.user_id,
         idempotency_key: data.idempotency_key,
@@ -188,6 +190,10 @@ export async function receiveSupply(db: Database, identity: Actor, input: unknow
       item_id: data.item_id,
       quantity: data.quantity,
     });
+    if (data.unit_cost != null) {
+      await writeAudit(tx, actor.user_id, { action: "MoneyRecorded", table_name: "supply_transactions",
+        record_id: created.txn_id, amount: (BigInt(data.unit_cost) * BigInt(data.quantity)).toString() });
+    }
 
     return txnDto(created);
   });
