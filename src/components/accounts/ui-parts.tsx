@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, type ReactNode, type RefObject } from "react";
+import { useEffect, useEffectEvent, useId, useRef, type ReactNode, type RefObject } from "react";
 import { AlertTriangle, ChevronLeft, ChevronRight, Info, Loader2, X, XCircle } from "lucide-react";
 import type { Role } from "@/schemas/auth";
 import { cn } from "@/lib/utils";
@@ -160,27 +160,32 @@ function useOverlay(panelRef: RefObject<HTMLDivElement | null>, onClose: () => v
   }, [panelRef]);
 }
 
-// Right drawer on desktop, bottom sheet on mobile (Stitch C04 detail screens).
-export function Drawer({ title, onClose, children, footer, labelledBy }: {
-  title: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; labelledBy: string;
+export function Drawer({ title, onClose, children, footer, labelledBy, description, busy = false }: {
+  title: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode;
+  labelledBy?: string; description?: string; busy?: boolean;
 }) {
+  const id = useId();
   const closeRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
-  useOverlay(panelRef, onClose, false);
+  useOverlay(panelRef, onClose, busy);
   useEffect(() => { closeRef.current?.focus(); }, []);
   return (
-    <div className="fixed inset-0 z-50 flex items-end bg-black/50 duration-200 animate-in fade-in motion-reduce:animate-none md:items-stretch md:justify-end"
-      onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <div ref={panelRef} role="dialog" aria-modal="true" aria-labelledby={labelledBy} tabIndex={-1}
-        className="flex max-h-[88dvh] w-full flex-col rounded-t-[8px] border border-[#E0E0E0] bg-white duration-200 ease-out animate-in slide-in-from-bottom motion-reduce:animate-none md:max-h-none md:w-[440px] md:rounded-none md:border-y-0 md:border-r-0 md:slide-in-from-bottom-0 md:slide-in-from-right">
-        <div className="flex items-start justify-between gap-3 border-b border-[#E0E0E0] p-4">
-          <div className="min-w-0 flex-1">{title}</div>
-          <button ref={closeRef} type="button" onClick={onClose} aria-label="Đóng" className="flex size-11 shrink-0 items-center justify-center rounded-[5px] text-[#5C636A] hover:bg-neutral-100">
+    <div className="fixed inset-0 z-[100000] flex justify-end bg-black/50 duration-200 animate-in fade-in motion-reduce:animate-none print:contents"
+      onClick={event => { if (!busy && event.target === event.currentTarget) onClose(); }}>
+      <div ref={panelRef} role="dialog" aria-modal="true" aria-labelledby={labelledBy ?? id}
+        aria-describedby={description ? `${id}-description` : undefined} tabIndex={-1}
+        className="flex h-dvh w-full max-w-2xl flex-col border-l border-neutral-200 bg-white duration-200 ease-out animate-in slide-in-from-right motion-reduce:animate-none print:h-auto print:max-w-none print:border-0">
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-neutral-200 p-4 sm:px-5">
+          <div className="min-w-0 flex-1 self-center">
+            {typeof title === "string" ? <h2 id={id} className="text-lg font-bold wrap-anywhere">{title}</h2> : <div id={labelledBy ? undefined : id}>{title}</div>}
+            {description && <p id={`${id}-description`} className="mt-1 text-sm text-[#5C636A]">{description}</p>}
+          </div>
+          <button ref={closeRef} type="button" onClick={onClose} disabled={busy} aria-label="Đóng" className="flex size-11 shrink-0 items-center justify-center rounded-[5px] border border-neutral-300 text-[#5C636A] hover:bg-neutral-100 print:hidden">
             <X aria-hidden="true" className="size-5" />
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto p-4">{children}</div>
-        {footer && <div className="border-t border-[#E0E0E0] bg-[#F8F9FA] p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">{footer}</div>}
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-4 sm:p-5 print:overflow-visible">{children}</div>
+        {footer && <div className="shrink-0 border-t border-neutral-200 bg-white p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] print:hidden">{footer}</div>}
       </div>
     </div>
   );

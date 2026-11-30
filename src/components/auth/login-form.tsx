@@ -2,11 +2,12 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { signIn } from "next-auth/react";
 import { Input } from "@/components/ui/input";
 import { Alert } from "@/components/ui/alert";
 import { AuthSubmitButton, PasswordVisibilityToggle, authLinkClassName } from "@/components/auth/auth-controls";
+import { getSafeAuthCallback } from "@/lib/auth-redirect";
 
 export interface LoginFormProps {
   variant: "customer" | "staff";
@@ -15,7 +16,6 @@ export interface LoginFormProps {
 
 export function LoginForm({ variant, className }: LoginFormProps) {
   const isStaff = variant === "staff";
-  const router = useRouter();
   const searchParams = useSearchParams();
   const callbackUrl = searchParams.get("callbackUrl");
   const urlError = searchParams.get("error");
@@ -76,9 +76,10 @@ export function LoginForm({ variant, className }: LoginFormProps) {
           return;
         }
 
-        if (res.ok && res.url) {
-          router.push(res.url);
-          router.refresh();
+        if (res.ok) {
+          window.location.replace(getSafeAuthCallback(res.url ?? null, window.location.origin) ?? "/auth/continue");
+        } else {
+          setErrorMsg("Đăng nhập không thành công. Vui lòng thử lại.");
         }
       } catch {
         setErrorMsg("Có lỗi xảy ra trong quá trình đăng nhập. Vui lòng thử lại.");
@@ -99,7 +100,7 @@ export function LoginForm({ variant, className }: LoginFormProps) {
         </p>
       </div>
       {errorMsg && <Alert type="error" className="mb-6">{errorMsg}</Alert>}
-      <form onSubmit={handleSubmit} className="space-y-5" aria-busy={isPending}>
+      <form method="post" onSubmit={handleSubmit} className="space-y-5" aria-busy={isPending}>
         <Input
           appearance="auth"
           id={isStaff ? "staff-email" : "email"}
@@ -138,7 +139,7 @@ export function LoginForm({ variant, className }: LoginFormProps) {
         ) : (
           <p>
             Chưa có tài khoản?{" "}
-            <Link href="/register" className={authLinkClassName}>
+            <Link href={callbackUrl ? `/register?${new URLSearchParams({ callbackUrl })}` : "/register"} className={authLinkClassName}>
               Đăng ký
             </Link>
           </p>

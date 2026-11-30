@@ -4,7 +4,7 @@ import type { Transaction } from "./database";
 import { settingKeys, type auditQuerySchema, type userQuerySchema } from "@/schemas/admin";
 import type { z } from "zod";
 
-const userSelect = { user_id: true, email: true, full_name: true, phone: true, role: true, status: true, created_at: true,
+const userSelect = { user_id: true, email: true, full_name: true, phone: true, role: true, status: true, created_at: true, deleted_at: true,
   staff: { select: { staff_id: true } } } as const;
 
 const literal = (value: string) => value.replace(/[\\%_]/g, "\\$&");
@@ -15,11 +15,14 @@ export async function listUsers(tx: Transaction, query: z.infer<typeof userQuery
   const { page, pageSize, q, role, status } = query;
 
   const search = q ? literal(q) : undefined;
-  const where: Prisma.UserWhereInput = { ...(role ? { role } : {}), ...(status ? { status } : {}),
+  const where: Prisma.UserWhereInput = { ...(role ? { role } : {}),
+    ...(status === "Deleted" ? { deleted_at: { not: null } } : { deleted_at: null, ...(status ? { status } : {}) }),
     ...(search ? { OR: [{ email: { contains: search, mode: "insensitive" } }, { full_name: { contains: search, mode: "insensitive" } },
       { phone: { contains: search } }] } : {}) };
   const rows = await tx.user.findMany({ where, select: userSelect, orderBy: { user_id: "asc" }, skip: (page - 1) * pageSize, take: pageSize });
-  const items = rows.map(({ staff, created_at, ...user }) => ({ ...user, created_at: created_at.toISOString(), is_staff: staff !== null }));
+  const items = rows.map(({ staff, created_at, deleted_at, ...user }) => ({
+    ...user, created_at: created_at.toISOString(), deleted_at: deleted_at?.toISOString() ?? null, is_staff: staff !== null,
+  }));
   return { items, pagination: pagination({ page, pageSize }, await tx.user.count({ where })) };
 }
 

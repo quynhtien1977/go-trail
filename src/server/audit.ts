@@ -6,7 +6,7 @@ import { vehicleStatuses } from "@/schemas/fleet";
 import { AppError } from "./errors";
 import { insertAudit, insertAudits } from "./repositories/audit";
 
-import { settingKeys } from "@/schemas/admin";
+import { internalAccountRoles, internalProfileFields, settingKeys } from "@/schemas/admin";
 
 const id = z.number().int().positive().max(2147483647);
 const departureStatuses = ["Draft", "Open", "Closed", "Confirmed", "Running", "Ended", "Cancelled", "Rescheduled"] as const;
@@ -22,6 +22,10 @@ const eventSchema = z.discriminatedUnion("action", [
     table_name: z.enum(["payments", "refunds", "departure_costs", "vehicle_maintenance"]), amount: z.string().regex(/^(0|[1-9]\d{0,13})$/) }),
   z.strictObject({ action: z.literal("DepartureOwnerChanged"), record_id: id, from: id.nullable(), to: id }),
   z.strictObject({ action: z.literal("LeaderAccountCreated"), record_id: id }),
+  z.strictObject({ action: z.literal("InternalAccountCreated"), record_id: id, role: z.enum(internalAccountRoles) }),
+  z.strictObject({ action: z.literal("InternalAccountUpdated"), record_id: id,
+    fields: z.array(z.enum(internalProfileFields)).min(1).max(internalProfileFields.length) }),
+  z.strictObject({ action: z.literal("InternalAccountDeleted"), record_id: id, role: z.enum(internalAccountRoles) }),
   z.strictObject({ action: z.literal("VehicleStatusChanged"), record_id: id,
     from: z.enum(vehicleStatuses), to: z.enum(vehicleStatuses) }),
   z.strictObject({ action: z.literal("TripCreated"), record_id: id, base_price: amount }),

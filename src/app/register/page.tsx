@@ -1,15 +1,25 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { Suspense, useState, useTransition } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { signIn } from "next-auth/react";
 import { Input } from "@/components/ui/input";
 import { Alert } from "@/components/ui/alert";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { AuthSubmitButton, PasswordVisibilityToggle, authLinkClassName } from "@/components/auth/auth-controls";
+import { getSafeAuthCallback } from "@/lib/auth-redirect";
+import { getAuthDestination } from "@/lib/auth-portal";
+import { MIN_REGISTRATION_PASSWORD_LENGTH } from "@/schemas/auth";
 
 export default function RegisterPage() {
+  return <AuthShell><Suspense fallback={<p role="status">Đang tải biểu mẫu…</p>}><RegisterForm /></Suspense></AuthShell>;
+}
+
+function RegisterForm() {
   const router = useRouter();
+  const callbackUrl = useSearchParams().get("callbackUrl");
+  const loginUrl = callbackUrl ? `/login?${new URLSearchParams({ callbackUrl })}` : "/login";
 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -17,6 +27,7 @@ export default function RegisterPage() {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -46,8 +57,8 @@ export default function RegisterPage() {
 
     if (!password) {
       errors.password = "Vui lòng nhập mật khẩu.";
-    } else if (password.length < 12) {
-      errors.password = "Mật khẩu bảo mật phải có tối thiểu 12 ký tự.";
+    } else if (password.length < MIN_REGISTRATION_PASSWORD_LENGTH) {
+      errors.password = `Mật khẩu phải có ít nhất ${MIN_REGISTRATION_PASSWORD_LENGTH} ký tự.`;
     } else if (new TextEncoder().encode(password).length > 72) {
       errors.password = "Mật khẩu tối đa 72 byte UTF-8.";
     }
@@ -89,12 +100,17 @@ export default function RegisterPage() {
         const data = await res.json().catch(() => null);
 
         if (res.status === 201) {
-          setSuccessMsg(
-            "Đăng ký tài khoản thành công! Đang chuyển hướng bạn sang trang đăng nhập..."
-          );
-          setTimeout(() => {
-            router.push("/login");
-          }, 2000);
+          if (callbackUrl) {
+            setSuccessMsg("Đã tạo tài khoản. Đang mở lại chuyến đi của bạn…");
+            try {
+              const origin = window.location.origin;
+              const result = await signIn("credentials", { email: payload.email, password, redirect: false,
+                callbackUrl: getAuthDestination("Customer", callbackUrl, origin) });
+              const target = getSafeAuthCallback(result?.url ?? null, origin);
+              if (result?.ok && target) { window.location.replace(target); return; }
+            } catch { /* An account was created. Keep the return path for manual login. */ }
+          }
+          router.replace(loginUrl);
           return;
         }
 
@@ -125,14 +141,14 @@ export default function RegisterPage() {
   };
 
   return (
-    <AuthShell>
+    <>
       <div className="mb-8">
         <h1 className="text-[30px] font-semibold leading-tight tracking-tight sm:text-[32px]">Tạo tài khoản</h1>
         <p className="mt-3 text-sm leading-6 text-zinc-600">Đăng ký để đặt vé và theo dõi chuyến đi của bạn.</p>
       </div>
       {errorMsg && <Alert type="error" className="mb-6">{errorMsg}</Alert>}
       {successMsg && <Alert type="success" className="mb-6">{successMsg}</Alert>}
-      <form onSubmit={handleSubmit} className="space-y-5" noValidate aria-busy={isPending}>
+      <form method="post" onSubmit={handleSubmit} className="space-y-5" noValidate aria-busy={isPending}>
         <Input appearance="auth" id="fullName" name="fullName" label="Họ và tên"
           value={fullName} onChange={(e) => setFullName(e.target.value)}
           required autoComplete="name" error={fieldErrors.fullName} />
@@ -145,18 +161,19 @@ export default function RegisterPage() {
         <Input appearance="auth" id="password" name="password" type={showPassword ? "text" : "password"} label="Mật khẩu"
           value={password} onChange={(e) => setPassword(e.target.value)}
           required autoComplete="new-password" error={fieldErrors.password}
-          helperText="Ít nhất 12 ký tự. Khoảng trắng được giữ nguyên."
+          helperText={`Ít nhất ${MIN_REGISTRATION_PASSWORD_LENGTH} ký tự. Khoảng trắng được giữ nguyên.`}
           rightIcon={<PasswordVisibilityToggle visible={showPassword} onToggle={() => setShowPassword(!showPassword)} />} />
-        <Input appearance="auth" id="confirmPassword" name="confirmPassword" type={showPassword ? "text" : "password"} label="Nhập lại mật khẩu"
+        <Input appearance="auth" id="confirmPassword" name="confirmPassword" type={showConfirmPassword ? "text" : "password"} label="Nhập lại mật khẩu"
           value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)}
-          required autoComplete="new-password" error={fieldErrors.confirmPassword} />
+          required autoComplete="new-password" error={fieldErrors.confirmPassword}
+          rightIcon={<PasswordVisibilityToggle visible={showConfirmPassword} onToggle={() => setShowConfirmPassword(!showConfirmPassword)} />} />
         <div className="pt-2">
           <AuthSubmitButton pending={isPending} disabled={!!successMsg}>Tạo tài khoản</AuthSubmitButton>
         </div>
       </form>
       <p className="mt-7 text-center text-sm leading-6 text-zinc-600">
-        Đã có tài khoản? <Link href="/login" className={authLinkClassName}>Đăng nhập</Link>
+        Đã có tài khoản? <Link href={loginUrl} className={authLinkClassName}>Đăng nhập</Link>
       </p>
-    </AuthShell>
+    </>
   );
 }

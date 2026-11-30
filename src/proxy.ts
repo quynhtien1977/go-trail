@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { canAccessRouteGroup } from "@/server/auth/route-policy";
 import { getAuthSecret } from "@/server/auth/env";
 import { getLoginPath } from "@/lib/auth-portal";
+import { portalAccessDeniedDocument } from "@/lib/portal-access-denied";
 
 // Preliminary JWT route gate only. Handlers/services must verify current DB access again.
 export async function proxy(request: NextRequest) {
@@ -14,8 +15,10 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(login);
   }
   if (!canAccessRouteGroup(token.role, request.nextUrl.pathname)) {
-    return NextResponse.json({ error: { code: "FORBIDDEN", message: "Bạn không có quyền truy cập." } },
-      { status: 403, headers: { "Cache-Control": "private, no-store" } });
+    return new NextResponse(portalAccessDeniedDocument, {
+      status: 403,
+      headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "private, no-store" },
+    });
   }
   return NextResponse.next();
 }

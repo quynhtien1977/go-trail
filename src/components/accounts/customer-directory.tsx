@@ -16,8 +16,8 @@ import {
   buttonDanger, buttonGreen, buttonOutline, buttonOutlineDanger, buttonOutlineGreen,
 } from "./ui-parts";
 import { useLoad } from "./use-load";
+import { filterControlClass as input, filterToolbarClass } from "@/components/ui/filter-toolbar";
 
-const input = "h-11 rounded-[5px] border border-[#E0E0E0] bg-white px-3 text-base text-[#212529] placeholder:text-[#5C636A] focus:border-[#186734] focus:outline-2 focus:outline-[#186734] sm:text-sm";
 
 export function CustomerDirectory() {
   const { data: session, status: sessionStatus } = useSession();
@@ -77,7 +77,7 @@ export function CustomerDirectory() {
 
       {notice && <Notice tone={notice.tone} title={notice.title}>{notice.detail}</Notice>}
 
-      <form onSubmit={onSearch} className="flex flex-col gap-3 rounded-[5px] border border-[#E0E0E0] bg-white p-4 sm:flex-row">
+      <form onSubmit={onSearch} className={cn(filterToolbarClass, "flex flex-col gap-3 sm:flex-row")}>
         <label className="relative flex-1">
           <span className="sr-only">Tìm khách hàng</span>
           <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[#5C636A]" />
@@ -150,7 +150,7 @@ function CustomerTable({ items, onOpen }: { items: CustomerSummaryDto[]; onOpen:
             <th scope="col" className="px-4 py-3 text-right">Số đơn</th>
             <th scope="col" className="px-4 py-3">Đặt gần nhất</th>
             <th scope="col" className="px-4 py-3">Ngày tạo</th>
-              <th scope="col" className="relative px-4 py-3 text-right"><span className="sr-only">Thao tác</span></th>
+              <th scope="col" className="px-4 py-3 text-right">Thao tác</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-[#E0E0E0]">

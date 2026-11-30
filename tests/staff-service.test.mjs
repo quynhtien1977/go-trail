@@ -139,3 +139,12 @@ test("assigned crew stay Active and Drivers keep a licence covering every depart
   await assert.rejects(deactivateStaff(db, hr, helper.staff_id), { code: "RESOURCE_CONFLICT" });
   assert.equal(await db.auditLog.count(), 0);
 });
+
+test("retiring crew assigned only to a test departure preserves the assignment", async () => {
+  const person = await createStaff(db, hr, assistant, now);
+  const assigned = await assign(person.staff_id, "Assistant", "Open");
+  await assert.rejects(deactivateStaff(db, hr, person.staff_id), { code: "RESOURCE_CONFLICT" });
+  await db.departure.update({ where: { departure_id: assigned.departure_id }, data: { is_demo: true } });
+  assert.equal((await deactivateStaff(db, hr, person.staff_id)).status, "Inactive");
+  assert.equal(await db.departureStaff.count({ where: { departure_id: assigned.departure_id } }), 1);
+});
