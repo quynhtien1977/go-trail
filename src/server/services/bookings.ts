@@ -79,6 +79,7 @@ export async function holdSeats(db: Database, identity: Actor, departureId: numb
     const invoice = await bookings.insertHoldInvoice(tx, { customer_id: actor.user_id, departure_id: departureId,
       payment_code: `GT${randomBytes(5).toString("hex").toUpperCase()}`, total_amount: price.mul(requested.length),
       status: "Pending", expires_at: new Date((now ?? new Date()).getTime() + ttlMinutes * 60_000), idempotency_key,
+      ...(now ? { created_at: now } : {}),
       responsible_user_id: owner.user_id, responsible_name_snapshot: owner.full_name, responsible_role_snapshot: "RouteMgr" });
     const oldIds = await bookings.lockSeatInvoices(tx, departureId, seatIds);
     const locked = await bookings.lockHoldSeats(tx, departureId, seatIds, oldIds);

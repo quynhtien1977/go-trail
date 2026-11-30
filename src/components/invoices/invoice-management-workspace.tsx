@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type MouseEvent } from "react";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
 import {
@@ -14,6 +14,9 @@ import {
 } from "lucide-react";
 import { formatVietnamDateTime, formatVnd } from "@/lib/catalog-client";
 import { BookingClientError } from "@/lib/booking-client";
+import { fetchRouteManagerOptions } from "@/lib/customer-account-ui";
+import { useResource } from "@/components/staff-ops/shared";
+import { filterControlClass, filterToolbarClass } from "@/components/ui/filter-toolbar";
 import type { Page } from "@/schemas/catalog";
 import type { CustomerDetailDto, CustomerSummaryDto } from "@/schemas/customer";
 import {
@@ -40,8 +43,16 @@ import {
   TicketStatusBadge,
 } from "./invoice-detail-dialog";
 
-const controlClass =
-  "min-h-11 rounded-[5px] border border-[#6B7280] bg-white px-3 text-sm text-[#212529] disabled:bg-neutral-100 disabled:text-[#5C636A]";
+const controlClass = filterControlClass;
+const recordRowClass = "cursor-pointer hover:bg-neutral-50 focus-within:bg-neutral-50 has-[button[data-record]:focus-visible]:outline-2 has-[button[data-record]:focus-visible]:-outline-offset-2";
+const recordButtonClass = "text-left font-semibold text-[#186734] underline-offset-4 hover:underline focus-visible:underline";
+
+function selectRecord(event: MouseEvent<HTMLTableRowElement>, select: () => void) {
+  if (!(event.target instanceof Element) || event.target.closest("button, a") || window.getSelection()?.toString()) return;
+  event.currentTarget.querySelector<HTMLButtonElement>("[data-record]")?.focus({ preventScroll: true });
+  select();
+}
+
 const secondaryButtonClass =
   "inline-flex min-h-11 items-center justify-center gap-2 rounded-[5px] border border-[#6B7280] bg-white px-4 text-sm font-semibold text-[#212529] hover:bg-neutral-50 disabled:bg-neutral-100 disabled:text-[#5C636A]";
 const brandButtonClass =
@@ -236,10 +247,11 @@ function InvoiceManagementWorkspaceInner({
 
   const read = useInvoiceManagement(source, query);
   const { capabilities, data } = read;
+  const totalPages = activeTab === "tickets" ? data?.ticketTotalPages : data?.invoiceTotalPages;
 
   // Clamp page if totalPages shrank
-  if (data && query.page > Math.max(1, data.totalPages)) {
-    const clamped = clampPageNumber(query.page, data.totalPages);
+  if (totalPages !== undefined && activeTab !== "customers" && query.page > Math.max(1, totalPages)) {
+    const clamped = clampPageNumber(query.page, totalPages);
     setQuery((prev) => ({ ...prev, page: clamped }));
     setSelectedModal(null);
   }
@@ -366,12 +378,9 @@ function InvoiceManagementWorkspaceInner({
       detailState.status === "loading");
 
   const hasOpenModal = selectedModal !== null;
-  const staffOptions = data?.responsibleStaffOptions ?? [];
-  const hasStaffFilterOptions = staffOptions.length > 0;
-  const isStaffFilterUnavailable =
-    capabilities.canFilterByResponsibleStaff &&
-    read.phase === "ready" &&
-    !hasStaffFilterOptions;
+  const managers = useResource(capabilities.canFilterByResponsibleStaff && activeTab === "invoices"
+    ? `invoice-managers:${read.identityKey}` : null, () => fetchRouteManagerOptions());
+  const staffOptions = managers.data ?? [];
   const canFilterM01 = !!source && (read.phase === "ready" || read.phase === "error");
 
   function handleApplyM01Filter(event: FormEvent) {
@@ -387,7 +396,7 @@ function InvoiceManagementWorkspaceInner({
       departureId: departureDraft === "all" ? null : departureDraft,
       responsibleUserId:
         capabilities.canFilterByResponsibleStaff &&
-        hasStaffFilterOptions &&
+        activeTab === "invoices" &&
         responsibleDraft !== "all"
           ? responsibleDraft
           : null,
@@ -437,15 +446,7 @@ function InvoiceManagementWorkspaceInner({
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4 print:hidden">
         <div>
-          <p className="text-sm font-semibold text-[#186734]">
-            Nghiệp vụ hóa đơn & vé hành khách
-          </p>
-          <h1 className="mt-1 text-2xl font-bold sm:text-3xl">
-            Quản lý hóa đơn và vé theo chuyến, khách hàng
-          </h1>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-[#5C636A]">
-            {capabilities.scopeLabel}. Phân biệt rõ trạng thái thanh toán của hóa đơn/vé và trạng thái điểm danh lên xe; hiển thị đúng nhân viên phụ trách từ bản lưu lịch sử.
-          </p>
+          <h1 className="text-2xl font-bold sm:text-3xl">Hóa đơn và vé</h1>
         </div>
 
         <button
@@ -469,10 +470,6 @@ function InvoiceManagementWorkspaceInner({
         </button>
       </div>
 
-      {/* Policy & Role Notice */}
-      <p className="border-l-4 border-[#186734] bg-white p-4 text-sm leading-6 text-[#5C636A] print:hidden">
-        Màn hình này dùng để tra cứu và in phiếu thông tin hóa đơn, vé theo chuyến hoặc khách hàng. Không có thao tác hoàn tiền, hủy vé đã mua hoặc tự ý đổi trạng thái thanh toán tại đây; tên nhân viên phụ trách trên hóa đơn là thông tin phân công cố định lúc lập đơn, không phải xác nhận đã duyệt tiền.
-      </p>
 
       {/* Check top-level auth/forbidden state before showing tabs */}
       {(read.phase === "auth-loading" ||
@@ -510,7 +507,11 @@ function InvoiceManagementWorkspaceInner({
                     type="button"
                     role="tab"
                     aria-selected={selected}
-                    onClick={() => setActiveTab(tabKey)}
+                    onClick={() => {
+                      if (tabKey === activeTab) return;
+                      setActiveTab(tabKey);
+                      setQuery(prev => ({ ...prev, page: 1 }));
+                    }}
                     className={`inline-flex min-h-11 items-center gap-2 rounded-[5px] px-4 text-sm font-semibold ${
                       selected
                         ? "bg-[#186734] text-white"
@@ -529,12 +530,12 @@ function InvoiceManagementWorkspaceInner({
               <>
                 <form
                   onSubmit={handleApplyM01Filter}
-                  className="space-y-4 rounded-[6px] border border-[#E0E0E0] bg-white p-4 print:hidden"
+                  className={`${filterToolbarClass} space-y-4 print:hidden`}
                 >
                   <div className="grid items-stretch gap-4 sm:grid-cols-2 lg:grid-cols-4">
                     <div className="flex min-w-0 flex-col justify-between gap-1.5">
                       <label htmlFor="m01-search" className="text-sm font-semibold">
-                        Tìm mã thanh toán, khách hoặc ghế
+                        {activeTab === "invoices" ? "Tìm hóa đơn" : "Tìm vé"}
                       </label>
                       <input
                         id="m01-search"
@@ -542,7 +543,7 @@ function InvoiceManagementWorkspaceInner({
                         value={qDraft}
                         maxLength={100}
                         disabled={!canFilterM01}
-                        placeholder="Ví dụ: TB000123, Nguyễn Văn A, A01…"
+                        placeholder={activeTab === "invoices" ? "Mã thanh toán, tên hoặc SĐT khách" : "Mã vé, tên hoặc SĐT hành khách"}
                         onChange={(e) => setQDraft(e.target.value)}
                         className={`${controlClass} w-full`}
                       />
@@ -613,15 +614,8 @@ function InvoiceManagementWorkspaceInner({
                             </label>
                             <select
                               id="m01-responsible-staff"
-                              value={
-                                hasStaffFilterOptions && responsibleDraft !== "all"
-                                  ? String(responsibleDraft)
-                                  : "all"
-                              }
-                              disabled={!canFilterM01 || isStaffFilterUnavailable}
-                              aria-describedby={
-                                isStaffFilterUnavailable ? "m01-responsible-staff-note" : undefined
-                              }
+                              value={String(responsibleDraft)}
+                              disabled={!canFilterM01 || managers.loading || !!managers.error}
                               onChange={(e) =>
                                 setResponsibleDraft(
                                   e.target.value === "all" ? "all" : Number(e.target.value),
@@ -630,24 +624,15 @@ function InvoiceManagementWorkspaceInner({
                               className={`${controlClass} w-full`}
                             >
                               <option value="all">
-                                {isStaffFilterUnavailable
-                                  ? "Chưa hỗ trợ lọc theo nhân viên"
-                                  : "Tất cả nhân viên phụ trách"}
+                                {managers.loading ? "Đang tải nhân viên…" : "Tất cả nhân viên"}
                               </option>
                               {staffOptions.map((staff) => (
-                                <option key={staff.userId} value={String(staff.userId)}>
-                                  {staff.fullName} (#{staff.userId})
+                                <option key={staff.user_id} value={String(staff.user_id)}>
+                                  {staff.full_name}
                                 </option>
                               ))}
                             </select>
-                            {isStaffFilterUnavailable && (
-                              <p
-                                id="m01-responsible-staff-note"
-                                className="text-xs text-[#5C636A]"
-                              >
-                                API danh sách chưa trả responsible_user_id nên bộ lọc này chưa khả dụng.
-                              </p>
-                            )}
+                            {managers.error && <button type="button" onClick={managers.reload} className="text-left text-xs font-semibold underline">Tải lại danh sách nhân viên</button>}
                           </div>
                         ) : (
                           <div className="flex min-w-0 flex-col justify-between gap-1.5">
@@ -708,13 +693,6 @@ function InvoiceManagementWorkspaceInner({
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E0E0E0] pt-3">
-                    <p className="text-xs text-[#5C636A]">
-                      {capabilities.canFilterByResponsibleStaff
-                        ? isStaffFilterUnavailable
-                          ? "Quản trị viên xem toàn hệ thống (bộ lọc theo từng nhân viên phụ trách chưa khả dụng do API không trả ID phụ trách)."
-                          : "Quản trị viên có thể lọc theo từng nhân viên phụ trách hóa đơn hoặc xem toàn hệ thống."
-                        : "Danh sách tự động giới hạn theo các hóa đơn mà bạn được phân công đứng tên phụ trách."}
-                    </p>
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
@@ -751,7 +729,7 @@ function InvoiceManagementWorkspaceInner({
                       <section aria-label="Danh sách hóa đơn" className="space-y-4">
                         <p role="status" className="text-sm text-[#5C636A]">
                           Tìm thấy {data.totalInvoices} hóa đơn theo bộ lọc hiện tại · Trang{" "}
-                          {data.page}/{Math.max(1, data.totalPages)}
+                          {data.page}/{Math.max(1, data.invoiceTotalPages)}
                         </p>
 
                         {data.invoices.length > 0 ? (
@@ -763,7 +741,7 @@ function InvoiceManagementWorkspaceInner({
                           >
                             <table className="w-full min-w-[640px] border-collapse text-sm">
                               <caption className="sr-only">
-                                Danh sách hóa đơn kèm người mua, chuyến khởi hành, nhân viên phụ trách snapshot và trạng thái thanh toán
+                                Danh sách hóa đơn, người mua và trạng thái thanh toán
                               </caption>
                               <thead className="border-b border-[#E0E0E0] bg-[#F8F9FA] text-left">
                                 <tr>
@@ -777,13 +755,10 @@ function InvoiceManagementWorkspaceInner({
                                     Nhân viên phụ trách
                                   </th>
                                   <th scope="col" className="px-3 py-3 text-center font-semibold">
-                                    Vé & điểm danh
+                                    Số vé
                                   </th>
                                   <th scope="col" className="px-3 py-3 text-right font-semibold">
                                     Tổng tiền & thanh toán
-                                  </th>
-                                  <th scope="col" className="px-3 py-3 text-right font-semibold">
-                                    Thao tác
                                   </th>
                                 </tr>
                               </thead>
@@ -797,14 +772,17 @@ function InvoiceManagementWorkspaceInner({
                                     (t) => t.checkInStatus === "Absent",
                                   ).length;
                                   return (
-                                    <tr key={invoice.invoiceId}>
+                                    <tr key={invoice.invoiceId} className={recordRowClass}
+                                      onClick={event => selectRecord(event, () => openInvoiceDetail(invoice.invoiceId, invoice))}>
                                       <th
                                         scope="row"
                                         className="px-3 py-3 text-left font-normal"
                                       >
-                                        <p className="font-mono font-bold">
+                                        <button type="button" data-record className={recordButtonClass + " font-mono"}
+                                          onClick={() => openInvoiceDetail(invoice.invoiceId, invoice)}
+                                          aria-label={`Xem hóa đơn #${invoice.invoiceId}`}>
                                           #{invoice.invoiceId}
-                                        </p>
+                                        </button>
                                         {invoice.paymentCode && (
                                           <p className="mt-0.5 font-mono text-xs text-[#5C636A]">
                                             {invoice.paymentCode}
@@ -872,16 +850,6 @@ function InvoiceManagementWorkspaceInner({
                                            <InvoiceStatusBadge status={invoice.status} />
                                          </div>
                                        </td>
-                                       <td className="px-3 py-3 text-right">
-                                         <button
-                                           type="button"
-                                           onClick={() => openInvoiceDetail(invoice.invoiceId, invoice)}
-                                           aria-label={`Xem chi tiết hóa đơn #${invoice.invoiceId}`}
-                                           className="min-h-11 whitespace-nowrap font-semibold text-[#186734] underline underline-offset-4"
-                                         >
-                                           Chi tiết & in
-                                         </button>
-                                       </td>
                                     </tr>
                                   );
                                 })}
@@ -905,7 +873,7 @@ function InvoiceManagementWorkspaceInner({
                       <section aria-label="Danh sách tra cứu vé" className="space-y-4">
                         <p role="status" className="text-sm text-[#5C636A]">
                           Tìm thấy {data.totalTickets} vé theo bộ lọc hiện tại · Trang{" "}
-                          {data.page}/{Math.max(1, data.totalPages)}
+                          {data.page}/{Math.max(1, data.ticketTotalPages)}
                         </p>
 
                         {data.tickets.length > 0 ? (
@@ -936,9 +904,6 @@ function InvoiceManagementWorkspaceInner({
                                   <th scope="col" className="px-3 py-3 text-center font-semibold">
                                     Điểm danh
                                   </th>
-                                  <th scope="col" className="px-3 py-3 text-right font-semibold">
-                                    Thao tác
-                                  </th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-[#E0E0E0]">
@@ -946,16 +911,20 @@ function InvoiceManagementWorkspaceInner({
                                   const parentInvoice = data.invoices.find(
                                     (inv) => inv.invoiceId === ticket.invoiceId,
                                   );
+                                  const canOpen = !!(parentInvoice || source?.readInvoiceDetail);
+                                  const open = () => openInvoiceDetail(ticket.invoiceId, parentInvoice ?? null);
                                   return (
-                                    <tr key={ticket.detailId}>
+                                    <tr key={ticket.detailId} className={canOpen ? recordRowClass : undefined}
+                                      onClick={canOpen ? event => selectRecord(event, open) : undefined}>
                                       <th
                                         scope="row"
                                         className="px-3 py-3 text-left font-normal"
                                       >
                                         <p className="font-semibold">
-                                          <span className="font-mono font-bold text-[#186734]">
+                                          {canOpen ? <button type="button" data-record className={recordButtonClass + " font-mono"}
+                                            onClick={open} aria-label={`Xem hóa đơn #${ticket.invoiceId} của vé #${ticket.detailId}`}>
                                             {ticket.seatName}
-                                          </span>{" "}
+                                          </button> : <span className="font-mono">{ticket.seatName}</span>}{" "}
                                           · {ticket.passengerName}
                                         </p>
                                         <p className="mt-0.5 font-mono text-xs text-[#5C636A]">
@@ -991,26 +960,6 @@ function InvoiceManagementWorkspaceInner({
                                       <td className="px-3 py-3 text-center">
                                         <CheckInStatusBadge status={ticket.checkInStatus} />
                                       </td>
-                                      <td className="px-3 py-3 text-right">
-                                        {parentInvoice || source?.readInvoiceDetail ? (
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              openInvoiceDetail(
-                                                ticket.invoiceId,
-                                                parentInvoice ?? null,
-                                              )
-                                            }
-                                            className="min-h-11 whitespace-nowrap font-semibold text-[#186734] underline underline-offset-4"
-                                          >
-                                            Mở #{ticket.invoiceId}
-                                          </button>
-                                        ) : (
-                                          <span className="font-mono text-xs text-[#5C636A]">
-                                            #{ticket.invoiceId}
-                                          </span>
-                                        )}
-                                      </td>
                                     </tr>
                                   );
                                 })}
@@ -1032,9 +981,9 @@ function InvoiceManagementWorkspaceInner({
                       </section>
                     )}
 
-                    {data.totalPages > 1 && (
+                    {totalPages !== undefined && totalPages > 1 && (
                       <nav
-                        aria-label="Phân trang hóa đơn và vé"
+                        aria-label={activeTab === "tickets" ? "Phân trang vé" : "Phân trang hóa đơn"}
                         className="flex flex-wrap items-center justify-between gap-3 print:hidden"
                       >
                         <button
@@ -1048,11 +997,11 @@ function InvoiceManagementWorkspaceInner({
                           Trang trước
                         </button>
                         <p className="text-sm">
-                          Trang {data.page}/{data.totalPages}
+                          Trang {data.page}/{totalPages}
                         </p>
                         <button
                           type="button"
-                          disabled={query.page >= data.totalPages}
+                          disabled={query.page >= totalPages}
                           onClick={() =>
                             setQuery((prev) => ({ ...prev, page: prev.page + 1 }))
                           }
@@ -1152,16 +1101,17 @@ function InvoiceManagementWorkspaceInner({
                               <th scope="col" className="px-3 py-3 font-semibold">
                                 Đặt vé gần nhất
                               </th>
-                              <th scope="col" className="px-3 py-3 text-right font-semibold">
-                                Lịch sử hóa đơn & vé
-                              </th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[#E0E0E0]">
                             {customerPageState.data.items.map((cust) => (
-                              <tr key={cust.user_id}>
+                              <tr key={cust.user_id} className={recordRowClass}
+                                onClick={event => selectRecord(event, () => setSelectedCustomerId(cust.user_id))}>
                                 <th scope="row" className="px-3 py-3 text-left font-semibold">
-                                  {cust.full_name}{" "}
+                                  <button type="button" data-record onClick={() => setSelectedCustomerId(cust.user_id)}
+                                    className={recordButtonClass} aria-label={`Xem lịch sử của ${cust.full_name}`}>
+                                    {cust.full_name}
+                                  </button>{" "}
                                   <span className="font-mono text-xs text-[#5C636A]">
                                     (#{cust.user_id})
                                   </span>
@@ -1177,15 +1127,6 @@ function InvoiceManagementWorkspaceInner({
                                   {cust.last_booking_at
                                     ? formatVietnamDateTime(cust.last_booking_at, dateOptions)
                                     : "Chưa có"}
-                                </td>
-                                <td className="px-3 py-3 text-right">
-                                  <button
-                                    type="button"
-                                    onClick={() => setSelectedCustomerId(cust.user_id)}
-                                    className="min-h-11 font-semibold text-[#186734] underline underline-offset-4"
-                                  >
-                                    Xem các hóa đơn & vé
-                                  </button>
                                 </td>
                               </tr>
                             ))}
@@ -1267,24 +1208,23 @@ function InvoiceManagementWorkspaceInner({
                                         >
                                           Trạng thái thanh toán
                                         </th>
-                                        <th
-                                          scope="col"
-                                          className="px-3 py-3 text-right font-semibold"
-                                        >
-                                          Chi tiết vé & in
-                                        </th>
                                       </tr>
                                     </thead>
                                     <tbody className="divide-y divide-[#E0E0E0]">
                                       {customerDetailState.invoices.map((inv) => {
                                         const snap = formatResponsibleStaffSnapshot(inv);
                                         return (
-                                          <tr key={inv.invoiceId}>
+                                          <tr key={inv.invoiceId} className={recordRowClass}
+                                            onClick={event => selectRecord(event, () => openInvoiceDetail(inv.invoiceId, inv))}>
                                             <th
                                               scope="row"
                                               className="px-3 py-3 text-left font-mono font-bold"
                                             >
-                                              #{inv.invoiceId}
+                                              <button type="button" data-record className={recordButtonClass}
+                                                onClick={() => openInvoiceDetail(inv.invoiceId, inv)}
+                                                aria-label={`Xem hóa đơn #${inv.invoiceId}`}>
+                                                #{inv.invoiceId}
+                                              </button>
                                             </th>
                                             <td className="px-3 py-3">
                                               <p className="font-semibold">{inv.tripName}</p>
@@ -1308,15 +1248,6 @@ function InvoiceManagementWorkspaceInner({
                                             </td>
                                             <td className="px-4 py-3 text-center">
                                               <InvoiceStatusBadge status={inv.status} />
-                                            </td>
-                                            <td className="px-4 py-3 text-right">
-                                              <button
-                                                type="button"
-                                                onClick={() => openInvoiceDetail(inv.invoiceId, inv)}
-                                                className="min-h-11 font-semibold text-[#186734] underline underline-offset-4"
-                                              >
-                                                Chi tiết ({inv.tickets.length} vé)
-                                              </button>
                                             </td>
                                           </tr>
                                         );

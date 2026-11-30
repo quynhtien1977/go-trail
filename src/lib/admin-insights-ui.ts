@@ -5,6 +5,7 @@
 import type { Role } from "@/schemas/auth";
 import type { Page, TripSummaryDto } from "@/schemas/catalog";
 import { settingRanges } from "@/schemas/admin";
+import type { FinanceGroup, FinancePeriod, FinanceReport, QuarterlyRevenueReport } from "@/schemas/report";
 import { AccountClientError, ROLE_LABELS, STATUS_LABELS, formatCount, formatVnd, request, type AccountStatus } from "@/lib/customer-account-ui";
 
 export function isUnauthorizedError(cause: unknown): boolean {
@@ -179,8 +180,20 @@ function rangeParams(range: DateRange, extra: Record<string, string> = {}) {
   return new URLSearchParams({ from_date: range.from, to_date: range.to, ...extra });
 }
 export const dashboardClient = {
+  finance: (params: { year: number; group: FinanceGroup; period: FinancePeriod; startMonth: number; months: number; page: number }, signal?: AbortSignal) => {
+    const query = new URLSearchParams({ year: String(params.year), group_by: params.group, period: params.period, page: String(params.page) });
+    if (params.period === "month") {
+      query.set("start_month", String(params.startMonth));
+      query.set("months", String(params.months));
+    }
+    return request<FinanceReport>(`/api/admin/reports/finance?${query}`, signal);
+  },
   revenue: (range: DateRange, groupBy: "day" | "trip", signal?: AbortSignal) =>
     request<RevenueReport>(`/api/admin/reports/revenue?${rangeParams(range, { group_by: groupBy })}`, signal),
+  quarterly: (year: number, signal?: AbortSignal) => {
+    const query = new URLSearchParams({ year: String(year).padStart(4, "0") });
+    return request<QuarterlyRevenueReport>(`/api/admin/reports/revenue/quarterly?${query}`, signal);
+  },
   operations: (range: DateRange, signal?: AbortSignal) => request<StaffDashboard>(`/api/staff/dashboard?${rangeParams(range)}`, signal),
   trips: (signal?: AbortSignal) => request<Page<TripSummaryDto>>("/api/staff/trips?page=1&pageSize=50", signal),
 };
@@ -252,6 +265,9 @@ export const AUDIT_ACTION_LABELS = {
   SettingChanged: "Đổi cấu hình",
   RoleChanged: "Đổi vai trò",
   AccountStatusChanged: "Khóa / mở khóa tài khoản",
+  InternalAccountCreated: "Tạo tài khoản nội bộ",
+  InternalAccountUpdated: "Sửa thông tin tài khoản nội bộ",
+  InternalAccountDeleted: "Xóa mềm tài khoản nội bộ",
   LeaderAccountCreated: "Tạo tài khoản Leader",
   DepartureStatusChanged: "Đổi trạng thái chuyến",
   DepartureOwnerChanged: "Đổi người phụ trách chuyến",
@@ -320,6 +336,14 @@ export function describeAuditChange(item: Pick<AuditItem, "action" | "event">): 
       return pair(label(ROLE_LABELS, event.from), label(ROLE_LABELS, event.to));
     case "AccountStatusChanged":
       return pair(label(STATUS_LABELS as Record<AccountStatus, string>, event.from), label(STATUS_LABELS as Record<AccountStatus, string>, event.to));
+    case "InternalAccountCreated":
+    case "InternalAccountDeleted":
+      return { summary: `${auditActionLabel(item.action)} · ${label(ROLE_LABELS, event.role)}` };
+    case "InternalAccountUpdated": {
+      const fields = { email: "Email", full_name: "Họ và tên", phone: "Số điện thoại" };
+      const updated = Array.isArray(event.fields) ? event.fields.map((field) => fields[field as keyof typeof fields]).filter(Boolean) : [];
+      return { summary: updated.join(", ") || auditActionLabel(item.action) };
+    }
     case "DepartureStatusChanged": {
       const change = pair(label(DEPARTURE_STATUS_LABELS, event.from), label(DEPARTURE_STATUS_LABELS, event.to));
       if (event.source !== "cron") return change;

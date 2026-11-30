@@ -5,7 +5,7 @@ import type { Transaction } from "./database";
 import { stockDelta } from "./inventory";
 
 function departureFilter(period: ReportPeriod, owner?: number) {
-  return Prisma.sql`TRUE
+  return Prisma.sql`d.is_demo = FALSE
     ${owner === undefined ? Prisma.empty : Prisma.sql`AND d.invoice_owner_user_id = ${owner}`}
     ${period.tripId === undefined ? Prisma.empty : Prisma.sql`AND d.trip_id = ${period.tripId}`}
     ${period.departureId === undefined ? Prisma.empty : Prisma.sql`AND d.departure_id = ${period.departureId}`}`;

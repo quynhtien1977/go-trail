@@ -92,7 +92,8 @@ export type InvoiceManagementPageResult = {
   departures: DepartureFilterOption[];
   responsibleStaffOptions: ResponsibleStaffOption[];
   page: number;
-  totalPages: number;
+  invoiceTotalPages: number;
+  ticketTotalPages: number;
   totalInvoices: number;
   totalTickets: number;
 };
@@ -232,7 +233,7 @@ export function formatResponsibleStaffSnapshot(invoice: {
 
   const roleLabel =
     role === "RouteMgr"
-      ? "Quản lý Tuyến & Web (RouteMgr)"
+      ? "Quản lý tuyến"
       : role
         ? role
         : null;
@@ -512,7 +513,8 @@ export function mapStaffManagementPage(
     departures,
     responsibleStaffOptions: [],
     page: clampPageNumber(query.page, Number.MAX_SAFE_INTEGER),
-    totalPages: Math.max(invoicesPage.pagination.totalPages, ticketsPage.pagination.totalPages),
+    invoiceTotalPages: invoicesPage.pagination.totalPages,
+    ticketTotalPages: ticketsPage.pagination.totalPages,
     totalInvoices: invoicesPage.pagination.totalItems,
     totalTickets: ticketsPage.pagination.totalItems,
   };

@@ -12,7 +12,7 @@ const ACK: SepayWebhookAck = { success: true };
 const SELLING_DEPARTURES = ["Open", "Closed"];
 const PAYABLE_INVOICES = ["Pending", "Expired"];
 
-type PaymentBase = { amount: string; transaction_id: string; reference_code: string; raw_payload: string };
+type PaymentBase = { amount: string; transaction_id: string; reference_code: string; raw_payload: string; created_at?: Date };
 
 function assertApiKey(header: string | null): void {
   const configured = process.env.SEPAY_API_KEY ?? "";
@@ -98,7 +98,7 @@ export async function recordSepayPayment(db: Database, authorization: string | n
   if (await payments.findPaymentByTransaction(db, transaction_id)) return ACK;
 
   const base: PaymentBase = { amount: String(payload.transferAmount), transaction_id,
-    reference_code: payload.referenceCode?.trim() ?? "", raw_payload: raw };
+    reference_code: payload.referenceCode?.trim() ?? "", raw_payload: raw, ...(now ? { created_at: now } : {}) };
   const paymentCode = normalizePaymentCode(payload.code);
   try {
     await inTransaction(db, tx => settle(tx, paymentCode, BigInt(payload.transferAmount), base, now));

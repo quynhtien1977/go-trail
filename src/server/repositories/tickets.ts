@@ -27,7 +27,9 @@ function filterWhere(filter: TicketFilter | undefined, now: Date): Prisma.Invoic
 // The owner is the only scope: the customer id comes from the session, never from the request.
 export async function findOwnTicketsPage(db: DataClient, customerId: number,
   query: { status?: TicketFilter; page: number; pageSize: number }, now: Date) {
-  const where: Prisma.InvoiceDetailWhereInput = { AND: [{ invoice: { customer_id: customerId } }, filterWhere(query.status, now)] };
+  const where: Prisma.InvoiceDetailWhereInput = {
+    AND: [{ invoice: { customer_id: customerId, departure: { is_demo: false } } }, filterWhere(query.status, now)],
+  };
   const items = await db.invoiceDetail.findMany({ where, select: ticketSelect,
     // detail_id last: Cancelled history can repeat (invoice_id, dep_seat_id), and paging must stay deterministic.
     orderBy: [{ invoice: { created_at: "desc" } }, { invoice_id: "desc" }, { dep_seat_id: "asc" }, { detail_id: "asc" }],

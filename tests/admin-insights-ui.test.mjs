@@ -84,7 +84,8 @@ test("settings use the server ranges and send only a normalized value", async ()
 
 test("audit labels cover the server allowlist and changes render from the event", () => {
   assert.deepEqual([...AUDIT_ACTIONS].sort(), [
-    "AccountStatusChanged", "DepartureOwnerChanged", "DepartureStatusChanged", "LeaderAccountCreated", "MoneyRecorded", "RoleChanged",
+    "AccountStatusChanged", "DepartureOwnerChanged", "DepartureStatusChanged", "InternalAccountCreated", "InternalAccountDeleted",
+    "InternalAccountUpdated", "LeaderAccountCreated", "MoneyRecorded", "RoleChanged",
     "SettingChanged", "SupplyIssued", "SupplyItemCreated", "SupplyItemUpdated", "SupplyReceived", "SupplyReturned",
     "TripAvailabilityChanged", "TripCreated", "TripPriceChanged", "VehicleStatusChanged",
   ]);

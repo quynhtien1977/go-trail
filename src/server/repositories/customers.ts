@@ -2,9 +2,12 @@ import "server-only";
 import type { Prisma, UserStatus } from "@/generated/prisma/client";
 import type { DataClient } from "./database";
 
-// RouteMgr reads only the invoices they are responsible for; Admin passes an empty scope and reads all.
+// RouteMgr reads the current invoices they are responsible for; Admin passes an empty owner scope.
 export type InvoiceScope = { responsible_user_id?: number };
 export type CustomerPageQuery = { q?: string; status?: UserStatus; page: number; pageSize: number };
+const operationalInvoices = (scope: InvoiceScope): Prisma.InvoiceWhereInput => ({
+  ...scope, departure: { is_demo: false },
+});
 
 const bookingSelect = {
   invoice_id: true, departure_id: true, status: true, total_amount: true, created_at: true, expires_at: true,
@@ -21,8 +24,8 @@ export type CustomerBookingRow = Prisma.InvoiceGetPayload<{ select: typeof booki
 // Never selects password_hash or auth_version; the directory is a read-only projection.
 const customerSelect = (scope: InvoiceScope) => ({
   user_id: true, email: true, full_name: true, phone: true, status: true, created_at: true,
-  _count: { select: { invoices: { where: scope } } },
-  invoices: { where: scope, orderBy: { created_at: "desc" }, take: 1, select: { created_at: true } },
+  _count: { select: { invoices: { where: operationalInvoices(scope) } } },
+  invoices: { where: operationalInvoices(scope), orderBy: { created_at: "desc" }, take: 1, select: { created_at: true } },
 }) satisfies Prisma.UserSelect;
 export type CustomerRow = Prisma.UserGetPayload<{ select: ReturnType<typeof customerSelect> }>;
 
@@ -30,7 +33,7 @@ export type CustomerRow = Prisma.UserGetPayload<{ select: ReturnType<typeof cust
 function customerWhere(scope: InvoiceScope, query?: { q?: string; status?: UserStatus }): Prisma.UserWhereInput {
   return {
     role: "Customer",
-    ...(scope.responsible_user_id === undefined ? {} : { invoices: { some: scope } }),
+    ...(scope.responsible_user_id === undefined ? {} : { invoices: { some: operationalInvoices(scope) } }),
     ...(query?.status ? { status: query.status } : {}),
     ...(query?.q ? { OR: [
       { full_name: { contains: query.q, mode: "insensitive" } },
@@ -52,6 +55,6 @@ export function findCustomer(db: DataClient, userId: number, scope: InvoiceScope
 }
 
 export function findCustomerBookings(db: DataClient, userId: number, scope: InvoiceScope, take: number) {
-  return db.invoice.findMany({ where: { customer_id: userId, ...scope }, select: bookingSelect,
+  return db.invoice.findMany({ where: { customer_id: userId, ...operationalInvoices(scope) }, select: bookingSelect,
     orderBy: [{ created_at: "desc" }, { invoice_id: "desc" }], take });
 }

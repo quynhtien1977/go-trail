@@ -93,8 +93,8 @@ export function useInvoiceManagement(
           !Array.isArray(result.responsibleStaffOptions) ||
           !Number.isInteger(result.page) ||
           result.page < 1 ||
-          !Number.isInteger(result.totalPages) ||
-          result.totalPages < 0
+          !Number.isInteger(result.invoiceTotalPages) || result.invoiceTotalPages < 0 ||
+          !Number.isInteger(result.ticketTotalPages) || result.ticketTotalPages < 0
         ) {
           throw new Error("Invalid M01 invoice management presentation payload");
         }

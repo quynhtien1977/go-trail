@@ -9,6 +9,7 @@ import {
 } from "../src/server/services/admin-payments.ts";
 import { recordSepayPayment } from "../src/server/services/payments.ts";
 import { updateSupplyItem } from "../src/server/services/inventory.ts";
+import * as reports from "../src/server/services/revenue.ts";
 import { SEPAY_TEST_KEY, sepayAuth } from "./helpers/sepay.mjs";
 
 let database, db, adminUser, routeMgrUser, customerUser;
@@ -25,6 +26,106 @@ after(async () => {
 // P03 (SCRUM-33). Hooks live inside describe because `npm test` runs with --test-isolation=none,
 // where a top-level beforeEach would rebuild this fixture before every test of every file.
 describe("P03 Admin payment reconciliation (SCRUM-33)", () => {
+  test("quarterly rankings use the first successful paid fare, Vietnam quarters, and a stable top 10", async () => {
+    const year = "2035";
+    await assert.rejects(reports.readQuarterlyRevenue(db, routeMgrUser, { year }), { code: "FORBIDDEN" });
+    await assert.rejects(reports.readQuarterlyRevenue(db, adminUser, { year: "0000" }), { code: "INVALID_INPUT" });
+    await assert.rejects(reports.readQuarterlyRevenue(db, adminUser, { year, limit: "50" }), { code: "INVALID_INPUT" });
+    let transaction = 0;
+    const receipt = async (invoice_id, date, amount, status = "Success") => {
+      const key = `QUARTER-${++transaction}`;
+      const payment = await db.payment.create({ data: { invoice_id, transaction_id: key, reference_code: key, raw_payload: "{}", status, amount } });
+      // Literal UTC matches the daily-report fixtures and avoids the PGlite adapter's host timezone conversion.
+      await db.$executeRaw`UPDATE payments SET created_at = ${date}::timestamptz WHERE payment_id = ${payment.payment_id}`;
+      return payment;
+    };
+    const sale = async (departure_id, date, total_amount, status = "Paid") => {
+      const invoice = await db.invoice.create({ data: { departure_id, customer_id: customerUser.user_id,
+        responsible_user_id: routeMgrUser.user_id, responsible_name_snapshot: "Nhân viên tại lúc đặt", responsible_role_snapshot: "RouteMgr",
+        total_amount, status, expires_at: new Date("2036-01-02T00:00:00Z"), payment_code: `GTQ${String(transaction).padStart(8, "0")}` } });
+      await receipt(invoice.invoice_id, date, total_amount);
+      return invoice;
+    };
+    const depart = (trip_id, is_demo = false) => db.departure.create({ data: { trip_id, is_demo, min_passengers: 1,
+      departure_date: new Date("2036-01-05T00:00:00Z"), booking_deadline: new Date("2036-01-04T00:00:00Z") } });
+
+    // 23:59:59 and midnight in Vietnam are only one second apart in UTC.
+    const first = await sale(departure.departure_id, "2035-03-31T16:59:59Z", "900000");
+    await receipt(first.invoice_id, "2035-03-31T17:00:00Z", "1200000");
+    await sale(departure.departure_id, "2035-03-31T17:00:00Z", "700000");
+    await sale(departure.departure_id, "2035-06-30T17:00:00Z", "500000");
+    await sale(departure.departure_id, "2035-09-30T17:00:00Z", "300000");
+    await sale(departure.departure_id, "2035-12-31T17:00:00Z", "800000"); // next year
+    const prior = await sale(departure.departure_id, "2034-12-31T16:59:59Z", "800000");
+    await receipt(prior.invoice_id, "2034-12-31T17:00:00Z", "800000"); // counted in 2034 only
+    await receipt(null, "2035-04-01T00:00:00Z", "5000000", "NeedsReview");
+    await sale(departure.departure_id, "2035-04-01T00:00:00Z", "5000000", "Pending");
+    const demo = await depart(trip.trip_id, true);
+    await sale(demo.departure_id, "2035-04-01T00:00:00Z", "5000000");
+    const rivals = [];
+    for (let index = 0; index < 11; index++) {
+      const other = await db.trip.create({ data: { name: `Tuyến hạng ${index}`, city: "Test", location_name: "Test",
+        length_km: "5", base_price: "100000", description: "Test", schedule_content: "Test" } });
+      rivals.push(other.trip_id);
+      const otherDeparture = await depart(other.trip_id);
+      await sale(otherDeparture.departure_id, "2035-04-02T00:00:00Z", "100000");
+    }
+
+    const report = await reports.readQuarterlyRevenue(db, adminUser, { year });
+    assert.equal(report.year, 2035);
+    assert.deepEqual(report.items.map(item => item.trip_id), [trip.trip_id, ...rivals.slice(0, 9)]);
+    assert.deepEqual(report.items[0], { trip_id: trip.trip_id, trip_name: trip.name,
+      quarters: ["900000", "700000", "500000", "300000"], total: "2400000" });
+    assert.deepEqual(report.totals, ["900000", "1600000", "500000", "300000"]);
+    assert.deepEqual(report.summary, { revenue: "3500000", paid_invoices: 15, routes: 12,
+      quarters: ["900000", "1800000", "500000", "300000"] });
+    assert.deepEqual(await reports.readQuarterlyRevenue(db, adminUser, { year: "2001" }),
+      { year: 2001, items: [], totals: ["0", "0", "0", "0"],
+        summary: { revenue: "0", paid_invoices: 0, routes: 0, quarters: ["0", "0", "0", "0"] } });
+
+    const expenseTrip = await db.departure.create({ data: { trip_id: trip.trip_id, min_passengers: 1,
+      departure_date: new Date("2035-07-15T03:00:00Z"), booking_deadline: new Date("2035-07-14T03:00:00Z") } });
+    const demoExpense = await db.departure.create({ data: { trip_id: trip.trip_id, min_passengers: 1, is_demo: true,
+      departure_date: new Date("2035-07-16T03:00:00Z"), booking_deadline: new Date("2035-07-15T03:00:00Z") } });
+    await db.departureCost.createMany({ data: [
+      { departure_id: expenseTrip.departure_id, cost_type: "Fuel", amount: "120000", description: "Chi phí chuyến" },
+      { departure_id: demoExpense.departure_id, cost_type: "Other", amount: "999900", description: "Lịch lưu trữ" },
+    ] });
+    const fleet = await db.vehicle.create({ data: { plate_number: "51B-55555", vehicle_type: "Xe", seat_count: 28 } });
+    await db.vehicleMaintenance.create({ data: { vehicle_id: fleet.vehicle_id, start_date: new Date("2034-03-03"),
+      end_date: new Date("2034-03-04"), cost: "1000000", description: "Bảo dưỡng" } });
+
+    const now = new Date("2034-12-31T17:00:00Z"); // It is already 2035 in Vietnam.
+    const finance = (query = {}, actor = adminUser) => reports.readFinanceReport(db, actor, query, now);
+    await assert.rejects(finance({}, routeMgrUser), { code: "FORBIDDEN" });
+    await assert.rejects(finance({ year: "2032" }), { code: "INVALID_INPUT" });
+    await assert.rejects(finance({ period: "month", start_month: "8", months: "6" }), { code: "INVALID_INPUT" });
+    await assert.rejects(finance({ page: "2" }), { code: "INVALID_INPUT" });
+    const yearly = await finance();
+    assert.deepEqual(yearly.annual, [
+      { year: 2035, revenue: "3500000", departure_cost: "120000", maintenance_cost: "0", expenses: "120000", balance: "3380000", expense_entries: 1 },
+      { year: 2034, revenue: "800000", departure_cost: "0", maintenance_cost: "1000000", expenses: "1000000", balance: "-200000", expense_entries: 1 },
+      { year: 2033, revenue: "0", departure_cost: "0", maintenance_cost: "0", expenses: "0", balance: "0", expense_entries: 0 },
+    ]);
+    assert.equal(yearly.items.length, 10);
+    assert.equal(yearly.items[0].id, departure.departure_id);
+    assert.deepEqual(yearly.items[0].amounts, ["900000", "700000", "500000", "300000"]);
+    assert.deepEqual(yearly.period_amounts, ["900000", "1800000", "500000", "300000"]);
+    assert.equal(yearly.period_total, "3500000");
+    const quarterWindow = await finance({ period: "month", start_month: "4", months: "3" });
+    assert.deepEqual(quarterWindow.columns.map(column => column.label), ["Tháng 4", "Tháng 5", "Tháng 6"]);
+    assert.deepEqual(quarterWindow.period_amounts, ["1800000", "0", "0"]);
+    const staff = await finance({ group_by: "staff" });
+    assert.deepEqual(staff.items, [{ id: routeMgrUser.user_id, label: "Nhân viên tại lúc đặt", departure_at: null,
+      amounts: yearly.period_amounts, total: yearly.period_total }]);
+    const emptyPage = await finance({ group_by: "staff", page: "2" });
+    assert.deepEqual(emptyPage.items, []);
+    assert.equal(emptyPage.period_total, yearly.period_total);
+    const customers = await finance({ group_by: "customer", period: "year" });
+    assert.equal(customers.items[0].id, customerUser.user_id);
+    assert.equal(customers.items[0].total, "3500000");
+    assert.deepEqual(customers.columns, []);
+  });
   test("Q02 dashboard matches Q01 for expired Pending invoices and rejects invalid dates", async () => {
     const period = { from_date: "2000-01-01", to_date: "2099-12-31", trip_id: String(trip.trip_id) };
     await db.$executeRaw`UPDATE invoices SET expires_at = ${"2020-01-01T00:00:00Z"}::timestamptz WHERE invoice_id IN (${invoice1.invoice_id}, ${invoice2.invoice_id})`;

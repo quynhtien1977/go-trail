@@ -3,23 +3,24 @@
 import Link from "next/link";
 import { signOut, useSession } from "next-auth/react";
 import { useState, type ReactNode } from "react";
-import { Boxes, Bus, ClipboardCheck, Compass, History, IdCard, LayoutDashboard, LogOut, Menu, ReceiptText, Settings, Users, X } from "lucide-react";
+import { Boxes, Bus, ChartNoAxesColumn, ClipboardCheck, Compass, History, IdCard, LayoutDashboard, LogOut, Menu, ReceiptText, Settings, Users, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { initials, roleLabel } from "@/lib/customer-account-ui";
 
-export type BackOfficeSection = "overview" | "operations" | "customers" | "accounts" | "invoices" | "reconciliation" | "supplies" | "audit" | "settings";
+export type BackOfficeSection = "overview" | "statistics" | "operations" | "customers" | "accounts" | "invoices" | "reconciliation" | "supplies" | "audit" | "settings";
 
 // Visibility mirrors the route groups and API roles (PRD 3.2); the server still re-checks every request.
 export function backOfficeNavigation(role: string | null | undefined) {
   const isAdmin = role === "Admin";
   const isRouteMgr = role === "RouteMgr";
   return [
-    { key: "overview", href: isAdmin ? "/admin" : "/staff", label: "Tổng quan", icon: LayoutDashboard, show: true },
+    { key: "overview", href: isAdmin ? "/admin" : "/staff", label: isAdmin ? "Tổng quan" : "Vận hành chuyến", icon: isAdmin ? LayoutDashboard : Bus, show: true },
+    { key: "statistics", href: "/admin/statistics", label: "Thống kê", icon: ChartNoAxesColumn, show: isAdmin },
     { key: "operations", href: "/staff", label: "Vận hành chuyến", icon: Bus, show: isAdmin },
     { key: "customers", href: "/staff/customers", label: "Khách hàng", icon: Users, show: isAdmin || isRouteMgr },
     { key: "accounts", href: "/admin/accounts", label: "Tài khoản", icon: IdCard, show: isAdmin },
     { key: "invoices", href: "/staff/invoices", label: "Hóa đơn & vé", icon: ReceiptText, show: isAdmin || isRouteMgr },
-    { key: "reconciliation", href: "/admin/reconciliation", label: "Đối soát thanh toán", icon: ClipboardCheck, show: isAdmin },
+    { key: "reconciliation", href: "/admin/reconciliation", label: "Đối soát", icon: ClipboardCheck, show: isAdmin },
     { key: "supplies", href: "/staff/supplies", label: isRouteMgr ? "Vật tư theo chuyến" : "Kho vật tư", icon: Boxes,
       show: isAdmin || isRouteMgr || role === "HRMgr" },
     { key: "audit", href: "/admin/audit", label: "Nhật ký hoạt động", icon: History, show: isAdmin },
@@ -43,7 +44,7 @@ export function BackOfficeShell({ active, title, children }: { active: BackOffic
         return (
           <Link key={key} href={href} aria-current={current ? "page" : undefined} onClick={() => setMenuOpen(false)}
             className={cn("flex min-h-11 items-center gap-3 rounded-[5px] px-3 text-sm",
-              current ? "border-l-4 border-[#FEBB02] bg-[#1F2937] pl-2 font-bold text-white" : "text-[#9CA3AF] hover:bg-neutral-800 hover:text-white")}>
+              current ? "bg-neutral-800 font-bold text-white" : "text-[#9CA3AF] hover:bg-neutral-800 hover:text-white")}>
             <Icon aria-hidden="true" className={cn("size-5 shrink-0", current && "text-[#FEBB02]")} />
             {label}
           </Link>

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { filterControlClass, filterToolbarClass } from "@/components/ui/filter-toolbar";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useSession } from "next-auth/react";
 import { ArrowRight, History, RefreshCw, Search } from "lucide-react";
@@ -16,7 +17,7 @@ import {
   type AuditAction, type AuditItem, type AuditQuery, type AuditRange, type AuditTable,
 } from "@/lib/admin-insights-ui";
 
-const fieldClass = "h-11 w-full rounded-[5px] border border-[#E0E0E0] bg-white px-3 text-sm outline-none focus:border-[#186734] focus:ring-2 focus:ring-[#186734]/15";
+const fieldClass = filterControlClass;
 
 const timeFormat = new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 function auditTime(iso: string, seconds = false) {
@@ -159,8 +160,7 @@ function AuditLogView({ actorKey, onUnauthorized }: { actorKey: string; onUnauth
         <div>
           <h1 className="text-2xl font-bold">Nhật ký hoạt động</h1>
           <p className="mt-1 max-w-3xl text-sm text-[#5C636A]">
-            Các thay đổi quan trọng về quyền tài khoản, cấu hình, trạng thái chuyến, giá tuyến và kho vật tư. Chỉ xem, không sửa hoặc xóa.
-            Giao dịch chuyển khoản SePay webhook được ghi nhận ở{" "}
+            Theo dõi thay đổi tài khoản, chuyến và vật tư. Xem giao dịch chuyển khoản ở{" "}
             <Link href="/admin/reconciliation" className="font-semibold text-[#186734] underline underline-offset-2">Đối soát thanh toán</Link>.
           </p>
         </div>
@@ -179,17 +179,17 @@ function AuditLogView({ actorKey, onUnauthorized }: { actorKey: string; onUnauth
       <section aria-label="Thống kê nhật ký" className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <Summary label="Bản ghi 7 ngày qua" status={summary.state.phase} value={summary.state.phase === "ready" ? summary.state.data.total : null} />
         <Summary label="Thay đổi tài khoản" status={summary.state.phase} value={summary.state.phase === "ready" ? summary.state.data.accounts : null} hint="Đổi vai trò, khóa / mở khóa · 7 ngày" />
-        <Summary label="Đổi giá & ghi nhận thủ công" status={summary.state.phase} value={summary.state.phase === "ready" ? summary.state.data.moneyAndPrice : null} hint="Đổi giá tuyến & sự kiện MoneyRecorded (webhook SePay xem ở Đối soát)" />
+        <Summary label="Đổi giá và ghi nhận chi phí" status={summary.state.phase} value={summary.state.phase === "ready" ? summary.state.data.moneyAndPrice : null} hint="Các chỉnh sửa giá và chi phí trong 7 ngày" />
       </section>
 
-      <form onSubmit={submit} role="search" className="rounded-[5px] border border-[#E0E0E0] bg-white p-4">
+      <form onSubmit={submit} role="search" className={filterToolbarClass}>
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-12">
           <label className="xl:col-span-3">
             <span className="mb-1 block text-xs font-medium text-[#5C636A]">Mã đối tượng</span>
             <span className="relative block">
               <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[#5C636A]" />
               <input value={draftRecord} onChange={(event) => setDraftRecord(event.target.value)} maxLength={41}
-                placeholder="Ví dụ 42 hoặc LEADER_RATIO" aria-invalid={recordError ? true : undefined}
+                placeholder="Nhập mã đối tượng" aria-invalid={recordError ? true : undefined}
                 aria-describedby={recordError ? "record-error" : undefined} className={cn(fieldClass, "pl-9", recordError && "border-[#C62828]")} />
             </span>
             {recordError && <span id="record-error" className="mt-1 block text-xs text-[#C62828]">{recordError}</span>}
@@ -330,9 +330,7 @@ function AuditDetail({ item, onClose }: { item: AuditItem; onClose: () => void }
   const change = describeAuditChange(item);
   const link = OBJECT_LINKS[item.table_name];
   return (
-    <Drawer labelledBy="audit-detail-title" onClose={onClose}
-      title={<><p className="text-xs text-[#5C636A]">Nhật ký hoạt động</p><h2 id="audit-detail-title" className="text-base font-bold">Chi tiết bản ghi #{item.log_id}</h2></>}
-      footer={<button type="button" onClick={onClose} className={cn(buttonOutline, "w-full")}>Đóng</button>}>
+    <Drawer title={`Chi tiết bản ghi #${item.log_id}`} onClose={onClose}>
       <div className="space-y-4 text-sm">
         <div className="rounded-[5px] border border-[#E0E0E0] p-4">
           <p className="mb-2 text-xs font-medium text-[#5C636A]">Người thực hiện</p>

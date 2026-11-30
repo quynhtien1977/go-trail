@@ -201,10 +201,20 @@ try {
   }
   route("staff/dashboard", "/api/staff/dashboard?from_date=2030-01-01&to_date=2030-01-31", ["RouteMgr", "HRMgr", "Admin"], { GET: undefined });
   route("account/me", "/api/account/me", roles, { GET: undefined });
+  route("account/me", "/api/account/me", ["Customer"], { PATCH: () => ({ full_name: "Khách thử nghiệm", phone: "0900000025" }) });
+  route("staff/departures", "/api/staff/departures", ["RouteMgr", "HRMgr", "Admin"], { GET: undefined });
   route("invoices/[id]", `/api/invoices/${invoice.invoice_id}`, ["Customer", "Admin"], { GET: undefined });
   route("leader/departures", "/api/leader/departures", ["Leader", "Admin"], { GET: undefined });
   await db.systemSetting.upsert({ where: { setting_key: "LEADER_RATIO" }, create: { setting_key: "LEADER_RATIO", setting_value: "15", description: "Fixture" }, update: {} });
-  route("admin/users", "/api/admin/users", ["Admin"], { GET: undefined });
+  route("admin/users", "/api/admin/users", ["Admin"], { GET: undefined, POST: () => ({
+    role: "RouteMgr", full_name: "Điều hành nội bộ", email: `employee-${next()}@rbac.example.test`,
+    phone: "0900000047", password: "isolated internal account password",
+  }) });
+  const removalTarget = await db.user.create({ data: { email: "managed-hr@rbac.example.test", full_name: "Nhân sự nội bộ",
+    phone: "0900000048", role: "HRMgr", password_hash: "fixture" }, select: { user_id: true } });
+  route("admin/users/[id]", `/api/admin/users/${removalTarget.user_id}`, ["Admin"], {
+    PATCH: () => ({ full_name: "Nhân sự đã cập nhật" }), DELETE: undefined,
+  });
   route("admin/settings", "/api/admin/settings", ["Admin"], { GET: undefined });
   route("admin/settings/[key]", "/api/admin/settings/LEADER_RATIO", ["Admin"], { PATCH: () => ({ setting_value: "15" }) });
   route("admin/audit", "/api/admin/audit", ["Admin"], { GET: undefined });
@@ -342,6 +352,8 @@ try {
     },
   });
   route("admin/reports/revenue", "/api/admin/reports/revenue?from_date=2026-11-01&to_date=2026-11-30", ["Admin"], { GET: undefined });
+  route("admin/reports/revenue/quarterly", "/api/admin/reports/revenue/quarterly?year=2026", ["Admin"], { GET: undefined });
+  route("admin/reports/finance", "/api/admin/reports/finance", ["Admin"], { GET: undefined });
   route("admin/payments", "/api/admin/payments", ["Admin"], { GET: undefined });
   route("admin/payments/[id]", `/api/admin/payments/${paymentFixture.payment_id}`, ["Admin"], { GET: undefined });
   await assertRouteCoverage(endpoints);

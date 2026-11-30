@@ -92,7 +92,7 @@ test("formatResponsibleStaffSnapshot uses only API snapshot fields and never cla
     responsibleRoleSnapshot: "RouteMgr",
   });
   assert.equal(withSnapshot.nameLabel, "Phạm Quản Lý Tuyến");
-  assert.equal(withSnapshot.roleLabel, "Quản lý Tuyến & Web (RouteMgr)");
+  assert.equal(withSnapshot.roleLabel, "Quản lý tuyến");
   assert.doesNotMatch(withSnapshot.attributionNote, /đã duyệt tiền$/i);
   assert.match(withSnapshot.attributionNote, /không đồng nghĩa/i);
 
@@ -349,7 +349,8 @@ test("M01 DTO mappers map invoice summary, detail, ticket results, departures, a
   assert.deepEqual(pageResult.responsibleStaffOptions, []);
   assert.equal(pageResult.totalInvoices, 2);
   assert.equal(pageResult.totalTickets, 12);
-  assert.equal(pageResult.totalPages, 2);
+  assert.equal(pageResult.invoiceTotalPages, 1, "a second ticket page must not create a second invoice page");
+  assert.equal(pageResult.ticketTotalPages, 2);
 });
 
 test("staffInvoiceSource queries M01 list and detail endpoints with strict parameters", async () => {
