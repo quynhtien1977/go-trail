@@ -18,7 +18,8 @@ const fields = {
 };
 
 export const createTripSchema = z.strictObject(fields);
-export const updateTripSchema = createTripSchema.extend({ is_active: z.boolean() }).partial()
+export const tripPatchFieldsSchema = createTripSchema.extend({ is_active: z.boolean() }).partial();
+export const updateTripSchema = tripPatchFieldsSchema
   .refine((value) => Object.values(value).some((item) => item !== undefined));
 export const createPickupSchema = z.strictObject({ name: singleLine(200), address: singleLine(500) });
 export const updatePickupSchema = createPickupSchema.extend({ is_active: z.boolean() }).partial()

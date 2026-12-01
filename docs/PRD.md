@@ -577,6 +577,10 @@ erDiagram
 
 - Migration `20261130000100_internal_account_soft_delete` thêm `USERS.deleted_at` nullable. Ràng buộc DB yêu cầu tài khoản có ngày xóa ở trạng thái `Locked`. Khóa chính, email duy nhất và các liên kết đến nhân sự, hóa đơn, kho, audit tiếp tục được giữ.
 
+### 6.7. Ảnh bìa do RouteMgr quản lý
+
+- `TRIP_MEDIA` dùng cùng quan hệ với `TRIPS` và cùng khóa duy nhất `(trip_id, placement, sort_order)`. Migration cho phép `Cover` tại vị trí 0 cho ảnh tham chiếu và vị trí 1 cho ảnh RouteMgr tải lên.
+
 ## 7. Quy tắc dữ liệu và đồng thời
 
 HRMgr hoặc Admin chốt thù lao khi phân công nhân sự. Khi kết thúc chuyến, trong cùng giao dịch hệ thống ghi phần thù lao còn thiếu cho người thực hiện sau khi trừ khoản Staff đã ghi cho người đó ở chuyến này. Thao tác kết thúc lặp lại chỉ đọc kết quả cũ.
@@ -666,7 +670,8 @@ Theo quyết định B04 (10/11/2026), một payment `Success` có thể lớn h
 - Source manifest ghép theo canonical `Trip.source_url`, không ID của một DB cụ thể. Hero giữ đúng ảnh đầu trang; không tự ghép ảnh lịch trình thành hero. Caption thiếu để null, alt trung tính; ảnh marketing của nguồn không chứng minh vị trí chụp hoặc xe/Leader đã phân công.
 - Upload chỉ qua Storage API, server-only credentials và đúng project development. Object path theo SHA-256, không overwrite; kiểm byte hash trước/sau upload. Allowlist ảnh HTTPS từ gotrail.vn/wp-content/uploads, redirect cùng nguồn, MIME/magic bytes và ceiling 12 MiB/file (nguồn đã xác minh có PNG 9.2 MB). Không ghi URL/token bí mật vào manifest/logs.
 - Chỉ viết resolved manifest sau khi toàn bộ ảnh đã được xác minh trên Storage; upload lỗi có thể để lại object chưa gắn DB, không tự xóa object dùng chung. Import DB riêng trong transaction, khóa seed/import, insert-only và dừng khi bản ghi khác snapshot để giữ chỉnh sửa tay; chạy lại không đổi IDs/nội dung/is_active. Dry-run rollback giữ bản ghi nghiệp vụ nhưng sequence có thể tăng.
-- Repo chỉ chia sẻ JSON metadata nhỏ và assets UI chung. Member dùng DB riêng có thể seed metadata trỏ kho ảnh tham chiếu public chung; migration/seed DB không sao chép file Storage và không cần upload key để chạy app. Chưa triển khai màn hình quản trị upload; sửa layout/gallery và dọn ảnh local thuộc checkpoint Anti sau khi contract được bàn giao.
+- Repo chỉ chia sẻ JSON metadata nhỏ và assets UI chung. Member dùng DB riêng có thể seed metadata trỏ kho ảnh tham chiếu public chung. Migration và seed DB không sao chép file Storage.
+- RouteMgr/Admin có thể tải ảnh bìa JPG, PNG hoặc WebP tối đa 3 MiB khi tạo hoặc sửa tuyến. Server kiểm loại ảnh và lưu object theo SHA-256 trước khi ghi `TRIP_MEDIA` cùng transaction tạo/sửa tuyến. Nếu cả hai ảnh bìa đang active, list và detail ưu tiên ảnh ở vị trí 1. Import vẫn ghi và so khớp ảnh tham chiếu ở vị trí 0.
 
 ### 7.8. Bất biến người phụ trách hóa đơn
 

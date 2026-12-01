@@ -1,7 +1,8 @@
 import { getCurrentActor } from "@/server/auth/session";
 import { requireRole } from "@/server/auth/authorization";
-import { assertSameOrigin, errorResponse, json, readJson, readQuery } from "@/server/http";
+import { assertSameOrigin, errorResponse, json, readQuery } from "@/server/http";
 import { catalogService } from "@/server/services/catalog";
+import { readTripWrite } from "@/server/trip-cover";
 
 export async function GET(request: Request) {
   try {
@@ -16,6 +17,6 @@ export async function POST(request: Request) {
     const actor = await getCurrentActor();
     requireRole(actor, ["RouteMgr"]);
     assertSameOrigin(request);
-    return json(await catalogService.createTrip(actor, await readJson(request, 65536)), 201);
+    return json(await catalogService.createTrip(actor, ...await readTripWrite(request)), 201);
   } catch (error) { return errorResponse(error); }
 }
