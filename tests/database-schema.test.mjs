@@ -22,9 +22,11 @@ before(async () => {
 });
 after(async () => { await db?.close(); });
 
-test("creates 26 business tables including trip media, the supply ledger and stock receipts with RLS; rate counters stay outside PostgreSQL", async () => {
+test("creates 28 business tables including vouchers and trip scopes with RLS; rate counters stay outside PostgreSQL", async () => {
   const { rows } = await db.query("SELECT relname, relrowsecurity FROM pg_class JOIN pg_namespace n ON n.oid = relnamespace WHERE n.nspname = 'public' AND relkind = 'r' AND relname <> '_prisma_migrations'");
-  assert.equal(rows.length, 26);
+  assert.equal(rows.length, 28);
+  assert.ok(rows.some(row => row.relname === "vouchers"));
+  assert.ok(rows.some(row => row.relname === "voucher_trips"));
   assert.ok(rows.some(row => row.relname === "trip_media"));
   assert.ok(rows.some(row => row.relname === "stock_receipts"));
   assert.ok(rows.some(row => row.relname === "stock_receipt_lines"));
@@ -46,6 +48,25 @@ test("keeps money as scale-zero numeric and timestamps timezone-aware", async ()
   assert.equal(timestamps[0]?.data_type, "timestamp with time zone");
 });
 
+test("payment cleanup removes only the unused reason and preserves recorded transfers", async () => {
+  const sql = await readFile(new URL("../prisma/migrations/20261201000200_remove_payment_review_reason/migration.sql", import.meta.url), "utf8");
+  const existing = await PGlite.create();
+  try {
+    await existing.exec(`CREATE TABLE payments (amount numeric(14,0), raw_payload text, review_reason text);
+      INSERT INTO payments VALUES (450000, 'original payload', 'voucher_unavailable');`);
+    await assert.rejects(existing.exec(sql), /payments\.review_reason contains historical data/);
+    await existing.exec("ROLLBACK");
+    assert.equal((await existing.query("SELECT review_reason FROM payments")).rows[0].review_reason, "voucher_unavailable");
+    await existing.exec("UPDATE payments SET review_reason = NULL");
+    await existing.exec(sql);
+    assert.deepEqual((await existing.query("SELECT * FROM payments")).rows, [{ amount: "450000", raw_payload: "original payload" }]);
+  } finally {
+    await existing.close();
+  }
+  const columns = await db.query("SELECT column_name FROM information_schema.columns WHERE table_name = 'payments'");
+  assert.ok(!columns.rows.some(row => row.column_name === "review_reason"));
+});
+
 test("Supabase API roles cannot read user accounts or insert invoices", async () => {
   for (const role of ["anon", "authenticated", "service_role"]) {
     const { rows } = await db.query("SELECT has_table_privilege($1, 'public.users', 'SELECT') AS read, has_table_privilege($1, 'public.invoices', 'INSERT') AS write", [role]);
@@ -54,13 +75,13 @@ test("Supabase API roles cannot read user accounts or insert invoices", async ()
   }
 });
 
-test("Supabase API roles cannot read or change stock receipt headers, lines or sequences", async () => {
+test("Supabase API roles cannot read or change stock receipt or voucher tables and sequences", async () => {
   for (const role of ["anon", "authenticated", "service_role"]) {
-    for (const table of ["stock_receipts", "stock_receipt_lines"]) {
+    for (const table of ["stock_receipts", "stock_receipt_lines", "vouchers", "voucher_trips"]) {
       const { rows: [grants] } = await db.query("SELECT has_table_privilege($1, $2, 'SELECT,INSERT,UPDATE,DELETE') AS accessible", [role, `public.${table}`]);
       assert.equal(grants.accessible, false);
     }
-    for (const sequence of ["stock_receipts_receipt_id_seq", "stock_receipt_lines_line_id_seq"]) {
+    for (const sequence of ["stock_receipts_receipt_id_seq", "stock_receipt_lines_line_id_seq", "vouchers_voucher_id_seq"]) {
       const { rows: [grants] } = await db.query("SELECT has_sequence_privilege($1, $2, 'USAGE,SELECT,UPDATE') AS accessible", [role, `public.${sequence}`]);
       assert.equal(grants.accessible, false);
     }

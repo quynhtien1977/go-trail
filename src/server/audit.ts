@@ -23,6 +23,8 @@ const eventSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("StockReceiptChanged"), record_id: id,
     change: z.enum(["created", "edited", "submitted", "returned", "posted"]) }),
   z.strictObject({ action: z.literal("DepartureOwnerChanged"), record_id: id, from: id.nullable(), to: id }),
+  z.strictObject({ action: z.literal("FarePolicyChanged"), record_id: id }),
+  z.strictObject({ action: z.literal("VoucherChanged"), record_id: id, change: z.enum(["created", "updated"]) }),
   z.strictObject({ action: z.literal("LeaderAccountCreated"), record_id: id }),
   z.strictObject({ action: z.literal("InternalAccountCreated"), record_id: id, role: z.enum(internalAccountRoles) }),
   z.strictObject({ action: z.literal("InternalAccountUpdated"), record_id: id,
@@ -61,7 +63,8 @@ export async function writeAudit(tx: AuthDatabase, actorId: number, input: Audit
   const value = event.data;
   const table_name = value.action === "MoneyRecorded" ? value.table_name
     : value.action === "StockReceiptChanged" ? "stock_receipts"
-    : value.action === "DepartureStatusChanged" || value.action === "DepartureOwnerChanged" ? "departures"
+    : value.action === "VoucherChanged" ? "vouchers"
+    : value.action === "DepartureStatusChanged" || value.action === "DepartureOwnerChanged" || value.action === "FarePolicyChanged" ? "departures"
       : value.action === "SettingChanged" ? "system_settings"
       : value.action === "VehicleStatusChanged" ? "vehicles"
       : value.action === "TripCreated" || value.action === "TripPriceChanged" || value.action === "TripAvailabilityChanged" ? "trips"

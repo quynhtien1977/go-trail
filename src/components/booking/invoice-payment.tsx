@@ -1,5 +1,7 @@
 "use client";
 
+import { FareLines } from "@/components/booking/fare-lines";
+
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -126,6 +128,7 @@ export function InvoicePayment({ invoiceId }: { invoiceId: string }) {
                 <div className="py-3"><dt className="text-[#5C636A]">Ngày lập</dt><dd className="mt-1">{formatVietnamDateTime(invoice.created_at, dateOptions)}</dd></div>
                 <div className="py-3"><dt className="text-[#5C636A]">Nhân viên phụ trách hóa đơn</dt><dd className="mt-1 font-semibold break-words">{invoice.responsible_name_snapshot ?? "Chưa có thông tin"}</dd>
                   {invoice.responsible_role_snapshot && <dd className="mt-1 text-xs text-[#5C636A]">{invoice.responsible_role_snapshot === "RouteMgr" ? "Quản lý tuyến" : invoice.responsible_role_snapshot === "Admin" ? "Quản trị viên" : invoice.responsible_role_snapshot}</dd>}</div>
+                {invoice.fare_breakdown && <FareLines fare={invoice.fare_breakdown} />}
                 <div className="flex flex-wrap justify-between gap-2 py-4"><dt className="font-bold">Tổng thanh toán</dt><dd className="text-xl font-bold text-[#186734]">{formatVnd(invoice.total_amount)}</dd></div>
               </dl>
               <h3 className="border-t border-neutral-200 pt-4 font-bold">Hành khách và điểm đón</h3>

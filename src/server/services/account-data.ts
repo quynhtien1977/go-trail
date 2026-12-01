@@ -6,6 +6,7 @@ import { AppError } from "@/server/errors";
 import { bindDb } from "./bind-db";
 import type { InvoiceDto } from "@/schemas/invoice";
 import { invoicePayment } from "./invoice-payment";
+import { fareBreakdownSchema } from "@/schemas/fare";
 
 // Customer-facing DTO. Staff/financial views get separate projections in their own features.
 export async function readCustomerInvoice(db: Database, identity: Actor, invoiceId: number, now?: Date): Promise<InvoiceDto> {
@@ -16,8 +17,10 @@ export async function readCustomerInvoice(db: Database, identity: Actor, invoice
   if (!invoice) throw new AppError("NOT_FOUND", 404);
   const readAt = now ?? new Date();
   const total_amount = invoice.total_amount.toFixed(0);
+  const fare = fareBreakdownSchema.safeParse(invoice.fare_breakdown).data;
   return { invoice_id: invoice.invoice_id, departure_id: invoice.departure_id, payment_code: invoice.payment_code,
     status: invoice.status, total_amount, expires_at: invoice.expires_at.toISOString(), created_at: invoice.created_at.toISOString(),
+    ...(fare ? { fare_breakdown: fare } : {}),
     server_time: readAt.toISOString(), responsible_name_snapshot: invoice.responsible_name_snapshot,
     responsible_role_snapshot: invoice.responsible_role_snapshot, customer_name: invoice.customer.full_name,
     departure: { trip_name: invoice.departure.trip.name, departure_date: invoice.departure.departure_date.toISOString() },

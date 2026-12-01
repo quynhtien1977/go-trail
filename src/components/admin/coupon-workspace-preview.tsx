@@ -3,7 +3,11 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { Plus, TicketPercent, X } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
-import { formatVnd } from "@/lib/catalog-client";
+import { formatVnd, formatVietnamDateTime } from "@/lib/catalog-client";
+import { fromVietnamLocalInput, toVietnamLocalInput } from "@/lib/staff-ops-client";
+import type { VoucherDto, VoucherWrite } from "@/schemas/fare";
+
+type VoucherTrip = { trip_id: number; name: string };
 
 type Coupon = {
   id: number;
@@ -15,16 +19,31 @@ type Coupon = {
   minimum: number;
   limit: number;
   used: number;
-  tripNames: string[];
+  tripIds: number[];
+  held: number;
   paused: boolean;
 };
 
-const trips = ["Núi Bà Đen", "Núi Chứa Chan"];
-const emptyDraft: Coupon = { id: 0, code: "", kind: "percent", value: 10, starts: "", ends: "", minimum: 0, limit: 50, used: 0, tripNames: [], paused: false };
-const samples: Coupon[] = [
-  { ...emptyDraft, id: 1, code: "TRAIL10", minimum: 500000, used: 12 },
-  { ...emptyDraft, id: 2, code: "CHUACHAN50", kind: "fixed", value: 50000, tripNames: [trips[1]], limit: 30, used: 3, paused: true },
-];
+const emptyDraft: Coupon = { id: 0, code: "", kind: "percent", value: 10, starts: "", ends: "", minimum: 0, limit: 50, used: 0, held: 0, tripIds: [], paused: false };
+
+function fromDto(row: VoucherDto): Coupon {
+  return { id: row.voucher_id, code: row.code, kind: row.kind, value: Number(row.value), minimum: Number(row.minimum),
+    starts: row.starts_at ? toVietnamLocalInput(row.starts_at) : "", ends: row.ends_at ? toVietnamLocalInput(row.ends_at) : "",
+    limit: row.usage_limit, used: row.paid_count, held: row.held_count, tripIds: row.trip_ids, paused: row.paused };
+}
+
+async function persistVoucher(row: Coupon, pauseOnly = false): Promise<Coupon> {
+  const payload: VoucherWrite | Pick<VoucherWrite, "paused"> = pauseOnly ? { paused: row.paused } :
+    { code: row.code, kind: row.kind, value: String(row.value), minimum: String(row.minimum),
+    starts_at: row.starts ? fromVietnamLocalInput(row.starts) : null,
+    ends_at: row.ends ? fromVietnamLocalInput(row.ends) : null, usage_limit: row.limit, trip_ids: row.tripIds, paused: row.paused };
+  const response = await fetch(row.id ? `/api/admin/vouchers/${row.id}` : "/api/admin/vouchers", {
+    method: row.id ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+  });
+  const body = await response.json();
+  if (!response.ok || !body.data) throw new Error(body?.error?.message ?? "Không thể lưu phiếu giảm giá.");
+  return fromDto(body.data);
+}
 const sampleSubtotal = 600000;
 const control = "min-h-11 w-full min-w-0 rounded-[5px] border border-neutral-400 bg-white px-3 text-base focus-visible:outline-2 focus-visible:outline-forest-dark";
 const secondary = "inline-flex min-h-11 items-center justify-center gap-2 rounded-[5px] border border-neutral-300 px-3 text-sm font-semibold hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-forest-dark";
@@ -38,19 +57,22 @@ const statuses = {
 type Status = keyof typeof statuses;
 
 function statusFor(coupon: Coupon): Status {
-  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
+  const now = Date.now();
   if (coupon.paused) return "paused";
-  if (coupon.starts && coupon.starts > today) return "upcoming";
-  if (coupon.ends && coupon.ends < today) return "expired";
+  if (coupon.starts && Date.parse(fromVietnamLocalInput(coupon.starts)) > now) return "upcoming";
+  if (coupon.ends && Date.parse(fromVietnamLocalInput(coupon.ends)) <= now) return "expired";
   return "active";
 }
 
 function shownDate(value: string) {
-  return value.split("-").reverse().join("/");
+  return value ? formatVietnamDateTime(fromVietnamLocalInput(value)) : "";
 }
 
-export function CouponWorkspacePreview() {
-  const [rows, setRows] = useState(samples);
+export function CouponWorkspacePreview({ vouchers, trips }: { vouchers: VoucherDto[]; trips: VoucherTrip[] }) {
+  const [rows, setRows] = useState(() => vouchers.map(fromDto));
+  const [busy, setBusy] = useState(false);
+  const [listError, setListError] = useState("");
+  const [previewTrip, setPreviewTrip] = useState(trips[0]?.trip_id ?? 0);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<Status | "">("");
   const [draft, setDraft] = useState<Coupon>();
@@ -70,18 +92,35 @@ export function CouponWorkspacePreview() {
     setDraft(coupon);
   }
 
-  function saveDraft(event: FormEvent<HTMLFormElement>) {
+  async function saveDraft(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!draft) return;
+    if (!draft || busy) return;
     const code = draft.code.trim().toUpperCase();
     if (!/^[A-Z0-9-]{3,24}$/.test(code)) return setError("Dùng 3–24 ký tự gồm chữ cái, chữ số hoặc dấu gạch ngang.");
-    if (rows.some(row => row.code === code && row.id !== draft.id)) return setError("Mã này đã có trong danh sách.");
-    if (draft.starts && draft.ends && draft.starts > draft.ends) return setError("Ngày kết thúc phải từ ngày bắt đầu trở đi.");
-    if (draft.limit < draft.used) return setError("Giới hạn phải bằng hoặc lớn hơn số lượt đã dùng.");
-    const row = { ...draft, code, id: draft.id || Math.max(...rows.map(row => row.id), 0) + 1 };
-    setRows(draft.id ? rows.map(item => item.id === row.id ? row : item) : [...rows, row]);
-    setNotice(`Đã lưu ${code} trong bản xem thử.`);
-    setDraft(undefined);
+    if (draft.starts && draft.ends && draft.starts >= draft.ends) return setError("Giờ kết thúc phải sau giờ bắt đầu.");
+    if (draft.limit < draft.used + draft.held) return setError("Giới hạn phải đủ cho lượt đã dùng và đang giữ.");
+    setBusy(true);
+    setError("");
+    try {
+      const row = await persistVoucher({ ...draft, code });
+      setRows(current => draft.id ? current.map(item => item.id === row.id ? row : item) : [...current, row]);
+      setNotice(`Đã lưu ${code}.`);
+      setDraft(undefined);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Không thể lưu phiếu giảm giá.");
+    } finally { setBusy(false); }
+  }
+
+  async function togglePause(row: Coupon) {
+    setBusy(true);
+    setListError("");
+    try {
+      const current = await persistVoucher({ ...row, paused: !row.paused }, true);
+      setRows(previous => previous.map(item => item.id === current.id ? current : item));
+      setNotice(`Đã ${current.paused ? "tạm dừng" : "mở lại"} ${current.code}.`);
+    } catch (cause) {
+      setListError(cause instanceof Error ? cause.message : "Không thể cập nhật phiếu giảm giá.");
+    } finally { setBusy(false); }
   }
 
   function applyCode(event: FormEvent<HTMLFormElement>) {
@@ -90,25 +129,25 @@ export function CouponWorkspacePreview() {
     setApplied(undefined);
     if (!coupon) return setCheckoutError("Không tìm thấy mã giảm giá.");
     if (statusFor(coupon) !== "active") return setCheckoutError(`Mã ${coupon.code} hiện ${statuses[statusFor(coupon)].label.toLowerCase()}.`);
-    if (coupon.tripNames.length && !coupon.tripNames.includes(trips[0])) return setCheckoutError("Mã này không áp dụng cho tuyến đang chọn.");
+    if (coupon.tripIds.length && !coupon.tripIds.includes(previewTrip)) return setCheckoutError("Mã này không áp dụng cho tuyến đang chọn.");
     if (coupon.minimum > sampleSubtotal) return setCheckoutError(`Đơn tối thiểu ${formatVnd(coupon.minimum)}.`);
-    if (coupon.used >= coupon.limit) return setCheckoutError("Mã đã hết lượt sử dụng.");
+    if (coupon.used + coupon.held >= coupon.limit) return setCheckoutError("Mã đã hết lượt sử dụng.");
     const discount = coupon.kind === "percent" ? Math.floor(sampleSubtotal * coupon.value / 100) : coupon.value;
-    if (discount >= sampleSubtotal) return setCheckoutError("Tổng thanh toán sau giảm phải còn ít nhất 1 đ.");
+    if (discount < 1 || discount >= sampleSubtotal) return setCheckoutError("Tổng thanh toán sau giảm phải còn ít nhất 1 đ.");
     setCheckoutError("");
     setApplied({ code: coupon.code, discount });
   }
 
   return (
-    <Dialog.Root open={!!draft} disablePointerDismissal onOpenChange={open => { if (!open) setDraft(undefined); }}>
+    <Dialog.Root open={!!draft} disablePointerDismissal onOpenChange={open => { if (!open && !busy) setDraft(undefined); }}>
       <div className="space-y-6">
         <header className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold text-black sm:text-3xl">Phiếu giảm giá</h1>
-            <p className="mt-1 max-w-prose text-sm text-neutral-600">Bản xem thử dùng dữ liệu mẫu. Thay đổi chỉ áp dụng trong trang này và được đặt lại khi tải lại.</p>
+            <p className="mt-1 max-w-prose text-sm text-neutral-600">Quản lý mã áp dụng khi khách đặt vé. Lượt đang giữ được trả lại khi đơn hết hạn.</p>
           </div>
           <button ref={createButton} type="button" aria-haspopup="dialog" className={primary} onClick={event => openDraft(emptyDraft, event.currentTarget)}>
-            <Plus aria-hidden="true" className="size-4" /> Tạo phiếu mẫu
+            <Plus aria-hidden="true" className="size-4" /> Tạo phiếu
           </button>
         </header>
 
@@ -118,8 +157,8 @@ export function CouponWorkspacePreview() {
             finalFocus={() => draftTrigger.current?.isConnected ? draftTrigger.current : createButton.current}
             className="fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[min(42rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-lg border border-neutral-200 bg-white text-neutral-900 shadow-xl">
             <div className="flex items-center justify-between gap-3 border-b border-neutral-200 px-4 py-2 sm:px-6">
-              <Dialog.Title className="text-lg font-bold">{draft.id ? "Chỉnh sửa phiếu mẫu" : "Tạo phiếu mẫu"}</Dialog.Title>
-              <Dialog.Close aria-label="Đóng form phiếu giảm giá"
+              <Dialog.Title className="text-lg font-bold">{draft.id ? "Chỉnh sửa phiếu" : "Tạo phiếu"}</Dialog.Title>
+              <Dialog.Close disabled={busy} aria-label="Đóng form phiếu giảm giá"
                 className="grid size-11 shrink-0 place-items-center rounded-md text-neutral-600 hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-forest-dark">
                 <X aria-hidden="true" className="size-5" />
               </Dialog.Close>
@@ -136,16 +175,16 @@ export function CouponWorkspacePreview() {
                     </select>
                   </label>
                   <label className="space-y-1 text-sm font-semibold"><span>{draft.kind === "percent" ? "Giá trị (%)" : "Giá trị (VNĐ)"}</span>
-                    <input required type="number" min={1} max={draft.kind === "percent" ? 100 : 999999999} value={draft.value || ""} onChange={event => setDraft({ ...draft, value: Number(event.target.value) })} className={control} />
+                    <input required type="number" min={1} max={draft.kind === "percent" ? 99 : 9999999999999} value={draft.value || ""} onChange={event => setDraft({ ...draft, value: Number(event.target.value) })} className={control} />
                   </label>
-                  <label className="space-y-1 text-sm font-semibold"><span>Ngày bắt đầu</span>
-                    <input type="date" value={draft.starts} onChange={event => setDraft({ ...draft, starts: event.target.value })} className={control} />
+                  <label className="space-y-1 text-sm font-semibold"><span>Bắt đầu (giờ Việt Nam)</span>
+                    <input type="datetime-local" value={draft.starts} onChange={event => setDraft({ ...draft, starts: event.target.value })} className={control} />
                   </label>
-                  <label className="space-y-1 text-sm font-semibold"><span>Ngày kết thúc</span>
-                    <input type="date" value={draft.ends} onChange={event => setDraft({ ...draft, ends: event.target.value })} className={control} />
+                  <label className="space-y-1 text-sm font-semibold"><span>Kết thúc (giờ Việt Nam)</span>
+                    <input type="datetime-local" value={draft.ends} onChange={event => setDraft({ ...draft, ends: event.target.value })} className={control} />
                   </label>
                   <label className="space-y-1 text-sm font-semibold"><span>Đơn tối thiểu (VNĐ)</span>
-                    <input required type="number" min={0} max={999999999} value={draft.minimum} onChange={event => setDraft({ ...draft, minimum: Number(event.target.value) })} className={control} />
+                    <input required type="number" min={0} max={9999999999999} value={draft.minimum} onChange={event => setDraft({ ...draft, minimum: Number(event.target.value) })} className={control} />
                   </label>
                   <label className="space-y-1 text-sm font-semibold"><span>Giới hạn lượt</span>
                     <input required type="number" min={1} max={999999} value={draft.limit || ""} onChange={event => setDraft({ ...draft, limit: Number(event.target.value) })} className={control} />
@@ -155,19 +194,19 @@ export function CouponWorkspacePreview() {
                   <legend className="pr-2 text-sm font-semibold">Tuyến áp dụng</legend>
                   <p className="text-sm text-neutral-600">Để trống để áp dụng cho tất cả tuyến.</p>
                   <div className="flex flex-wrap gap-x-4">
-                    {trips.map(trip => <label key={trip} className="flex min-h-11 items-center gap-2 text-sm">
-                      <input type="checkbox" checked={draft.tripNames.includes(trip)} className="size-4 accent-forest-dark"
-                        onChange={event => setDraft({ ...draft, tripNames: event.target.checked
-                          ? [...draft.tripNames, trip] : draft.tripNames.filter(name => name !== trip) })} />
-                      {trip}
+                    {trips.map(trip => <label key={trip.trip_id} className="flex min-h-11 items-center gap-2 text-sm">
+                      <input type="checkbox" checked={draft.tripIds.includes(trip.trip_id)} className="size-4 accent-forest-dark"
+                        onChange={event => setDraft({ ...draft, tripIds: event.target.checked
+                          ? [...draft.tripIds, trip.trip_id] : draft.tripIds.filter(id => id !== trip.trip_id) })} />
+                      {trip.name}
                     </label>)}
                   </div>
                 </fieldset>
                 {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
               </div>
               <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-neutral-200 px-4 py-3 sm:px-6">
-                <Dialog.Close className={secondary}>Hủy</Dialog.Close>
-                <button type="submit" className={primary}>Lưu phiếu mẫu</button>
+                <Dialog.Close disabled={busy} className={secondary}>Hủy</Dialog.Close>
+                <button type="submit" disabled={busy} className={primary}>{busy ? "Đang lưu…" : "Lưu phiếu"}</button>
               </div>
             </form>
           </Dialog.Popup>
@@ -191,22 +230,20 @@ export function CouponWorkspacePreview() {
               </label>
             </div>
           </div>
+          {listError && <p role="alert" className="px-4 pb-3 text-sm text-red-700">{listError}</p>}
           <ul className="divide-y divide-neutral-200 border-t border-neutral-200">
             {visible.map(row => {
               const state = statuses[statusFor(row)];
               return <li key={row.id} className="grid gap-3 px-4 py-4 sm:px-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-center">
-                <div className="min-w-0 break-words"><p className="font-mono text-sm font-bold">{row.code}</p><p className="text-sm text-neutral-600">{row.tripNames.join(", ") || "Tất cả tuyến"}</p></div>
+                <div className="min-w-0 break-words"><p className="font-mono text-sm font-bold">{row.code}</p><p className="text-sm text-neutral-600">{row.tripIds.map(id => trips.find(trip => trip.trip_id === id)?.name ?? `Tuyến #${id}`).join(", ") || "Tất cả tuyến"}</p></div>
                 <div className="text-sm"><p className="font-bold text-forest-dark">Giảm {row.kind === "percent" ? `${row.value}%` : formatVnd(row.value)}</p>
                   <p className="text-neutral-600">{row.starts || row.ends ? `${shownDate(row.starts) || "Ngay khi mở"} – ${shownDate(row.ends) || "Không giới hạn"}` : "Không giới hạn ngày"}</p></div>
                 <div className="text-sm"><span className={`rounded-[5px] px-2 py-1 text-xs font-semibold ${state.tone}`}>{state.label}</span>
-                  <p className="mt-1 text-neutral-600">{row.used}/{row.limit} lượt đã dùng</p></div>
+                  <p className="mt-1 text-neutral-600">{row.used}/{row.limit} lượt đã dùng{row.held ? ` · ${row.held} đang giữ` : ""}</p></div>
                 <div className="flex flex-wrap gap-2">
                   <button type="button" aria-haspopup="dialog" className={secondary} onClick={event => openDraft(row, event.currentTarget)} aria-label={`Sửa ${row.code}`}>Sửa</button>
                   <button type="button" className={secondary} aria-label={`${row.paused ? "Mở lại" : "Tạm dừng"} ${row.code}`}
-                    onClick={() => {
-                      setRows(rows.map(item => item.id === row.id ? { ...item, paused: !row.paused } : item));
-                      setNotice(`Đã ${row.paused ? "mở lại" : "tạm dừng"} ${row.code} trong bản xem thử.`);
-                    }}>{row.paused ? "Mở lại" : "Tạm dừng"}</button>
+                    disabled={busy} onClick={() => void togglePause(row)}>{row.paused ? "Mở lại" : "Tạm dừng"}</button>
                 </div>
               </li>;
             })}
@@ -220,8 +257,16 @@ export function CouponWorkspacePreview() {
         <div className="grid gap-6 lg:grid-cols-2">
           <section aria-labelledby="coupon-checkout-heading" className="min-w-0 rounded-[5px] border border-neutral-200 bg-white p-4 sm:p-5">
             <h2 id="coupon-checkout-heading" className="flex items-center gap-2 text-lg font-bold"><TicketPercent aria-hidden="true" className="size-5 text-forest-dark" /> Thử áp mã khi đặt vé</h2>
-            <p className="mt-1 text-sm text-neutral-600">{trips[0]} · 1 ghế · {formatVnd(sampleSubtotal)}</p>
+            <p className="mt-1 text-sm text-neutral-600">Đơn mẫu 1 ghế · {formatVnd(sampleSubtotal)}</p>
             <form onSubmit={applyCode} className="mt-4 space-y-2">
+              <label className="grid gap-1 text-sm font-semibold">Tuyến thử mã
+                <select value={previewTrip} className={control} onChange={event => {
+                  setPreviewTrip(Number(event.target.value)); setApplied(undefined); setCheckoutError("");
+                }}>
+                  {!trips.length && <option value={0}>Chưa có tuyến</option>}
+                  {trips.map(trip => <option key={trip.trip_id} value={trip.trip_id}>{trip.name}</option>)}
+                </select>
+              </label>
               <label htmlFor="sample-coupon-code" className="text-sm font-semibold">Mã giảm giá</label>
               <div className="flex flex-wrap gap-2">
                 <input id="sample-coupon-code" required maxLength={24} value={checkoutCode} placeholder="Ví dụ TRAIL10"

@@ -3,7 +3,7 @@ import { Prisma } from "@/generated/prisma/client";
 import type { DataClient, Transaction } from "./database";
 
 const holdSelect = { invoice_id: true, departure_id: true, payment_code: true, status: true, total_amount: true, expires_at: true,
-  responsible_name_snapshot: true, responsible_role_snapshot: true,
+  responsible_name_snapshot: true, responsible_role_snapshot: true, fare_breakdown: true, quote_key: true,
   details: { orderBy: { dep_seat_id: "asc" }, select: { detail_id: true, dep_seat_id: true, dep_pickup_id: true,
     passenger_name: true, passenger_phone: true, emergency_contact: true, health_declaration: true,
     unit_price: true, seat: { select: { seat: { select: { seat_name: true } } } } } } } satisfies Prisma.InvoiceSelect;
@@ -21,17 +21,31 @@ export function findHoldByKey(db: DataClient, customerId: number, key: string) {
 export function findHold(db: DataClient, invoiceId: number) {
   return db.invoice.findUniqueOrThrow({ where: { invoice_id: invoiceId }, select: holdSelect });
 }
-export function readBookingSetting(tx: Transaction, key: string) {
-  return tx.systemSetting.findUnique({ where: { setting_key: key }, select: { setting_value: true } });
+export async function readBookingSetting(db: DataClient, key: "MAX_SEATS_PER_INVOICE" | "SEAT_TTL_MINUTES") {
+  const row = await db.systemSetting.findUnique({ where: { setting_key: key }, select: { setting_value: true } });
+  const value = Number(row?.setting_value);
+  return Number.isSafeInteger(value) && value > 0 ? value : key === "MAX_SEATS_PER_INVOICE" ? 10 : 15;
 }
 export async function lockBookingDeparture(tx: Transaction, id: number) {
   await tx.$queryRaw`SELECT departure_id FROM departures WHERE departure_id = ${id} FOR SHARE`;
+  return readBookingDeparture(tx, id);
+}
+export function readBookingDeparture(tx: Transaction, id: number) {
   return tx.departure.findUnique({ where: { departure_id: id }, select: { trip_id: true, status: true, is_demo: true,
-    booking_deadline: true, departure_date: true, invoice_owner_user_id: true, price_override: true } });
+    booking_deadline: true, departure_date: true, invoice_owner_user_id: true, price_override: true, fare_policy: true } });
 }
 export async function lockBookingTrip(tx: Transaction, id: number) {
   await tx.$queryRaw`SELECT trip_id FROM trips WHERE trip_id = ${id} FOR SHARE`;
+  return readBookingTrip(tx, id);
+}
+export function readBookingTrip(tx: Transaction, id: number) {
   return tx.trip.findUniqueOrThrow({ where: { trip_id: id }, select: { is_active: true, base_price: true } });
+}
+export function countAvailableBookingSeats(tx: Transaction, departureId: number, at: Date) {
+  return tx.departureSeat.count({ where: { vehicle: { departure_id: departureId }, OR: [
+    { status: "Available" },
+    { status: "Locked", locked_until: { lte: at }, invoice: { status: "Pending", expires_at: { lte: at } } },
+  ] } });
 }
 export function lockBookingUsers(tx: Transaction, ids: number[]) {
   return tx.$queryRaw<{ user_id: number; full_name: string; role: string; status: string }[]>`
@@ -71,9 +85,6 @@ export async function expireHolds(tx: Transaction, ids: number[]) {
   await tx.invoiceDetail.updateMany({ where: { invoice_id: { in: ids }, status: "Pending" }, data: { status: "Cancelled" } });
   await tx.departureSeat.updateMany({ where: { invoice_id: { in: ids }, status: "Locked" },
     data: { status: "Available", invoice_id: null, locked_until: null } });
-}
-export function setHoldExpiry(tx: Transaction, invoiceId: number, expiresAt: Date) {
-  return tx.invoice.update({ where: { invoice_id: invoiceId }, data: { expires_at: expiresAt } });
 }
 export function acquireHoldSeat(tx: Transaction, departureId: number, seatId: number, invoiceId: number, expiresAt: Date) {
   return tx.$executeRaw`UPDATE departure_seats ds SET status = 'Locked', invoice_id = ${invoiceId}, locked_until = ${expiresAt}

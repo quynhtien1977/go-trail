@@ -1,4 +1,5 @@
 import "server-only";
+import { fareBreakdownSchema } from "@/schemas/fare";
 import type { z } from "zod";
 import { inTransaction, type Database } from "@/server/repositories/database";
 import * as staffInvoices from "@/server/repositories/staff-invoices";
@@ -98,8 +99,10 @@ export async function readStaffInvoice(
   const responsibleUserId = actor.role === "Admin" ? undefined : actor.user_id;
   const row = await staffInvoices.findStaffInvoiceDetail(db, invoiceId, responsibleUserId);
   if (!row) throw new AppError("NOT_FOUND", 404);
+  const fare = fareBreakdownSchema.safeParse(row.fare_breakdown).data;
 
   return {
+    ...(fare ? { fare_breakdown: fare } : {}),
     invoice_id: row.invoice_id,
     payment_code: row.payment_code,
     total_amount: row.total_amount.toFixed(0),

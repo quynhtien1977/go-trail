@@ -105,6 +105,7 @@ export const personnelApi = {
 // ---------------------------------------------------------------------------
 export type DepartureInput = {
   departure_date: string; booking_deadline: string; min_passengers: number; price_override?: string | null;
+  fare_policy?: import("@/schemas/fare").FarePolicy | null;
   pickups: { pickup_id: number; pickup_time: string }[]; invoice_owner_user_id?: number;
 };
 

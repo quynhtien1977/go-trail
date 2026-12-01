@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { before, beforeEach, after, test } from "node:test";
 import { createTestDatabase } from "./helpers/test-database.mjs";
-import { holdSeats } from "../src/server/services/bookings.ts";
+import { holdSeats, quoteSeats } from "../src/server/services/bookings.ts";
 
 let database, db, buyer, buyer2, owner, staffActors, departure, seatIds, pickupId;
 const now = new Date("2026-10-18T00:00:00Z");
@@ -47,6 +47,28 @@ beforeEach(async () => {
   ({ departure, seatIds, pickupId } = await makeDeparture());
 });
 after(async () => { await database?.close(); });
+
+test("discounted holds reject unconfirmed or stale quotes and persist the confirmed snapshot", async () => {
+  const sale = { price: "450000", starts_at: now.toISOString(), ends_at: later(10).toISOString() };
+  const tiers = [{ min_seats: 2, percent: 10 }];
+  await db.departure.update({ where: { departure_id: departure.departure_id }, data: { fare_policy: { sale, tiers } } });
+  const voucher = await db.voucher.create({ data: { code: "STABLE", kind: "fixed", value: "20000", minimum: "0", usage_limit: 1 } });
+  const input = { ...request(seatIds.slice(0, 2)), voucher_code: " stable " };
+  const quoted = await quoteSeats(db, buyer, departure.departure_id, { seat_count: 2, voucher_code: "STABLE" }, now);
+  assert.equal(quoted.fare.total_amount, "790000");
+  await assert.rejects(holdSeats(db, buyer, departure.departure_id, input, now), { code: "FARE_CHANGED" });
+  await assert.rejects(holdSeats(db, buyer, departure.departure_id, { ...input, quote_key: quoted.quote_key }, later(10)),
+    error => error.code === "FARE_CHANGED" && error.details.fare.total_amount === "880000");
+  assert.equal(await db.invoice.count(), 0);
+  const held = await holdSeats(db, buyer, departure.departure_id, { ...input, quote_key: quoted.quote_key }, now);
+  assert.equal(held.total_amount, "790000");
+  assert.equal(held.tickets[0].unit_price, "450000");
+  assert.deepEqual(held.fare_breakdown, quoted.fare);
+  await db.voucher.update({ where: { voucher_id: voucher.voucher_id }, data: { paused: true } });
+  assert.deepEqual(await holdSeats(db, buyer, departure.departure_id, { ...input, quote_key: quoted.quote_key }, later(11)), held);
+  await assert.rejects(holdSeats(db, buyer, departure.departure_id, { ...input, voucher_code: "OTHER", quote_key: quoted.quote_key }, now),
+    { code: "RESOURCE_CONFLICT" });
+});
 
 test("holding seats creates one Pending invoice with owner snapshot, locks seats and replays on retry", async () => {
   const hold = await holdSeats(db, buyer, departure.departure_id, request([seatIds[1], seatIds[0]]), now);

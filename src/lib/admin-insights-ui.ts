@@ -271,6 +271,8 @@ export const AUDIT_ACTION_LABELS = {
   LeaderAccountCreated: "Tạo tài khoản Leader",
   DepartureStatusChanged: "Đổi trạng thái chuyến",
   DepartureOwnerChanged: "Đổi người phụ trách chuyến",
+  FarePolicyChanged: "Cập nhật ưu đãi giá vé",
+  VoucherChanged: "Cập nhật phiếu giảm giá",
   TripCreated: "Tạo tuyến",
   TripPriceChanged: "Đổi giá tuyến",
   TripAvailabilityChanged: "Đổi trạng thái mở bán tuyến",
@@ -287,13 +289,13 @@ export type AuditAction = keyof typeof AUDIT_ACTION_LABELS;
 export const AUDIT_ACTIONS = Object.keys(AUDIT_ACTION_LABELS) as AuditAction[];
 
 export const AUDIT_TABLE_LABELS = {
-  users: "Tài khoản", departures: "Chuyến", trips: "Tuyến", vehicles: "Xe", payments: "Thanh toán",
+  users: "Tài khoản", departures: "Chuyến", trips: "Tuyến", vehicles: "Xe", payments: "Thanh toán", vouchers: "Phiếu giảm giá",
   refunds: "Hoàn tiền", departure_costs: "Chi phí chuyến", vehicle_maintenance: "Bảo dưỡng xe",
   supply_items: "Vật tư", supply_transactions: "Sổ kho", stock_receipts: "Phiếu nhập kho", system_settings: "Cấu hình",
 } as const;
 export type AuditTable = keyof typeof AUDIT_TABLE_LABELS;
 export const AUDIT_TABLE_FILTERS: readonly AuditTable[] = [
-  "users", "departures", "trips", "vehicles", "payments", "supply_items", "supply_transactions", "stock_receipts", "system_settings",
+  "users", "departures", "trips", "vehicles", "payments", "vouchers", "supply_items", "supply_transactions", "stock_receipts", "system_settings",
 ];
 
 const SETTING_LABELS: Record<string, string> = Object.fromEntries(SETTING_FIELDS.map((field) => [field.key, field.label]));

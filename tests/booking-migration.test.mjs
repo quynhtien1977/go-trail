@@ -35,10 +35,23 @@ for (const mode of ["fresh chronological", "upgrade after A02"]) {
         before = (await sql.query("SELECT * FROM invoices WHERE invoice_id = 1")).rows[0];
         await sql.exec(await readFile(new URL(`${target}/migration.sql`, migrations), "utf8"));
       }
-      const { responsible_user_id, responsible_name_snapshot, responsible_role_snapshot, idempotency_key, ...after } =
+      const { responsible_user_id, responsible_name_snapshot, responsible_role_snapshot, idempotency_key,
+        fare_breakdown, quote_key, voucher_id, ...after } =
         (await sql.query("SELECT * FROM invoices WHERE invoice_id = 1")).rows[0];
-      assert.deepEqual(after, before);
+      const { fare_breakdown: beforeFare, quote_key: beforeQuote, voucher_id: beforeVoucher, ...legacy } = before;
+      assert.deepEqual(after, legacy);
+      assert.deepEqual([fare_breakdown, quote_key, voucher_id],
+        [beforeFare ?? null, beforeQuote ?? null, beforeVoucher ?? null]);
       assert.deepEqual([responsible_user_id, responsible_name_snapshot, responsible_role_snapshot, idempotency_key], [null, null, null, null]);
+      if (mode === "fresh chronological") {
+        for (const table of ["vouchers", "voucher_trips"]) {
+          assert.equal((await sql.query("SELECT relrowsecurity FROM pg_class WHERE relname=$1", [table])).rows[0].relrowsecurity, true);
+          for (const role of ["anon", "authenticated", "service_role"]) {
+            assert.equal((await sql.query("SELECT has_table_privilege($1, $2, 'SELECT,INSERT,UPDATE,DELETE') AS allowed",
+              [role, table])).rows[0].allowed, false);
+          }
+        }
+      }
       assert.equal((await sql.query("SELECT data_type FROM information_schema.columns WHERE table_name = 'invoices' AND column_name = 'responsible_role_snapshot'")).rows[0].data_type, "text");
       assert.equal((await sql.query("SELECT relrowsecurity FROM pg_class WHERE oid = 'invoices'::regclass")).rows[0].relrowsecurity, true);
       for (const role of ["anon", "authenticated", "service_role"]) {

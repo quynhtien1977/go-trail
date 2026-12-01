@@ -27,6 +27,14 @@ export function formatVnd(amount: string | number): string {
   }
 }
 
+export function departurePriceAt(departure: Pick<DepartureDto, "price" | "original_price" | "sale">, now: number) {
+  const { price, original_price, sale } = departure;
+  if (!sale) return { price, original: original_price };
+  const regular = original_price ?? price;
+  return Date.parse(sale.starts_at) <= now && now < Date.parse(sale.ends_at)
+    ? { price: sale.price, original: regular } : { price: regular, original: undefined };
+}
+
 /**
  * Formats UTC ISO string to Vietnam date/time string (Asia/Ho_Chi_Minh).
  */
