@@ -3,11 +3,11 @@
 import Link from "next/link";
 import { signOut, useSession } from "next-auth/react";
 import { useState, type ReactNode } from "react";
-import { Boxes, Bus, ChartNoAxesColumn, ClipboardCheck, Compass, History, IdCard, LayoutDashboard, LogOut, Menu, ReceiptText, Settings, Users, X } from "lucide-react";
+import { Boxes, Bus, ChartNoAxesColumn, ClipboardCheck, Compass, History, IdCard, LayoutDashboard, LogOut, Menu, ReceiptText, Settings, TicketPercent, Users, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { initials, roleLabel } from "@/lib/customer-account-ui";
 
-export type BackOfficeSection = "overview" | "statistics" | "operations" | "customers" | "accounts" | "invoices" | "reconciliation" | "supplies" | "audit" | "settings";
+export type BackOfficeSection = "overview" | "statistics" | "operations" | "customers" | "accounts" | "invoices" | "coupons" | "reconciliation" | "supplies" | "audit" | "settings";
 
 // Visibility mirrors the route groups and API roles (PRD 3.2); the server still re-checks every request.
 export function backOfficeNavigation(role: string | null | undefined) {
@@ -20,6 +20,7 @@ export function backOfficeNavigation(role: string | null | undefined) {
     { key: "customers", href: "/staff/customers", label: "Khách hàng", icon: Users, show: isAdmin || isRouteMgr },
     { key: "accounts", href: "/admin/accounts", label: "Tài khoản", icon: IdCard, show: isAdmin },
     { key: "invoices", href: "/staff/invoices", label: "Hóa đơn & vé", icon: ReceiptText, show: isAdmin || isRouteMgr },
+    { key: "coupons", href: "/admin/coupons", label: "Phiếu giảm giá", icon: TicketPercent, show: isAdmin },
     { key: "reconciliation", href: "/admin/reconciliation", label: "Đối soát", icon: ClipboardCheck, show: isAdmin },
     { key: "supplies", href: "/staff/supplies", label: isRouteMgr ? "Vật tư theo chuyến" : "Kho vật tư", icon: Boxes,
       show: isAdmin || isRouteMgr || role === "HRMgr" },

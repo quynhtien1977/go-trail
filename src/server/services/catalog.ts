@@ -2,13 +2,14 @@ import "server-only";
 import type { z } from "zod";
 import { inTransaction, type Database, type Transaction } from "@/server/repositories/database";
 import * as catalog from "@/server/repositories/catalog";
-import { catalogQuerySchema, pageQuerySchema, createTripSchema, updateTripSchema,
+import { catalogQuerySchema, pageQuerySchema, createTripSchema, tripPatchFieldsSchema, updateTripSchema,
   createPickupSchema, updatePickupSchema, tripDifficultyLevelSchema, type TripDto, type TripSummaryDto,
   type DepartureDto, type DepartureEquipmentDto, type Page } from "@/schemas/catalog";
 import { storageImageUrl } from "@/schemas/storage-image";
 import { requireActor, requireRole, type Actor, type AuthDatabase } from "@/server/auth/authorization";
 import { writeAudit } from "@/server/audit";
 import { AppError } from "@/server/errors";
+import { storeTripCover } from "@/server/trip-cover";
 import { bindDb } from "./bind-db";
 
 const fleetPhoto = storageImageUrl("fleet");
@@ -26,11 +27,13 @@ function summary(row: catalog.TripSummaryRow): TripSummaryDto {
   const { media, difficulty_level, ...fields } = row;
   return { ...fields, difficulty_level: tripDifficultyLevelSchema.safeParse(difficulty_level).data ?? null,
     base_price: row.base_price.toFixed(0), length_km: row.length_km.toFixed(2),
-    cover_image_url: media.find(item => item.placement === "Cover")?.storage_url ?? null };
+    cover_image_url: media.findLast(item => item.placement === "Cover")?.storage_url ?? null };
 }
 function tripDto(row: catalog.TripRow): TripDto {
+  const cover = row.media.findLast(item => item.placement === "Cover");
   return { ...summary(row), description: row.description, schedule_content: row.schedule_content,
-    media: row.media.map(({ storage_url, ...item }) => ({ ...item, url: storage_url })) };
+    media: row.media.filter(item => item.placement !== "Cover" || item === cover)
+      .map(({ storage_url, ...item }) => ({ ...item, url: storage_url })) };
 }
 function page<T>(items: T[], totalItems: number, query: { page: number; pageSize: number }): Page<T> {
   return { items, pagination: { ...query, totalItems, totalPages: Math.ceil(totalItems / query.pageSize) } };
@@ -116,18 +119,22 @@ export async function listPublicDepartures(db: Database, tripId: number, input: 
   }, { isolationLevel: "RepeatableRead" });
 }
 
-export async function createTrip(db: Database, identity: Actor, input: unknown) {
+export async function createTrip(db: Database, identity: Actor, input: unknown, cover?: File) {
   const data = parse(createTripSchema, input);
+  const image = cover ? await manager(db, identity).then(() => storeTripCover(cover)) : undefined;
   return inTransaction(db, async (tx) => {
     const actor = await manager(tx, identity);
     const trip = await catalog.insertTrip(tx, data);
     await writeAudit(tx, actor.user_id, { action: "TripCreated", record_id: trip.trip_id, base_price: trip.base_price.toFixed(0) });
-    return tripDto(trip);
+    if (!image) return tripDto(trip);
+    await catalog.saveTripCover(tx, trip.trip_id, trip.name, image);
+    return tripDto(await findTrip(tx, trip.trip_id));
   });
 }
-export async function updateTrip(db: Database, identity: Actor, tripId: number, input: unknown) {
+export async function updateTrip(db: Database, identity: Actor, tripId: number, input: unknown, cover?: File) {
   assertId(tripId);
-  const data = parse(updateTripSchema, input);
+  const data = parse(cover ? tripPatchFieldsSchema : updateTripSchema, input);
+  const image = cover ? await readManagedTrip(db, identity, tripId).then(() => storeTripCover(cover)) : undefined;
   return inTransaction(db, async (tx) => {
     const actor = await manager(tx, identity);
     const current = await lockTrip(tx, tripId);
@@ -136,7 +143,9 @@ export async function updateTrip(db: Database, identity: Actor, tripId: number, 
       { action: "TripPriceChanged", record_id: tripId, from: current.base_price.toFixed(0), to: updated.base_price.toFixed(0) });
     if (current.is_active !== updated.is_active) await writeAudit(tx, actor.user_id,
       { action: "TripAvailabilityChanged", record_id: tripId, from: current.is_active, to: updated.is_active });
-    return tripDto(updated);
+    if (!image) return tripDto(updated);
+    await catalog.saveTripCover(tx, tripId, updated.name, image);
+    return tripDto(await findTrip(tx, tripId));
   });
 }
 export async function createPickup(db: Database, identity: Actor, tripId: number, input: unknown) {

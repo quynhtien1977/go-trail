@@ -204,14 +204,19 @@ export async function fetchStaffTrips(params?: {
   return json.data;
 }
 
-export async function createStaffTrip(data: TripInput): Promise<TripDto> {
+function tripWrite(data: TripInput | TripPatch, cover?: File) {
+  const value = JSON.stringify(data);
+  if (!cover) return { body: value, headers: { "Content-Type": "application/json", Accept: "application/json" } };
+  const body = new FormData();
+  body.set("trip", value);
+  body.set("cover", cover);
+  return { body, headers: new Headers({ Accept: "application/json" }) };
+}
+
+export async function createStaffTrip(data: TripInput, cover?: File): Promise<TripDto> {
   const res = await fetch("/api/staff/trips", {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-    },
-    body: JSON.stringify(data),
+    ...tripWrite(data, cover),
   });
 
   if (!res.ok) {
@@ -227,15 +232,12 @@ export async function createStaffTrip(data: TripInput): Promise<TripDto> {
 
 export async function updateStaffTrip(
   id: number,
-  data: TripPatch
+  data: TripPatch,
+  cover?: File,
 ): Promise<TripDto> {
   const res = await fetch(`/api/staff/trips/${id}`, {
     method: "PATCH",
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-    },
-    body: JSON.stringify(data),
+    ...tripWrite(data, cover),
   });
 
   if (!res.ok) {

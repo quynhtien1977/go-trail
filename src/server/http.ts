@@ -19,7 +19,7 @@ export function assertSameOrigin(request: Request): void {
   const expected = new URL(process.env.NEXTAUTH_URL ?? request.url).origin;
   if (request.headers.get("origin") !== expected) throw new AppError("FORBIDDEN", 403);
 }
-export async function readBodyText(request: Request, maxBytes = 8192): Promise<string> {
+export async function readBodyBytes(request: Request, maxBytes: number): Promise<Uint8Array<ArrayBuffer>> {
   if (!request.body) throw new AppError("INVALID_INPUT", 422);
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -39,6 +39,10 @@ export async function readBodyText(request: Request, maxBytes = 8192): Promise<s
   const bytes = new Uint8Array(length);
   let offset = 0;
   for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return bytes;
+}
+export async function readBodyText(request: Request, maxBytes = 8192): Promise<string> {
+  const bytes = await readBodyBytes(request, maxBytes);
   try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
   catch { throw new AppError("INVALID_INPUT", 422); }
 }

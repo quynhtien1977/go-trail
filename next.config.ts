@@ -1,5 +1,7 @@
 import type { NextConfig } from "next";
 
+const uploadHost = /^https:\/\/([a-z]{20}\.supabase\.co)$/.exec(process.env.SUPABASE_URL ?? "")?.[1];
+
 const nextConfig: NextConfig = {
   /* config options here */
   reactCompiler: true,
@@ -11,6 +13,7 @@ const nextConfig: NextConfig = {
         hostname: "anqtlegcsrqzqenytrjo.supabase.co",
         pathname: "/storage/v1/object/public/**",
       },
+      ...(uploadHost ? [new URL(`https://${uploadHost}/storage/v1/object/public/gotrail-media/trips/assets/**`)] : []),
     ],
   },
   async headers() {
