@@ -54,7 +54,7 @@ export function BackOfficeShell({ active, title, children }: { active: BackOffic
   );
 
   const account = (
-    <div className="border-t border-neutral-800 px-4 py-4">
+    <div className="shrink-0 border-t border-neutral-800 px-4 py-4">
       <div className="flex items-center gap-3">
         <span className="flex size-9 shrink-0 items-center justify-center rounded-[5px] bg-[#F5F5F5] text-xs font-bold text-[#212529]">{initials(name)}</span>
         <div className="min-w-0">
@@ -70,12 +70,12 @@ export function BackOfficeShell({ active, title, children }: { active: BackOffic
   );
 
   return (
-    <div className="min-h-dvh bg-[#F8F9FA] text-[#212529] lg:grid lg:grid-cols-[240px_minmax(0,1fr)] print:block">
-      <aside className="sticky top-0 hidden h-dvh flex-col bg-[#111111] print:hidden lg:flex">
-        <Link href={role === "Admin" ? "/admin" : "/staff"} className="flex h-16 items-center gap-2 border-b border-neutral-800 px-5 text-xl font-bold text-[#FEBB02]">
+    <div className="min-h-dvh bg-[#F8F9FA] text-[#212529] lg:pl-60 print:pl-0">
+      <aside className="fixed inset-y-0 left-0 z-20 hidden w-60 flex-col bg-[#111111] print:hidden lg:flex">
+        <Link href={role === "Admin" ? "/admin" : "/staff"} className="flex h-16 shrink-0 items-center gap-2 border-b border-neutral-800 px-5 text-xl font-bold text-[#FEBB02]">
           <Compass aria-hidden="true" className="size-6" /> Go-Trail
         </Link>
-        <div className="flex-1 overflow-y-auto py-4">{navigation}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-4">{navigation}</div>
         {account}
       </aside>
 
@@ -88,7 +88,7 @@ export function BackOfficeShell({ active, title, children }: { active: BackOffic
           <p className="min-w-0 flex-1 truncate font-semibold">{title}</p>
           <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[#F5F5F5] text-xs font-bold text-[#212529]">{initials(name)}</span>
         </header>
-        <div id="back-office-menu" hidden={!menuOpen} className="sticky top-14 z-30 bg-[#111111] pt-2 print:hidden lg:hidden">
+        <div id="back-office-menu" hidden={!menuOpen} className="fixed inset-x-0 top-14 z-30 max-h-[calc(100dvh-3.5rem)] overflow-y-auto overscroll-contain bg-[#111111] pt-2 print:hidden lg:hidden">
           {navigation}
           {account}
         </div>

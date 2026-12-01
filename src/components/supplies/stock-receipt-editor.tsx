@@ -1,9 +1,11 @@
 "use client";
 
 import { useRef, useState, type FormEvent } from "react";
+import { Package } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Pager, SelectField, TextAreaField, useResource } from "@/components/staff-ops/shared";
+import { AssetSelectField, type AssetOption } from "@/components/staff-ops/asset-select-field";
+import { Pager, TextAreaField, useResource } from "@/components/staff-ops/shared";
 import { Notice } from "@/components/accounts/ui-parts";
 import { formatMoney } from "@/lib/admin-insights-ui";
 import { generateSupplyIdempotencyKey } from "@/lib/supply-ui";
@@ -13,14 +15,14 @@ import { SupplyActionDialog } from "./supply-action-dialog";
 import { request } from "@/lib/customer-account-ui";
 
 const endpoint = "/api/staff/supplies/receipts";
-type Line = { key: number; itemId: string; label: string; quantity: string; cost: string };
-const blankLine = (key: number): Line => ({ key, itemId: "", label: "", quantity: "1", cost: "" });
+type Line = { key: number; item: AssetOption | null; quantity: string; cost: string };
+const blankLine = (key: number): Line => ({ key, item: null, quantity: "1", cost: "" });
 
 export function StockReceiptEditor({ receipt, onClose, onSaved, onError }: {
   receipt?: StockReceiptDetail; onClose: () => void; onSaved: (receipt: StockReceiptDetail) => void; onError: (error: unknown) => string;
 }) {
   const [lines, setLines] = useState<Line[]>(receipt?.lines.map((line, key) => ({
-    key, itemId: String(line.item_id), label: `${line.item_name} · ${line.unit}`,
+    key, item: { value: String(line.item_id), label: line.item_name, detail: line.unit },
     quantity: String(line.quantity), cost: line.unit_cost,
   })) ?? [blankLine(0)]);
   const lineCount = useRef(lines.length);
@@ -31,7 +33,8 @@ export function StockReceiptEditor({ receipt, onClose, onSaved, onError }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const catalog = useResource(`stock-receipt-items:${catalogPage}`, () => supplyApi.list({ page: catalogPage, pageSize: 30, is_active: "true" }));
-  const options = (catalog.data?.items ?? []).map(item => ({ value: String(item.item_id), label: `${item.name} · ${item.unit}` }));
+  const options = (catalog.data?.items ?? []).map(item => ({ value: String(item.item_id), label: item.name,
+    detail: item.unit, imageUrl: item.image_url }));
   const validAmounts = lines.every(line => /^\d{1,14}$/.test(line.cost) && /^\d{1,7}$/.test(line.quantity)) && /^-?\d{1,14}$/.test(adjustment);
   const calculated = validAmounts ? lines.reduce((result, line) =>
     result + BigInt(line.cost) * BigInt(line.quantity), BigInt(adjustment)).toString() : null;
@@ -48,7 +51,7 @@ export function StockReceiptEditor({ receipt, onClose, onSaved, onError }: {
     const fields = {
       supplier_name: value("supplier"), supplier_tax_id: value("tax") || null, invoice_number: value("invoice"),
       invoice_date: value("date"), invoice_total: value("total"), adjustment, note,
-      lines: lines.map(line => ({ item_id: Number(line.itemId), quantity: Number(line.quantity), unit_cost: line.cost })),
+      lines: lines.map(line => ({ item_id: Number(line.item?.value ?? ""), quantity: Number(line.quantity), unit_cost: line.cost })),
     };
     const fingerprint = JSON.stringify(fields);
     const key = attempt.current?.body === fingerprint ? attempt.current.key : generateSupplyIdempotencyKey();
@@ -86,13 +89,14 @@ export function StockReceiptEditor({ receipt, onClose, onSaved, onError }: {
             action={<Button type="button" variant="outline" onClick={catalog.reload}>Thử lại</Button>} />}
           {catalog.data && <Pager label="Danh mục vật tư" {...catalog.data.pagination} disabled={catalog.loading} onChange={setCatalogPage} />}
           {lines.map((line, index) => {
-            const choices = line.itemId && !options.some(option => option.value === line.itemId)
-              ? [{ value: line.itemId, label: line.label }, ...options] : options;
+            const choices = line.item && !options.some(option => option.value === line.item?.value)
+              ? [line.item, ...options] : options;
             return <div key={line.key} className="grid gap-2 rounded-[5px] border border-neutral-200 p-3 sm:grid-cols-2">
-              <SelectField id={`receipt-item-${line.key}`} label={`Vật tư dòng ${index + 1}`} value={line.itemId}
-                disabled={catalog.loading && !line.itemId} onChange={itemId =>
-                  changeLine(line.key, { itemId, label: choices.find(option => option.value === itemId)?.label ?? "" })}
-                options={[{ value: "", label: catalog.loading ? "Đang tải…" : "Chọn vật tư" }, ...choices]} />
+              <AssetSelectField id={`receipt-item-${line.key}`} label={`Vật tư dòng ${index + 1}`} value={line.item?.value ?? ""}
+                icon={Package} required disabled={busy || catalog.loading}
+                placeholder={catalog.loading ? "Đang tải vật tư…" : choices.length ? "Chọn vật tư" : "Chưa có vật tư để chọn"}
+                onChange={itemId => changeLine(line.key, { item: choices.find(option => option.value === itemId) ?? null })}
+                options={choices} />
               <Input id={`receipt-quantity-${line.key}`} label={`Số lượng dòng ${index + 1}`} type="number" min={1} max={1_000_000} required
                 value={line.quantity} onChange={event => changeLine(line.key, { quantity: event.target.value })} />
               <Input id={`receipt-cost-${line.key}`} label={`Đơn giá dòng ${index + 1} (₫)`} inputMode="numeric" maxLength={14} required

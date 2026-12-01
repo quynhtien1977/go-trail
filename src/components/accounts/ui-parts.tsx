@@ -126,6 +126,8 @@ function useOverlay(panelRef: RefObject<HTMLDivElement | null>, onClose: () => v
     const onKey = (event: KeyboardEvent) => {
       if (overlayStack.at(-1) !== id) return;
       if (event.key === "Escape") {
+        // Let the expanded picker handle Escape even when its popup has focus.
+        if (panelRef.current?.querySelector('[role="combobox"][aria-haspopup="listbox"][aria-expanded="true"]')) return;
         event.preventDefault();
         event.stopImmediatePropagation();
         close();
