@@ -278,6 +278,7 @@ export const AUDIT_ACTION_LABELS = {
   MoneyRecorded: "Ghi nhận tiền",
   StockReceiptChanged: "Cập nhật phiếu nhập kho",
   SupplyItemCreated: "Tạo vật tư",
+  SupplierCreated: "Tạo nhà cung cấp",
   SupplyItemUpdated: "Sửa vật tư",
   SupplyReceived: "Nhập kho vật tư",
   SupplyIssued: "Cấp vật tư cho chuyến",
@@ -289,11 +290,11 @@ export const AUDIT_ACTIONS = Object.keys(AUDIT_ACTION_LABELS) as AuditAction[];
 export const AUDIT_TABLE_LABELS = {
   users: "Tài khoản", departures: "Chuyến", trips: "Tuyến", vehicles: "Xe", payments: "Thanh toán",
   refunds: "Hoàn tiền", departure_costs: "Chi phí chuyến", vehicle_maintenance: "Bảo dưỡng xe",
-  supply_items: "Vật tư", supply_transactions: "Sổ kho", stock_receipts: "Phiếu nhập kho", system_settings: "Cấu hình",
+  supply_items: "Vật tư", suppliers: "Nhà cung cấp", supply_transactions: "Sổ kho", stock_receipts: "Phiếu nhập kho", system_settings: "Cấu hình",
 } as const;
 export type AuditTable = keyof typeof AUDIT_TABLE_LABELS;
 export const AUDIT_TABLE_FILTERS: readonly AuditTable[] = [
-  "users", "departures", "trips", "vehicles", "payments", "supply_items", "supply_transactions", "stock_receipts", "system_settings",
+  "users", "departures", "trips", "vehicles", "payments", "supply_items", "suppliers", "supply_transactions", "stock_receipts", "system_settings",
 ];
 
 const SETTING_LABELS: Record<string, string> = Object.fromEntries(SETTING_FIELDS.map((field) => [field.key, field.label]));

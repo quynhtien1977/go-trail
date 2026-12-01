@@ -16,5 +16,5 @@ export default async function StockReceiptsPage() {
     if (error instanceof AppError && error.status === 401) redirect("/staff/login?callbackUrl=/staff/supplies/receipts");
     throw error;
   }
-  return <BackOfficeShell active="supplies" title="Phiếu nhập kho"><StockReceiptWorkspace /></BackOfficeShell>;
+  return <BackOfficeShell active="receipts" title="Phiếu nhập kho"><StockReceiptWorkspace /></BackOfficeShell>;
 }

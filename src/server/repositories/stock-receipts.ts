@@ -13,16 +13,16 @@ const includeDetail = {
 
 type ReceiptLineInput = StockReceiptFields["lines"][number] & { item_name: string; unit: string };
 export type ReceiptDraft = Omit<StockReceiptFields, "invoice_date" | "lines"> & {
-  supplier_key: string; invoice_key: string; invoice_date: Date; lines: ReceiptLineInput[];
+  supplier_key: string | null; invoice_key: string | null; invoice_date: Date | null; lines: ReceiptLineInput[];
 };
 
 export function selectReceiptItems(db: DataClient, ids: number[]) {
   return db.supplyItem.findMany({ where: { item_id: { in: ids }, is_active: true },
-    select: { item_id: true, name: true, unit: true } });
+    select: { item_id: true, name: true, unit: true, unit_price: true } });
 }
 
-export async function pageStockReceipts(db: DataClient, options: { page: number; size: number; owner?: number; status?: StockReceiptStatus }) {
-  const where = { author_id: options.owner, status: options.status };
+export async function pageStockReceipts(db: DataClient, options: { page: number; size: number; owner?: number; status?: StockReceiptStatus; supplierId?: number }) {
+  const where = { author_id: options.owner, status: options.status, supplier_id: options.supplierId };
   const rows = await db.stockReceipt.findMany({ where, include: includePeople,
     orderBy: { receipt_id: "desc" }, skip: (options.page - 1) * options.size, take: options.size });
   return { rows, total: await db.stockReceipt.count({ where }) };
@@ -31,7 +31,7 @@ export async function pageStockReceipts(db: DataClient, options: { page: number;
 export async function pageLegacyReceipts(db: DataClient, options: { page: number; size: number; owner?: number }) {
   const where = { txn_type: "Receive" as const, receipt_line_id: null, created_by_user_id: options.owner };
   const rows = await db.supplyTransaction.findMany({ where, orderBy: { txn_id: "desc" },
-    select: { txn_id: true, quantity: true, unit_cost: true, created_at: true, item: { select: { name: true, unit: true } } },
+    select: { txn_id: true, quantity: true, unit_cost: true, note: true, created_at: true, item: { select: { name: true, unit: true } } },
     skip: (options.page - 1) * options.size, take: options.size });
   return { rows, total: await db.supplyTransaction.count({ where }) };
 }
@@ -70,5 +70,6 @@ export function setReceiptStatus(tx: Transaction, receiptId: number, status: Sto
   return tx.stockReceipt.update({ where: { receipt_id: receiptId }, data: {
     status, version: { increment: 1 }, reviewer_id: review?.reviewerId ?? null,
     review_note: review?.reason ?? null, posted_at: review?.postedAt ?? null,
+    simulated_paid_at: status === "Posted" ? review?.postedAt ?? null : null,
   }, include: includeDetail });
 }

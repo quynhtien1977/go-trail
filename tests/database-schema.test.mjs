@@ -22,12 +22,13 @@ before(async () => {
 });
 after(async () => { await db?.close(); });
 
-test("creates 26 business tables including trip media, the supply ledger and stock receipts with RLS; rate counters stay outside PostgreSQL", async () => {
+test("creates 27 business tables including suppliers, the supply ledger and stock receipts with RLS; rate counters stay outside PostgreSQL", async () => {
   const { rows } = await db.query("SELECT relname, relrowsecurity FROM pg_class JOIN pg_namespace n ON n.oid = relnamespace WHERE n.nspname = 'public' AND relkind = 'r' AND relname <> '_prisma_migrations'");
-  assert.equal(rows.length, 26);
+  assert.equal(rows.length, 27);
   assert.ok(rows.some(row => row.relname === "trip_media"));
   assert.ok(rows.some(row => row.relname === "stock_receipts"));
   assert.ok(rows.some(row => row.relname === "stock_receipt_lines"));
+  assert.ok(rows.some(row => row.relname === "suppliers"));
   assert.ok(!rows.some((row) => row.relname === "auth_rate_limits"));
   assert.ok(rows.every((row) => row.relrowsecurity));
 });
@@ -56,11 +57,11 @@ test("Supabase API roles cannot read user accounts or insert invoices", async ()
 
 test("Supabase API roles cannot read or change stock receipt headers, lines or sequences", async () => {
   for (const role of ["anon", "authenticated", "service_role"]) {
-    for (const table of ["stock_receipts", "stock_receipt_lines"]) {
+    for (const table of ["stock_receipts", "stock_receipt_lines", "suppliers"]) {
       const { rows: [grants] } = await db.query("SELECT has_table_privilege($1, $2, 'SELECT,INSERT,UPDATE,DELETE') AS accessible", [role, `public.${table}`]);
       assert.equal(grants.accessible, false);
     }
-    for (const sequence of ["stock_receipts_receipt_id_seq", "stock_receipt_lines_line_id_seq"]) {
+    for (const sequence of ["stock_receipts_receipt_id_seq", "stock_receipt_lines_line_id_seq", "suppliers_supplier_id_seq"]) {
       const { rows: [grants] } = await db.query("SELECT has_sequence_privilege($1, $2, 'USAGE,SELECT,UPDATE') AS accessible", [role, `public.${sequence}`]);
       assert.equal(grants.accessible, false);
     }

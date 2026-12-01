@@ -324,12 +324,14 @@ try {
   endpoints.at(-1).success = 200;
   // I02: supply catalog and stock receipt.
   const fixtureItem = await db.supplyItem.create({
-    data: { name: "Vật tư mẫu RBAC", category: "Gear", unit: "hộp", is_active: true },
+    data: { name: "Vật tư mẫu RBAC", category: "Gear", unit: "hộp", unit_price: "100", is_active: true },
   });
   route("staff/supplies", "/api/staff/supplies", ["HRMgr", "Admin"], { GET: undefined });
   route("staff/supplies", "/api/staff/supplies", ["HRMgr", "Admin"], { POST: () => ({ name: `Vật tư ${next()}`, category: "Gear", unit: "hộp" }) });
   route("staff/supplies/[id]", `/api/staff/supplies/${fixtureItem.item_id}`, ["HRMgr", "Admin"], { GET: undefined });
   route("staff/supplies/[id]", `/api/staff/supplies/${fixtureItem.item_id}`, ["HRMgr", "Admin"], { PATCH: () => ({ low_stock_threshold: 3 }) });
+  route("staff/supplies/suppliers", "/api/staff/supplies/suppliers", ["HRMgr", "Admin"], { GET: undefined,
+    POST: () => ({ name: `Nhà cung cấp ${next()}` }) });
   await db.supplyTransaction.create({ data: { item_id: fixtureItem.item_id, quantity: 20, txn_type: "Receive",
     created_by_user_id: actors.get("HRMgr").user_id, idempotency_key: "receipt-stock-legacy-rbac" } });
   const receiptPath = "/api/staff/supplies/receipts";

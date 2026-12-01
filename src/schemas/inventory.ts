@@ -10,6 +10,7 @@ const idempotencyKey = z.string().trim().regex(/^[A-Za-z0-9_-]{16,64}$/);
 
 export const createSupplyItemSchema = z.strictObject({
   low_stock_threshold: z.number().int().min(0).max(2147483647).nullish(),
+  unit_price: vndAmount.nullish(),
   name: z.string().trim().min(1).max(100),
   category: z.enum(supplyCategories),
   unit: z.string().trim().min(1).max(50),
@@ -18,6 +19,7 @@ export const createSupplyItemSchema = z.strictObject({
 
 export const updateSupplyItemSchema = z.strictObject({
   low_stock_threshold: z.number().int().min(0).max(2147483647).nullish(),
+  unit_price: vndAmount.nullish(),
   name: z.string().trim().min(1).max(100).optional(),
   category: z.enum(supplyCategories).optional(),
   unit: z.string().trim().min(1).max(50).optional(),
@@ -71,6 +73,7 @@ export type SupplyItemDto = {
   name: string;
   category: SupplyCategory;
   unit: string;
+  unit_price: string | null;
   image_url: string | null;
   is_active: boolean;
   low_stock_threshold: number | null;
