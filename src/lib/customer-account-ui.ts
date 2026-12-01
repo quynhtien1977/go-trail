@@ -2,6 +2,7 @@
 // labels, the browser client and the demo account source. No React or server imports, so it is unit-tested.
 import type { Page } from "@/schemas/catalog";
 import type { CustomerBookingDto, CustomerDetailDto, CustomerSummaryDto } from "@/schemas/customer";
+import type { InternalAccountInput, InternalAccountPatch } from "@/schemas/admin";
 import type { Role } from "@/schemas/auth";
 
 export const ROLES: readonly Role[] = ["Customer", "Leader", "RouteMgr", "HRMgr", "Admin"];
@@ -118,6 +119,7 @@ export type AccountRow = {
   role: Role;
   status: AccountStatus;
   created_at: string;
+  deleted_at?: string | null;
   // A Leader account is tied 1:1 to a STAFF profile (PRD 3.3); the server rejects role changes that break it.
   has_staff_profile: boolean;
 };
@@ -160,7 +162,8 @@ export class AccountClientError extends Error {
 
 export type Failure = { title: string; detail?: string; retryable: boolean; signIn?: boolean };
 
-export function describeFailure(code: string, status: number, action: "read" | "role" | "lock" | "unlock" = "read"): Failure {
+export type AccountMutation = "role" | "lock" | "unlock" | "create" | "edit" | "delete";
+export function describeFailure(code: string, status: number, action: "read" | AccountMutation = "read"): Failure {
   if (code === "UNAUTHENTICATED" || status === 401) return { title: "Phiên đăng nhập đã hết", detail: "Vui lòng đăng nhập lại.", retryable: false, signIn: true };
   if (code === "FORBIDDEN" || status === 403) return { title: "Bạn không có quyền thực hiện thao tác này", retryable: false };
   if (code === "NOT_FOUND" || status === 404) return { title: "Không tìm thấy tài khoản", detail: "Tài khoản có thể đã thay đổi. Tải lại để xem dữ liệu mới.", retryable: true };
@@ -170,6 +173,12 @@ export function describeFailure(code: string, status: number, action: "read" | "
   }
   if (code === "STAFF_LINK") {
     return { title: "Không thể đổi vai trò", detail: "Vai trò Leader phải gắn với hồ sơ nhân sự Leader.", retryable: false };
+  }
+  if (code === "RESOURCE_CONFLICT" && (action === "create" || action === "edit")) {
+    return { title: "Email đã được sử dụng", detail: "Nhập địa chỉ email khác cho tài khoản này.", retryable: false };
+  }
+  if (code === "ACCESS_CONFLICT" && action === "delete") {
+    return { title: "Cần giữ một quản trị viên đang hoạt động", retryable: false };
   }
   if (code === "ACCESS_CONFLICT" || status === 409) {
     return { title: action === "role" ? "Không thể đổi vai trò" : "Không thể cập nhật tài khoản",
@@ -183,11 +192,12 @@ export function describeFailure(code: string, status: number, action: "read" | "
 
 // ---------- Browser client (C03 customers, A01 access) ----------
 
-export async function request<T>(url: string, signal?: AbortSignal, body?: unknown): Promise<T> {
+export async function request<T>(url: string, signal?: AbortSignal, body?: unknown,
+  method = body === undefined ? "GET" : "PATCH"): Promise<T> {
   let response: Response;
   try {
     response = await fetch(url, {
-      method: body === undefined ? "GET" : "PATCH",
+      method,
       headers: { Accept: "application/json", ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
       body: body === undefined ? undefined : JSON.stringify(body),
       cache: "no-store",
@@ -231,9 +241,15 @@ export function updateAccountAccess(userId: number, patch: AccessPatch, signal?:
   return request<AccessResult>(`/api/admin/users/${userId}/access`, signal, patch);
 }
 
+export const internalAccountClient = {
+  create: (input: InternalAccountInput) => request<AccessResult>("/api/admin/users", undefined, input, "POST"),
+  update: (id: number, input: InternalAccountPatch) => request<AccessResult>(`/api/admin/users/${id}`, undefined, input),
+  remove: (id: number) => request<{ user_id: number; deleted_at: string }>(`/api/admin/users/${id}`, undefined, undefined, "DELETE"),
+};
+
 // ---------- Account directory source ----------
 
-export type AccountQuery = { page: number; pageSize: number; q?: string; role?: Role; status?: AccountStatus };
+export type AccountQuery = Omit<CustomerQuery, "status"> & { role?: Role; status?: AccountStatus | "Deleted" };
 export type AccountPage = Page<AccountRow> & { roleCounts?: Record<Role, number> };
 
 export type AccountSource = {
@@ -242,13 +258,25 @@ export type AccountSource = {
   updateAccess(userId: number, patch: AccessPatch): Promise<AccessResult>;
 };
 
+export async function fetchRouteManagerOptions({ activeOnly = false, signal }: { activeOnly?: boolean; signal?: AbortSignal } = {}) {
+  const source = createAccountSource();
+  const options = new Map<number, { user_id: number; full_name: string }>();
+  for (let page = 1; ; page++) {
+    const result = await source.list({ page, pageSize: 50, role: "RouteMgr", status: activeOnly ? "Active" : undefined }, signal);
+    for (const { user_id, full_name } of result.items) options.set(user_id, { user_id, full_name });
+    if (page >= result.pagination.totalPages || !result.items.length) return [...options.values()];
+  }
+}
+
 // A01 returns a paginated list and an `is_staff` flag, but no per-role counts.
 export function createAccountSource(): AccountSource {
   return {
     isDemo: false,
     async list(query, signal) {
-      const params = customerSearchParams(query);
-      if (query.role) params.set("role", query.role);
+      const { role, status, ...filters } = query;
+      const params = customerSearchParams(filters);
+      if (status) params.set("status", status);
+      if (role) params.set("role", role);
       const page = await request<Page<Omit<AccountRow, "has_staff_profile"> & { is_staff: boolean }>>(
         `/api/admin/users?${params}`, signal,
       );

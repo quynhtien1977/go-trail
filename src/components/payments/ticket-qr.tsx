@@ -27,7 +27,7 @@ export function TicketQr({ ticket }: { ticket: TicketView }) {
   return <figure className="py-4 text-center">
     {/* Generated locally from the issued ticket code; never sent to a remote QR service. */}
     {/* eslint-disable-next-line @next/next/no-img-element */}
-    <img src={result.image} alt={`Mã QR vé ${ticket.id}, ghế ${ticket.seatLabel}`} width={288} height={288} className="mx-auto h-auto max-w-full" />
+    <img src={result.image} alt={`Mã QR vé ${ticket.id}, ghế ${ticket.seatLabel}`} width={288} height={288} className="mx-auto h-auto w-[min(100%,224px)] sm:w-[min(100%,288px)]" />
     <figcaption className="mt-3 text-sm text-[#5C636A]">Xuất trình mã QR này cho Leader khi lên xe. Không chia sẻ mã vé cho người khác.</figcaption>
   </figure>;
 }

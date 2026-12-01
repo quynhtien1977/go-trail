@@ -11,6 +11,50 @@ export const reportFilters = z.strictObject({
   departure_id: id.optional(),
 });
 const revenueQuery = reportFilters.extend({ group_by: z.enum(["day", "trip", "departure"]).default("day") });
+const reportYear = z.string().regex(/^\d{4}$/).transform(Number).pipe(z.number().int().min(2));
+export const quarterlyRevenueQuery = z.strictObject({
+  year: reportYear,
+});
+export const financeReportQuery = z.strictObject({
+  year: reportYear.optional(),
+  group_by: z.enum(["departure", "staff", "customer"]).default("departure"),
+  period: z.enum(["year", "quarter", "month"]).default("quarter"),
+  start_month: z.enum(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"]).default("1").transform(Number),
+  months: z.enum(["3", "6", "9", "12"]).default("3").transform(Number),
+  page: z.string().regex(/^[1-9]\d{0,3}$/).default("1").transform(Number),
+});
+export type FinanceGroup = z.infer<typeof financeReportQuery>["group_by"];
+export type FinancePeriod = z.infer<typeof financeReportQuery>["period"];
+export type FinanceYear = {
+  year: number;
+  revenue: string;
+  departure_cost: string;
+  staff_cost: string;
+  maintenance_cost: string;
+  supplies_cost: string;
+  expenses: string;
+  balance: string;
+  expense_entries: number;
+};
+export type FinanceReport = {
+  annual: FinanceYear[];
+  year: number;
+  group_by: FinanceGroup;
+  period: FinancePeriod;
+  columns: { label: string; first_month: number; last_month: number }[];
+  items: { id: number; label: string; departure_at: string | null; amounts: string[]; total: string }[];
+  period_amounts: string[];
+  period_total: string;
+  page: number;
+  has_more: boolean;
+};
+export type QuarterlyAmounts = [string, string, string, string];
+export type QuarterlyRevenueReport = {
+  year: number;
+  items: { trip_id: number; trip_name: string; quarters: QuarterlyAmounts; total: string }[];
+  totals: QuarterlyAmounts;
+  summary: { revenue: string; paid_invoices: number; routes: number; quarters: QuarterlyAmounts };
+};
 export type ReportPeriod = { start: Date; end: Date; tripId?: number; departureId?: number };
 export function parseReport(input: unknown, revenue: boolean) {
   const parsed = (revenue ? revenueQuery : reportFilters).safeParse(input);

@@ -1,7 +1,7 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import type { DataClient } from "./database";
-import type { ReportPeriod } from "@/schemas/report";
+import type { FinanceGroup, FinanceYear, ReportPeriod } from "@/schemas/report";
 
 type RevenueRow = {
   bucket: string | null; is_total: boolean;
@@ -9,9 +9,15 @@ type RevenueRow = {
   needs_review_count: number; pending: number; paid: number; expired: number;
 };
 
+// Receipts at the same instant still have a deterministic first payment.
+const firstPaidFare = Prisma.sql`p.status = 'Success' AND i.status = 'Paid' AND p.payment_id = (
+  SELECT s.payment_id FROM payments s WHERE s.invoice_id = i.invoice_id AND s.status = 'Success'
+  ORDER BY s.created_at, s.payment_id LIMIT 1
+)`;
+
 export async function revenueReport(db: DataClient, period: ReportPeriod, group: "day" | "trip" | "departure") {
   const { start, end, tripId, departureId } = period;
-  const scope = Prisma.sql`TRUE
+  const scope = Prisma.sql`(d.departure_id IS NULL OR d.is_demo = FALSE)
     ${tripId === undefined ? Prisma.empty : Prisma.sql`AND d.trip_id = ${tripId}`}
     ${departureId === undefined ? Prisma.empty : Prisma.sql`AND d.departure_id = ${departureId}`}`;
   const bucket = { day: Prisma.sql`to_char(event_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD')`,
@@ -20,10 +26,7 @@ export async function revenueReport(db: DataClient, period: ReportPeriod, group:
   const rows = await db.$queryRaw<RevenueRow[]>`
     WITH events AS (
       SELECT p.created_at AS event_at, d.trip_id, d.departure_id,
-        CASE WHEN p.status = 'Success' AND i.status = 'Paid' AND p.payment_id = (
-          SELECT s.payment_id FROM payments s WHERE s.invoice_id = i.invoice_id AND s.status = 'Success'
-          ORDER BY s.created_at, s.payment_id LIMIT 1
-        ) THEN i.total_amount ELSE 0 END AS revenue,
+        CASE WHEN ${firstPaidFare} THEN i.total_amount ELSE 0 END AS revenue,
         CASE WHEN p.status = 'Success' THEN p.amount ELSE 0 END AS received,
         CASE WHEN p.status = 'NeedsReview' THEN p.amount ELSE 0 END AS review_amount,
         (p.status = 'NeedsReview')::int AS review_count, NULL::text AS invoice_status
@@ -51,4 +54,151 @@ export async function revenueReport(db: DataClient, period: ReportPeriod, group:
     pending: row.pending, paid: row.paid, expired: row.expired,
   });
   return { group_by: group, totals: metrics(total), groups: groups.map(row => ({ bucket: row.bucket, ...metrics(row) })) };
+}
+
+type QuarterlyRevenueRow = {
+  trip_id: number; trip_name: string; q1: string; q2: string; q3: string; q4: string; total: string;
+  year_revenue: string; year_paid: number; year_routes: number;
+  year_q1: string; year_q2: string; year_q3: string; year_q4: string;
+};
+
+export function quarterlyRevenueRows(db: DataClient, year: number) {
+  return db.$queryRaw<QuarterlyRevenueRow[]>`
+    WITH fares AS (
+      SELECT d.trip_id, i.total_amount, EXTRACT(QUARTER FROM p.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh') AS quarter
+      FROM payments p JOIN invoices i USING (invoice_id) JOIN departures d USING (departure_id)
+      WHERE p.created_at >= make_timestamptz(${year}::int, 1, 1, 0, 0, 0, 'Asia/Ho_Chi_Minh')
+        AND p.created_at < make_timestamptz(${year + 1}::int, 1, 1, 0, 0, 0, 'Asia/Ho_Chi_Minh')
+        AND d.is_demo = FALSE AND ${firstPaidFare}
+    ), routes AS (
+      SELECT t.trip_id, t.name AS trip_name,
+        COALESCE(SUM(f.total_amount) FILTER (WHERE f.quarter = 1), 0) AS q1,
+        COALESCE(SUM(f.total_amount) FILTER (WHERE f.quarter = 2), 0) AS q2,
+        COALESCE(SUM(f.total_amount) FILTER (WHERE f.quarter = 3), 0) AS q3,
+        COALESCE(SUM(f.total_amount) FILTER (WHERE f.quarter = 4), 0) AS q4,
+        SUM(f.total_amount) AS total, COUNT(*) AS paid
+      FROM fares f JOIN trips t USING (trip_id)
+      GROUP BY t.trip_id, t.name
+    )
+    SELECT trip_id, trip_name, q1::text, q2::text, q3::text, q4::text, total::text,
+      (SUM(total) OVER ())::text AS year_revenue,
+      (SUM(paid) OVER ())::int AS year_paid,
+      (COUNT(*) FILTER (WHERE total > 0) OVER ())::int AS year_routes,
+      (SUM(q1) OVER ())::text AS year_q1, (SUM(q2) OVER ())::text AS year_q2,
+      (SUM(q3) OVER ())::text AS year_q3, (SUM(q4) OVER ())::text AS year_q4
+    FROM routes
+    ORDER BY routes.total DESC, trip_id ASC
+    LIMIT 10
+  `;
+}
+
+function monthBoundary(year: number, month: number) {
+  return Prisma.sql`make_timestamptz(${year}::int, ${month}::int, 1, 0, 0, 0, 'Asia/Ho_Chi_Minh')`;
+}
+
+export function financeYears(db: DataClient, latestYear: number) {
+  const firstYear = latestYear - 2;
+  const nextYear = latestYear + 1;
+  const start = monthBoundary(firstYear, 1);
+  const end = monthBoundary(nextYear, 1);
+  return db.$queryRaw<FinanceYear[]>`
+    WITH receipts AS (
+      SELECT EXTRACT(YEAR FROM p.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::int AS year,
+        SUM(i.total_amount) AS revenue
+      FROM payments p JOIN invoices i USING (invoice_id) JOIN departures d USING (departure_id)
+      WHERE p.created_at >= ${start} AND p.created_at < ${end} AND NOT d.is_demo AND ${firstPaidFare}
+      GROUP BY 1
+    ), costs AS (
+      SELECT EXTRACT(YEAR FROM d.departure_date AT TIME ZONE 'Asia/Ho_Chi_Minh')::int AS year,
+        c.amount AS departure_cost, CASE WHEN c.cost_type = 'Staff' THEN c.amount ELSE 0 END AS staff_cost,
+        0::numeric AS maintenance_cost, 0::numeric AS supplies_cost
+      FROM departure_costs c JOIN departures d USING (departure_id)
+      WHERE d.departure_date >= ${start} AND d.departure_date < ${end} AND NOT d.is_demo
+      UNION ALL
+      SELECT EXTRACT(YEAR FROM m.start_date)::int AS year, 0, 0, m.cost, 0
+      FROM vehicle_maintenance m
+      WHERE m.start_date >= make_date(${firstYear}::int, 1, 1)
+        AND m.start_date < make_date(${nextYear}::int, 1, 1)
+      UNION ALL
+      SELECT EXTRACT(YEAR FROM s.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::int AS year, 0, 0, 0, s.unit_cost * s.quantity
+      FROM supply_transactions s
+      WHERE s.txn_type = 'Receive' AND s.receipt_line_id IS NULL
+        AND s.unit_cost IS NOT NULL AND s.created_at >= ${start} AND s.created_at < ${end}
+      UNION ALL
+      SELECT EXTRACT(YEAR FROM r.posted_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::int AS year, 0, 0, 0, r.invoice_total
+      FROM stock_receipts r
+      WHERE r.status = 'Posted' AND r.posted_at >= ${start} AND r.posted_at < ${end}
+    ), expense_totals AS (
+      SELECT year, SUM(departure_cost) AS departure_cost, SUM(staff_cost) AS staff_cost,
+        SUM(maintenance_cost) AS maintenance_cost, SUM(supplies_cost) AS supplies_cost,
+        COUNT(*)::int AS expense_entries
+      FROM costs GROUP BY year
+    ), yearly AS (
+      SELECT year, COALESCE(revenue, 0) AS revenue, COALESCE(departure_cost, 0) AS departure_cost,
+        COALESCE(staff_cost, 0) AS staff_cost, COALESCE(supplies_cost, 0) AS supplies_cost,
+        COALESCE(maintenance_cost, 0) AS maintenance_cost, COALESCE(expense_entries, 0) AS expense_entries
+      FROM generate_series(${firstYear}::int, ${latestYear}::int) AS years(year)
+      LEFT JOIN receipts USING (year) LEFT JOIN expense_totals USING (year)
+    )
+    SELECT year, revenue::text, departure_cost::text, staff_cost::text, maintenance_cost::text, supplies_cost::text, expense_entries,
+      (departure_cost + maintenance_cost + supplies_cost)::text AS expenses,
+      (revenue - departure_cost - maintenance_cost - supplies_cost)::text AS balance
+    FROM yearly ORDER BY year DESC`;
+}
+
+type FinanceGroupRow = {
+  period_total: string;
+  period_monthly: Record<string, string>;
+} & (
+  { id: number; label: string; departure_at: Date | null; monthly: Record<string, string>; total: string } |
+  { id: null; label: null; departure_at: null; monthly: null; total: null }
+);
+
+export function financeGroups(db: DataClient, scope: {
+  year: number; startMonth: number; monthCount: number; group: FinanceGroup; limit: number; offset: number;
+}) {
+  const { year, startMonth, monthCount, group, limit, offset } = scope;
+  const endIndex = startMonth - 1 + monthCount;
+  const start = monthBoundary(year, startMonth);
+  const end = monthBoundary(year + Math.floor(endIndex / 12), endIndex % 12 + 1);
+  const keys = {
+    departure: { id: Prisma.sql`d.departure_id`, label: Prisma.sql`t.name`, date: Prisma.sql`d.departure_date` },
+    staff: { id: Prisma.sql`COALESCE(i.responsible_user_id, 0)`,
+      label: Prisma.sql`COALESCE(i.responsible_name_snapshot, 'Chưa có nhân viên phụ trách')`, date: Prisma.sql`NULL::timestamptz` },
+    customer: { id: Prisma.sql`i.customer_id`, label: Prisma.sql`u.full_name`, date: Prisma.sql`NULL::timestamptz` },
+  };
+  const expressions = keys[group];
+  return db.$queryRaw<FinanceGroupRow[]>`
+    WITH fares AS (
+      SELECT ${expressions.id} AS id, ${expressions.label} AS label, ${expressions.date} AS departure_at,
+        EXTRACT(MONTH FROM p.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::int AS month,
+        i.total_amount, p.created_at, p.payment_id
+      FROM payments p JOIN invoices i USING (invoice_id) JOIN departures d USING (departure_id)
+      JOIN trips t USING (trip_id) JOIN users u ON u.user_id = i.customer_id
+      WHERE p.created_at >= ${start} AND p.created_at < ${end} AND NOT d.is_demo AND ${firstPaidFare}
+    ), ranked AS (
+      SELECT id, SUM(total_amount) AS total
+      FROM fares GROUP BY id ORDER BY total DESC, id
+      LIMIT ${limit} OFFSET ${offset}
+    ), monthly AS (
+      SELECT f.id, f.month, SUM(f.total_amount) AS total
+      FROM fares f JOIN ranked r USING (id) GROUP BY f.id, f.month
+    ), names AS (
+      SELECT DISTINCT ON (f.id) f.id, f.label, f.departure_at
+      FROM fares f JOIN ranked r USING (id)
+      ORDER BY f.id, f.created_at DESC, f.payment_id DESC
+    ), monthly_totals AS (
+      SELECT month, SUM(total_amount) AS total FROM fares GROUP BY month
+    ), subjects AS (
+      SELECT r.id, n.label, n.departure_at, r.total, jsonb_object_agg(m.month, m.total::text) AS monthly
+      FROM ranked r JOIN monthly m USING (id) JOIN names n USING (id)
+      GROUP BY r.id, n.label, n.departure_at, r.total
+    )
+    SELECT s.id, s.label, s.departure_at, s.total::text, s.monthly, period.period_total, period.period_monthly
+    FROM (
+      SELECT COALESCE(SUM(total), 0)::text AS period_total,
+        COALESCE(jsonb_object_agg(month, total::text), '{}'::jsonb) AS period_monthly
+      FROM monthly_totals
+    ) period LEFT JOIN subjects s ON TRUE
+    ORDER BY s.total DESC, s.id`;
 }

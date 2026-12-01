@@ -65,6 +65,7 @@ const paymentSelect = {
 
 export async function pageAdminPayments(db: DataClient, filters: AdminPaymentFilters) {
   const where: Prisma.PaymentWhereInput = {
+    OR: [{ invoice_id: null }, { invoice: { departure: { is_demo: false } } }],
     ...(filters.status ? { status: filters.status } : {}),
     ...(filters.transactionId ? { transaction_id: { contains: filters.transactionId, mode: "insensitive" } } : {}),
     ...(filters.referenceCode ? { reference_code: { contains: filters.referenceCode, mode: "insensitive" } } : {}),

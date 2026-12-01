@@ -85,11 +85,12 @@ Ma trận đích theo [A03, comment quyết định của Cường ngày 18/10](
 | Xe, sơ đồ ghế xe, bảo dưỡng | — | — | — | — | CRUD | CRUD |
 | Hồ sơ nhân sự (`STAFF`) | — | — | R own | Chỉ thông tin phân công, không danh mục nhân sự | CRUD | CRUD |
 | Phân công xe, nhân sự (`DEPARTURE_VEHICLES`, `DEPARTURE_STAFF`) | — | — | R asg | R phân công chuyến | CRUD | CRUD |
-| Chi phí chuyến (`DEPARTURE_COSTS`) — deferred | — | — | — | — | — | — |
+| Chi phí chuyến (`DEPARTURE_COSTS`) | — | — | — | — | — | C/R khoản chi theo chuyến |
 | Hóa đơn, vé (`INVOICES`, `INVOICE_DETAILS`) | — | C, R own | Manifest asg, không hóa đơn/tài chính | R hóa đơn có responsible_user_id của mình | — | R toàn bộ; đổi người phụ trách cho đơn mới |
 | Manifest và check-in (`check_in_status`) | — | — | R/U asg | R chuyến mình phụ trách; không sửa check-in theo A03 | — | R/U |
 | Thanh toán (`PAYMENTS`) | — | R own qua DTO cần thiết | — | R trạng thái đơn mình phụ trách, không raw payment | — | R/U theo contract NeedsReview; không tùy ý đổi Paid |
-| Vật tư: danh mục, tồn, nhập/xuất, cấp theo chuyến (schema I01 có, API chưa có) | — | — | R vật tư của chuyến asg | R vật tư của chuyến mình phụ trách | CRUD danh mục; nhập/xuất/cấp/hoàn nhập theo ledger | Như HRMgr |
+| Vật tư: danh mục, tồn, cấp và hoàn theo chuyến | — | — | R vật tư của chuyến được phân công | R vật tư của chuyến mình phụ trách | Quản lý danh mục/tồn kho, cấp và hoàn vật tư | Quản lý danh mục/tồn kho, cấp và hoàn vật tư |
+| Phiếu nhập và hóa đơn nhà cung cấp | — | — | — | — | Lập, sửa và gửi duyệt phiếu của mình; xem/in phiếu của mình đã nhập | Xem toàn bộ; duyệt nhập hoặc trả về bổ sung; in phiếu đã nhập |
 | Khách hàng và lịch sử đặt vé | — | R/U own | PII cần thiết trong manifest asg | Hành khách thuộc hóa đơn mình phụ trách | — | R toàn bộ |
 | Hoàn tiền/chính sách hoàn/đánh giá — deferred | — | — | — | — | — | — |
 | Tài khoản (`USERS`) | C (đăng ký Customer) | U own | U own | U own | C (chỉ tài khoản Leader), U own | CRU, D = khóa |
@@ -228,6 +229,7 @@ erDiagram
         varchar status "Active, Locked"
         int auth_version "Default 0; revoke previous JWTs after access changes"
         datetime created_at
+        datetime deleted_at "Nullable; soft-deleted internal accounts are Locked"
     }
 
     SYSTEM_SETTINGS {
@@ -262,6 +264,7 @@ erDiagram
         int vehicle_id PK
         varchar plate_number UK
         nvarchar vehicle_type
+        varchar image_url "Nullable, public fleet media"
         int seat_count
         varchar status "Ready, Maintenance, Inactive"
     }
@@ -462,6 +465,7 @@ erDiagram
         nvarchar name UK
         varchar category "Food, Drink, Gear, Medical"
         nvarchar unit "One counted unit, e.g. chai 500ml"
+        varchar image_url "Nullable, public supplies media"
         bit is_active "Retire instead of delete"
         int low_stock_threshold "Nullable, non-negative"
         datetime created_at
@@ -554,11 +558,21 @@ erDiagram
 - Migration `20261114000000_inventory_ledger` tạo `supply_items`, `supply_transactions`, enum `SupplyCategory`/`SupplyTransactionType`, index FK, RLS và thu hồi quyền table/sequence/function của `PUBLIC`, `anon`, `authenticated`, `service_role`. Chỉ thêm bảng mới, không sửa dữ liệu hay migration cũ; `prisma migrate diff` từ DB đã chạy migration sang `schema.prisma` rỗng.
 - I03 bổ sung migration `20261124000100_supply_recipient`: thêm `recipient_staff_id` nullable, FK RESTRICT tới `STAFF`; không sửa hay xóa phiếu cũ. Mỗi DB development cần áp dụng migration này trước khi chạy code I03, kể cả luồng nhập kho I02 dùng Prisma Client mới.
 - Q02 bổ sung migration `20261124000200_supply_threshold`: thêm `low_stock_threshold` nullable, CHECK không âm; vật tư cũ giữ `NULL`, không tự gán ngưỡng hoặc sửa sổ vật tư. Supabase development của Tiến An đã áp dụng ngày 27/11/2026 theo ủy quyền; các thành viên khác áp dụng trên DB riêng sau khi PR #55 được merge và trước khi dùng Prisma Client mới.
+- Migration `20261130000200_record_operating_expenses` thêm `SUPPLY_TRANSACTIONS.unit_cost` tùy chọn chỉ cho phiếu nhập, cùng `DEPARTURE_COSTS.staff_id`, `idempotency_key` duy nhất và `created_at`. Cột mới trên bản ghi cũ giữ `NULL`. Chi phí nhân sự mới liên kết hồ sơ đã phân công. Đã áp dụng migration trên Supabase dev của Tiến An theo ủy quyền ngày 30/11/2026.
+- Migration `20261130000300_stock_receipts` thêm `STOCK_RECEIPTS` và `STOCK_RECEIPT_LINES`, RLS và FK RESTRICT. `SUPPLY_TRANSACTIONS.receipt_line_id` nullable và duy nhất, liên kết mỗi dòng phiếu đã duyệt với một bản ghi nhập kho. Phiếu lịch sử giữ nguyên và hiển thị trong sổ **Nhập kho trước đây**. Đã áp dụng và đối chiếu dữ liệu cũ trên Supabase dev của Tiến An ngày 30/11/2026.
 - Seed development thêm 4 vật tư mẫu, mỗi vật tư một phiếu nhập và 3 phiếu cấp cho chuyến demo Closed, do HRMgr demo ghi; khóa idempotency cố định nên chạy lại không thêm dòng. Chưa áp dụng lên Supabase/DB riêng của thành viên.
 
 ### 6.4. Audit hệ thống Q03
 
 - Migration `20261127000000_system_audit_actor` cho phép `AUDIT_LOGS.user_id = NULL` đối với sự kiện tự động đổi trạng thái chuyến. CHECK chỉ cho `NULL` với `DepartureStatusChanged` của `departures`; audit của con người tiếp tục có FK người thực hiện. Không sửa dữ liệu cũ, quyền Data API hoặc RLS. Migration chỉ được áp dụng lên mỗi DB development khi có ủy quyền phù hợp.
+
+### 6.5. Ảnh xe và vật tư
+
+- Migration `20261130000000_operation_asset_images` thêm `VEHICLES.image_url` và `SUPPLY_ITEMS.image_url` tùy chọn. Các URL trỏ tới ảnh public trong `gotrail-media/fleet/` hoặc `gotrail-media/supplies/` tương ứng. Màn đội xe và vật tư trả trường này cho vai trò có quyền đọc danh mục.
+
+### 6.6. Xóa mềm tài khoản nội bộ
+
+- Migration `20261130000100_internal_account_soft_delete` thêm `USERS.deleted_at` nullable. Ràng buộc DB yêu cầu tài khoản có ngày xóa ở trạng thái `Locked`. Khóa chính, email duy nhất và các liên kết đến nhân sự, hóa đơn, kho, audit tiếp tục được giữ.
 
 ## 7. Quy tắc dữ liệu và đồng thời
 
@@ -598,6 +612,10 @@ MVP v2 báo cáo doanh thu từ payment Success được đối soát, không c�
 
 Theo quyết định B04 (10/11/2026), một payment `Success` có thể lớn hơn hóa đơn. **Doanh thu vé tính theo `SUM(INVOICES.total_amount)` của hóa đơn `Paid`**; phần thu thừa `PAYMENTS.amount - INVOICES.total_amount` là chênh lệch thu, theo dõi riêng ở đối soát Admin và không cộng vào doanh thu vé. Công thức doanh thu thuần bên dưới dùng `PAYMENTS.amount` nên chỉ phản ánh tiền thực nhận, không phải doanh thu vé.
 - Q01/SCRUM-45: doanh thu vé được ghi nhận một lần theo thời điểm ghi payment `Success` đầu tiên; số thực nhận, chênh lệch thu và NeedsReview được nhóm theo ngày ghi payment. Lọc ngày theo `Asia/Ho_Chi_Minh`.
+- Mục **Thống kê** (`/admin/statistics`) dành cho Admin. Bảng thu–chi so sánh năm hiện tại và hai năm trước. Tổng thu là doanh thu vé theo lần thanh toán thành công đầu tiên. Tổng chi ghi nhận gồm thù lao nhân sự và chi phí trực tiếp theo ngày khởi hành, bảo dưỡng theo ngày bắt đầu, và tiền mua vật tư theo ngày nhập kho (số lượng × đơn giá). Phiếu cấp/hoàn làm thay đổi số lượng vật tư. Chênh lệch bằng tổng thu trừ tổng chi ghi nhận.
+- Admin ghi nhiên liệu, cầu đường, khoản chi chuyến khác hoặc thù lao cho nhân viên đã phân công vào chuyến. Các khoản mới dùng VND nguyên dương, khóa chống ghi trùng và audit tiền trong cùng giao dịch. Khoản mua vật tư từ phiếu mới tính theo tổng hóa đơn tại thời điểm duyệt nhập, gồm điều chỉnh trên chứng từ; phiếu cũ có đơn giá tiếp tục tính theo số lượng × đơn giá. Xuất cấp và hoàn vật tư chỉ đổi số lượng. Chi phí bảo dưỡng đọc từ hồ sơ bảo dưỡng đội xe.
+- Báo cáo tiền vé chọn một năm và xem theo quý, cả năm hoặc khoảng 3, 6, 9, 12 tháng trong năm theo giờ Việt Nam. Bảng chuyến xếp tối đa 10 **chuyến khởi hành** theo doanh thu trong kỳ, dùng ID để phân thứ tự khi bằng tiền. Có thể nhóm theo nhân viên chịu trách nhiệm trên hóa đơn hoặc người mua. Dòng tổng và biểu đồ mặc định tính tất cả bản ghi trong kỳ; chọn một dòng để xem biểu đồ riêng.
+- Danh sách hóa đơn, vé, thanh toán gắn hóa đơn và báo cáo vận hành lọc theo chuyến `is_demo=false`. Chi tiết theo ID vẫn được truy cập qua quyền hiện có để đối soát. Số tiền, vé và ghế đã ghi được lưu cùng liên kết lịch sử.
 - Số `Pending`/`Paid`/`Expired` đếm các hóa đơn được **tạo trong kỳ**, theo trạng thái hiệu lực khi xem báo cáo. `Pending` có `expires_at` đến hoặc trước mốc đọc tính là `Expired`, dù cron chưa cập nhật DB; `Paid` không đổi. Đây không phải số đơn vừa thanh toán trong kỳ hay ảnh chụp trạng thái lịch sử. Khi hiển thị phải ghi rõ hai mốc này; không sửa dữ liệu khi đọc.
 - Số Leader tối thiểu = `CEIL(COUNT(INVOICE_DETAILS WHERE status = 'Valid') / LEADER_RATIO)`.
 - Doanh thu thuần chuyến = `SUM(PAYMENTS.amount WHERE status = 'Success')` − `SUM(REFUNDS.amount WHERE status = 'Completed')`.
@@ -610,15 +628,17 @@ Theo quyết định B04 (10/11/2026), một payment `Success` có thể lớn h
 - Chỉ điểm đón xe được review mới vào catalog MVP; điểm hẹn khách `NHẬP HỘI` không trở thành điểm đón vé xe. Truy vấn lựa chọn mới lọc `is_active=true`; vé/lịch sử cũ vẫn giữ FK.
 - Chưa có ngày khởi hành nguồn: importer không tạo `Departure` hay suy diễn `pickup_time` từ `HH:mm`. Giữ ngày/giờ fixture tháng 1/2030 và gắn `is_demo=true`. Luồng public/booking thực tế bắt buộc loại `is_demo=true`, kể cả khi status là `Open`; điểm đón không hoạt động không được chọn mới.
 - Thay demo dùng một transaction, khóa cùng seed và chặn ghi vào các bảng liên quan trong thời gian ngắn. Chỉ chuyển hai tuyến demo nhận diện chính xác khi chưa có booking/chi phí/ghế giữ hoặc bán; nội dung và danh tính fixture bị thay đổi thì dừng để đối chiếu. Không xóa tuyến, chuyến, vé hoặc bản ghi tài chính.
+- Chạy seed fixture trên PostgreSQL cục bộ. Supabase development dùng migration và các lệnh nhập catalog đã đối chiếu. Danh sách chuyến điều hành và chỉ số vận hành loại chuyến có `is_demo=true`. Chuyến thử không cản việc ngừng sử dụng xe hoặc nhân sự khi tài nguyên đã hết phân công vận hành. Các hóa đơn, vé, giao dịch và liên kết lịch sử tiếp tục lưu để tra cứu.
 
 ### 7.5. Phiên, giới hạn Auth và audit
 
-- Đăng ký public chỉ nhận email/mật khẩu/họ tên/điện thoại, luôn Customer Active; từ chối `role`, `status` và trường thừa. Email trim/lowercase; bcrypt cost 12, mật khẩu tối thiểu 12 ký tự, tối đa 72 byte UTF-8 và không trim.
+- Đăng ký public chỉ nhận email/mật khẩu/họ tên/điện thoại, luôn Customer Active; từ chối `role`, `status` và trường thừa. Email trim/lowercase; bcrypt cost 12, mật khẩu tối thiểu 6 ký tự theo yêu cầu ngày 30/11/2026, tối đa 72 byte UTF-8 và không trim.
 - JWT tối đa tuyệt đối 8 giờ; role/status/version được server đối chiếu DB trên request được bảo vệ. Client session update không đổi quyền. Đổi role hoặc khóa/mở khóa tăng `auth_version`; mở khóa không khôi phục các JWT trước đó. Proxy chỉ là kiểm tra sơ bộ; protected page/action gọi `getRouteActor`, handler/service kiểm lại quyền.
 - Cutover A02 dùng cùng advisory lock `717002` với thay đổi quyền Admin rồi khóa bảng users khi thay enum; role/status/auth_version và audit cùng transaction. Mỗi Accountant tăng version một lần; ghi RoleChanged, và AccountStatusChanged chỉ khi từ Active sang Locked. Audit migration gắn `source=SystemMigration` cùng tên migration; vì audit_logs.user_id bắt buộc, FK trỏ tài khoản bị chuyển đổi và metadata phân biệt đây là tác vụ hệ thống, không gán Admin/người thao tác giả. Không ghi email/password/bank data. Rollback lỗi audit/DDL khôi phục toàn bộ thay đổi; phục hồi schema sau commit không tự mở khóa, hồi quyền hoặc giảm version.
 - Counter Upstash Redis dùng fixed window 15 phút tính từ lần thử đầu: login 10/email, đăng ký 3/email. Trên Vercel thêm 50 lần/IP cho mỗi luồng, chỉ tin header của platform khi `VERCEL=1`; host khác/local dùng theo email, public self-host phải cấu hình limiter tại ingress đáng tin cậy. Keys tách namespace app/môi trường, HMAC email/IP bằng Auth secret, không lưu giá trị gốc. Lua tăng counter và gắn TTL nguyên tử, cap tại limit + 1; các lần thử sau không kéo dài TTL. Không dùng quota chung toàn site; analytics tắt.
 - Redis thiếu cấu hình/lỗi/quota/timeout thì từ chối Auth có kiểm soát, không fallback RAM. REST timeout 2 giây, không retry counter. Registration trả 503 `AUTH_UNAVAILABLE`; Credentials trả mã lỗi `AUTH_UNAVAILABLE`, không tiết lộ chi tiết Redis/DB. Hết budget login vẫn dùng `CredentialsSignin` chung; registration dùng 429 `RATE_LIMITED`. Kiểm tra phiên hiện có dựa PostgreSQL, không phụ thuộc Redis.
 - Admin thay role/status và audit trong cùng transaction; serialize thay đổi quyền bằng advisory lock để bảo vệ Admin Active cuối cùng. Từ chối chuyển role phá liên kết Leader/STAFF. Cấp tài khoản Leader + STAFF atomic thuộc bước nhân sự tiếp theo.
+- Admin tạo tài khoản RouteMgr, HRMgr, Leader và Admin từ màn Tài khoản. Tạo Leader gọi chung nghiệp vụ O02 để liên kết hồ sơ nhân sự. Sửa họ tên và điện thoại của Leader đồng bộ hai bản ghi trong cùng transaction. Đổi email, khóa, mở khóa hoặc xóa mềm đều tăng `auth_version`. Khóa vẫn hiện ở bộ lọc **Đã khóa** và có thể mở khóa. Xóa mềm đặt `deleted_at`, chuyển `Locked`, đưa tài khoản vào bộ lọc **Đã xóa** chỉ để tra cứu và bảo vệ Admin Active cuối cùng dưới cùng advisory lock. Audit ghi vai trò hoặc tên các trường thay đổi.
 - O02 (SCRUM-17, branch `feat/staff-personnel`): `GET/POST /api/staff/personnel`, `GET/PATCH/DELETE /api/staff/personnel/:id` cho HRMgr/Admin. Leader bắt buộc kèm `account` {email, password theo luật đăng ký}; server tạo USERS role Leader Active + STAFF trong một transaction và ghi `LeaderAccountCreated`; trùng email trả 409 và không tạo gì. Driver/Assistant không có tài khoản. Driver bắt buộc đủ số/hạng/hạn bằng, hạn ≥ ngày Việt Nam hiện tại; loại khác không nhận dữ liệu bằng lái. `staff_type` không đổi sau khi tạo. Sửa khóa row STAFF `FOR UPDATE` như phân công; nhân sự còn phân công ở chuyến chưa Ended không được chuyển Inactive, hạn bằng Driver phải phủ mọi ngày chuyến đó (409). DELETE chuyển Inactive, idempotent. DTO không trả password_hash/auth_version. Chưa làm: Leader tự xem hồ sơ của mình, khóa tài khoản khi Leader nghỉ (Admin vẫn dùng API access hiện có).
 - Audit dùng event allowlist: role/status tài khoản, trạng thái chuyến hoặc số tiền của payment/refund/chi phí. Không nhận mô tả tự do, credentials, thông tin ngân hàng hoặc request dump. Các workflow tiền/chuyến gọi helper trong transaction khi triển khai ở bước tương ứng.
 - `GET /api/invoices/:id` là DTO cho owner Customer/Admin, được mở rộng trong K03 theo 7.10; không mở quyền cho RouteMgr ở endpoint Customer. `GET /api/leader/departures` chỉ lấy staff Active, assignment Leader và trạng thái Confirmed/Running/Ended, tối đa 100, không paging; manifest từng chuyến theo L01 (5.4). Admin được xem các chuyến trong nhóm trạng thái này.
@@ -626,6 +646,7 @@ Theo quyết định B04 (10/11/2026), một payment `Success` có thể lớn h
 ### 7.6. Quản lý catalog và khóa tuyến
 
 - Public catalog chỉ trả tuyến `is_active=true`, điểm đón `is_active=true`; tuyến đã khóa trả 404 ở detail/điểm đón/lịch public. API chuyến public chỉ trả `Open`, `is_demo=false`, deadline và ngày khởi hành lớn hơn thời điểm truy vấn.
+- Chi tiết tuyến hiển thị xe và vật tư theo chuyến khách chọn. Lịch public trả loại xe, số chỗ, ảnh xe đã phân công, tên, ảnh, đơn vị và số lượng vật tư đang cấp bằng số đã cấp trừ số đã hoàn. Các trường biển số, nhân sự, số lượng từng lượt cấp/hoàn, tồn kho và nội dung phiếu thuộc dữ liệu nội bộ.
 - RouteMgr/Admin tạo/sửa/khóa/mở lại tuyến và điểm đón; service đối chiếu role/status/auth_version từ DB. Client không đổi `trip_id` của điểm đón hoặc provenance `source_url`/`source_fetched_at` của tuyến import.
 - Khóa tuyến ẩn catalog và chặn tạo chuyến mới/mở lại chuyến trên tuyến đó; không tự hủy/dời/đổi trạng thái chuyến hiện có, không sửa vé/hóa đơn/ghế. Các workflow vận hành cũ tiếp tục dùng ID/FK; MVP không cung cấp hủy/dời chuyến theo mục 8.4.
 - Trigger `departures_active_trip_check` kiểm tra parent active khi INSERT Departure, đổi parent hoặc chuyển sang Open; khóa parent bằng `FOR SHARE`, xung đột với khóa cập nhật/khóa tuyến, để tránh race check-then-write. Trạng thái khác của chuyến cũ không bị trigger chặn. Trigger không thay thế kiểm quyền, kiểm quan hệ chéo và máy trạng thái ở services khi triển khai bước chuyến.
@@ -696,7 +717,10 @@ Theo quyết định B04 (10/11/2026), một payment `Success` có thể lớn h
 - I02/I03 khóa row `supply_items` `FOR UPDATE` trước khi tính tồn để Issue/Dispose không làm tồn âm; Return không vượt số đã cấp ròng cho chuyến. Receive và Issue mới chỉ áp dụng cho vật tư Active; Return vẫn nhận vật tư dư đã cấp kể cả khi vật tư đã ngừng dùng. Retry cùng key trả phiếu cũ, cùng key khác payload trả 409.
 - I03 (`SCRUM-69`, quyết định 27/11/2026): chỉ Issue mới cho chuyến `Draft`, `Open`, `Closed`, `Confirmed` hoặc `Running`; không cấp mới cho `Ended` và trạng thái legacy `Cancelled`/`Rescheduled`. Return được phép sau khi kết thúc hoặc với chuyến legacy nếu vẫn còn số dư đã cấp. Issue yêu cầu nhân sự Active được phân công vào chuyến; Return chấp nhận người vẫn được phân công hoặc đã từng nhận đúng vật tư đó của chuyến theo ledger, kể cả khi hồ sơ đã Inactive hoặc đã thay phân công. Khóa chuyến trước vật tư để việc kết thúc chuyến và cấp mới không vượt qua nhau. Retry của phiếu đã ghi vẫn trả kết quả cũ khi trạng thái chuyến, vật tư hoặc nhân sự đã thay đổi.
 - Quyền theo ma trận 3.2: HRMgr/Admin ghi; RouteMgr chỉ đọc vật tư chuyến mình phụ trách; Leader chỉ đọc chuyến được phân công với hồ sơ Leader Active, trong `Confirmed`, `Running` hoặc `Ended`. I03 hiện trả tổng cấp/hoàn/tồn của từng vật tư theo chuyến, chưa cung cấp API/UI xem từng phiếu lịch sử; không coi khả năng tra cứu lịch sử là đã hoàn tất chỉ vì ledger đã lưu dữ liệu.
-- I02 (`SCRUM-68`): `GET/POST /api/staff/supplies`, `GET/PATCH /api/staff/supplies/:id`, `POST /api/staff/supplies/receive`, chỉ HRMgr/Admin (đọc toàn bộ danh mục/tồn cũng vậy; RouteMgr/Leader đọc vật tư theo chuyến ở I03). Không có DELETE: ngừng dùng bằng `is_active=false`. Tồn = tổng ledger, không cột cache. Nhập kho bắt buộc `idempotency_key`: khóa item `FOR UPDATE` rồi mới tra key, nên retry đồng thời cùng key trả đúng phiếu đầu (test đua PostgreSQL), cùng key khác payload trả 409. Audit `SupplyItemCreated`/`SupplyItemUpdated`/`SupplyReceived` cùng transaction.
+- I02 (`SCRUM-68`): `GET/POST /api/staff/supplies`, `GET/PATCH /api/staff/supplies/:id` dành cho HRMgr/Admin. Tồn = tổng sổ kho. Vật tư ngừng dùng bằng `is_active=false`. Luồng nhập mới dùng phiếu nhiều dòng thay cho endpoint nhập trực tiếp.
+- HRMgr lập/sửa phiếu của mình ở trạng thái Nháp hoặc Cần bổ sung và gửi Admin duyệt. Phiếu ghi nhà cung cấp, mã số thuế nếu có, ký hiệu/số, ngày và tổng tiền hóa đơn, cùng 1–30 dòng vật tư. Tổng tiền phải khớp số lượng × đơn giá cộng điều chỉnh (số âm cho chiết khấu). Chống trùng theo mã số thuế hoặc tên chuẩn hóa và ký hiệu/số hóa đơn.
+- Admin xem mọi phiếu và duyệt hoặc trả phiếu Chờ duyệt về bổ sung kèm lý do. Ghi tồn và chi phí chỉ khi duyệt, trong cùng giao dịch với audit. Khóa phiếu và khóa các vật tư theo ID tăng dần; khóa tạo phiếu, phiên bản phiếu và liên kết dòng sổ kho ngăn ghi trùng. Người lập và người duyệt là hai tài khoản khác nhau. Phiếu đã nhập dùng để in chứng từ kho nội bộ và tham chiếu hóa đơn nhà cung cấp.
+- RouteMgr xem số lượng vật tư thuộc chuyến mình phụ trách. Leader xem số lượng của chuyến được phân công trong các trạng thái I03. API khách giữ phạm vi ảnh, tên, đơn vị và số lượng vật tư dành cho chuyến.
 - Q02 dùng ngưỡng `low_stock_threshold` tùy chọn theo từng vật tư; HRMgr/Admin có thể tạo hoặc cập nhật qua I02 bằng số nguyên không âm hoặc `null`. Vật tư Active chưa có ngưỡng (`NULL`) vẫn được cảnh báo khi tồn bằng hoặc dưới 0; có ngưỡng riêng thì cảnh báo khi tồn bằng hoặc dưới ngưỡng đó. Dashboard trả ngưỡng đã lưu (`null` nếu chưa cấu hình), không ghi giá trị mặc định vào DB. UI danh mục hiện chưa có trường chỉnh ngưỡng; không giả định người dùng đã cấu hình các vật tư cũ.
 
 ## 8. Thanh toán và hoàn tiền
@@ -781,12 +805,19 @@ Quy ước mã nguồn: logic nghiệp vụ nằm trong `src/server/services/*` 
 | `POST /api/checkin` | `{action:"CheckIn", departure_id, ticket_code}` hoặc `{action:"MarkAbsent", departure_id, detail_id}`; trả `result` (`CheckedIn`/`AlreadyCheckedIn`/`MarkedAbsent`/`AlreadyAbsent`), `changed` và dòng manifest. Lỗi theo 5.4; canonical Origin, thân JSON ≤ 1 KiB | Leader được gán; Admin |
 | `PATCH /api/staff/departures/:id` (`status`) | Mở/đóng/chốt/chạy chuyến theo O03/O05; không hủy/dời | RouteMgr, Admin |
 | `GET /api/staff/departures/:id/supplies` | Tổng số đã cấp, đã hoàn và còn lại theo vật tư của chuyến; không trả lịch sử từng phiếu | HRMgr, Admin; RouteMgr/Leader theo phạm vi 7.12 |
+| `GET/POST /api/staff/supplies/receipts`, `GET/PATCH/POST /api/staff/supplies/receipts/:id` | Danh sách, tra cứu phiếu cũ, lập/sửa phiếu, gửi duyệt, duyệt nhập hoặc trả về bổ sung | HRMgr phiếu của mình; Admin đọc và duyệt/trả toàn bộ |
 | `POST /api/staff/departures/:id/supplies/issue`, `POST /api/staff/departures/:id/supplies/return` | Cấp/hoàn vật tư theo chuyến, có người nhận/trả, lý do và idempotency theo 7.12 | HRMgr, Admin |
 | `POST /api/leader/departures/:id/end` | Kết thúc chuyến Running → Ended (L02); trả `{ departure_id, status, changed }` | Leader được gán; Admin |
 | `POST /api/departures/:id/assignments` | Phân công xe, nhân sự | HRMgr, Admin |
 | `GET /api/staff/customers` | Danh bạ khách hàng: tìm theo tên/email/SĐT, lọc trạng thái tài khoản, phân trang; mỗi dòng có số hóa đơn và lần đặt gần nhất trong phạm vi người đọc | Admin toàn bộ; RouteMgr chỉ khách của hóa đơn mình phụ trách |
 | `GET /api/staff/customers/:id` | Hồ sơ khách và lịch sử đặt vé chỉ đọc (hóa đơn, vé, ghế, snapshot nhân viên phụ trách), tối đa 50 hóa đơn mới nhất; ngoài phạm vi trả `404` | Admin toàn bộ; RouteMgr chỉ hóa đơn mình phụ trách |
 | `GET /api/staff/dashboard` | Q02: `from_date`/`to_date` theo ngày Việt Nam, lọc tùy chọn theo tuyến/chuyến; số chuyến theo ngày khởi hành, vật tư cấp/hoàn theo ngày ghi phiếu, danh sách vật tư tồn thấp là tồn hiện tại toàn kho và không lọc theo kỳ/tuyến/chuyến. Hai danh sách vật tư phân trang riêng bằng `supplies_after`/`stock_after`, tối đa 50 dòng. Chỉ số tổng hợp không trả PII; doanh thu Admin khớp Q01 theo 7.3 | Admin toàn bộ; RouteMgr số vận hành/khách/vật tư thuộc chuyến mình phụ trách; HRMgr số vận hành và vật tư, không doanh thu/khách |
+| `GET /api/admin/reports/revenue/quarterly?year=YYYY` | Tổng quan cả năm cho toàn hệ thống, top 10 tuyến theo doanh thu vé và tổng bốn quý của các tuyến được xếp hạng. Số tiền trả dạng chuỗi VND | Admin |
+| `GET /api/admin/reports/finance` | Thu–chi ba năm, tiền vé theo chuyến khởi hành/nhân viên/người mua, theo quý, năm hoặc kỳ tháng. Số tiền trả dạng chuỗi VND | Admin |
+| `GET /api/admin/departure-costs?departure_id=…`, `POST /api/admin/departure-costs` | Xem và ghi phí theo chuyến, gồm thù lao của nhân viên được phân công, nhiên liệu, cầu đường và phí khác | Admin |
+| `GET /api/admin/users`, `POST /api/admin/users` | Danh sách tài khoản theo vai trò/trạng thái (`status=Deleted` tra cứu tài khoản xóa mềm). Tạo tài khoản thuộc các vai trò nội bộ | Admin |
+| `PATCH /api/admin/users/:id`, `DELETE /api/admin/users/:id` | Cập nhật họ tên/điện thoại/email của tài khoản nội bộ hoặc xóa mềm. Gọi lại DELETE trả thời điểm xóa đã lưu | Admin |
+| `PATCH /api/admin/users/:id/access` | Đổi vai trò hoặc khóa/mở khóa tài khoản. Áp dụng bảo vệ Admin cuối cùng và quy tắc liên kết Leader | Admin |
 | `GET /api/staff/invoices`, `GET /api/staff/invoices/:id` | M01: hóa đơn theo trạng thái/chuyến/khoảng ngày/tìm theo mã thanh toán, tên hoặc SĐT khách, phân trang ≤ 100; chi tiết gồm vé (ghế, hành khách, SĐT, liên hệ khẩn cấp, điểm đón, trạng thái vé và check-in tách riêng) và thanh toán ở mức trạng thái (số tiền, trạng thái, thời gian). Không trả `ticket_code`, cam kết sức khỏe, mã giao dịch/tham chiếu ngân hàng hay raw payload (Admin xem ở P03). Chỉ đọc, ngoài phạm vi trả 404 | Admin toàn bộ; RouteMgr chỉ hóa đơn có `responsible_user_id` của mình |
 | `GET /api/staff/tickets` | M01: tra cứu vé theo chuyến, tên/SĐT hành khách, trạng thái vé/check-in; `ticket_code` chỉ khớp **đúng nguyên mã** (không phân biệt hoa thường) và không bao giờ được trả về | Admin toàn bộ; RouteMgr vé của hóa đơn mình phụ trách hoặc chuyến mình phụ trách |
 | `GET /api/account/bookings` | Lịch sử đặt vé của chính mình, tối đa 50 hóa đơn mới nhất, không có `ticket_code` | Customer (chỉ dữ liệu của mình) |

@@ -3,7 +3,7 @@ import { movementSchema } from "@/schemas/inventory";
 import { requireActor, requireRole, type Actor } from "@/server/auth/authorization";
 import { writeAudit } from "@/server/audit";
 import { AppError } from "@/server/errors";
-import { assignedRecipient, departureBalance, lockDepartureForSupply, visibleDeparture, wasIssuedToRecipient } from "@/server/repositories/departure-supplies";
+import { assignedRecipient, departureBalance, listIssuedRecipients, lockDepartureForSupply, visibleDeparture, wasIssuedToRecipient } from "@/server/repositories/departure-supplies";
 import { inTransaction, type Database } from "@/server/repositories/database";
 import * as inventory from "@/server/repositories/inventory";
 import { bindDb } from "./bind-db";
@@ -13,7 +13,13 @@ export async function readSupplies(db: Database, identity: Actor, id: number) {
     const actor = await requireActor(tx, identity);
     requireRole(actor, ["HRMgr", "Leader", "RouteMgr"]);
     if (!await visibleDeparture(tx, id, actor.role, actor.user_id)) throw new AppError("NOT_FOUND", 404);
-    return { items: await departureBalance(tx, id) };
+    const items = await departureBalance(tx, id);
+    const returnableItems = items.filter(item => item.remaining > 0);
+    if ((actor.role === "Admin" || actor.role === "HRMgr") && returnableItems.length) {
+      const issued_recipients = await listIssuedRecipients(tx, id, returnableItems.map(item => item.item_id));
+      return { items, ...(issued_recipients.length ? { issued_recipients } : {}) };
+    }
+    return { items };
   }, { isolationLevel: "RepeatableRead" });
 }
 

@@ -4,6 +4,7 @@ import { useEffect, useEffectEvent, useState, type FormEvent } from "react";
 import { Bus, Plus, Trash2 } from "lucide-react";
 import type { AssignmentDto } from "@/schemas/assignment";
 import { Button } from "@/components/ui/button";
+import { AssetSelectField } from "./asset-select-field";
 import { assignmentApi, errorMessage, fleetApi, personnelApi, type CrewRole, type DepartureStatus } from "@/lib/staff-ops-client";
 import {
   crewRoleLabel, DepartureStatusPill, EmptyState, Notice, Pager, Pill, ResourceView, SelectField, useResource, type NoticeValue,
@@ -227,10 +228,12 @@ function AddVehicleForm({ assigned, busy, onSubmit }: { assigned: number[]; busy
   return (
     <form className="flex flex-col gap-3 rounded-2xl border border-dashed border-zinc-300 p-3 sm:flex-row sm:items-end dark:border-zinc-700"
       onSubmit={(event) => { event.preventDefault(); if (vehicleId) { onSubmit(Number(vehicleId)); setVehicleId(""); } }}>
-      <div className="flex-1">
-        <SelectField id="assign-vehicle" label="Gán thêm xe" value={vehicleId} onChange={setVehicleId} required
-          options={[{ value: "", label: vehicles.error ? "Lỗi tải danh sách xe" : vehicles.data ? (options.length ? "Chọn xe sẵn sàng" : "Không còn xe sẵn sàng") : "Đang tải..." },
-            ...options.map((item) => ({ value: String(item.vehicle_id), label: `${item.plate_number} · ${item.vehicle_type} · ${item.seat_count} ghế` }))]} />
+      <div className="min-w-0 flex-1">
+        <AssetSelectField id="assign-vehicle" label="Gán thêm xe" value={vehicleId} onChange={setVehicleId} icon={Bus}
+          required disabled={vehicles.loading || busy}
+          placeholder={vehicles.error ? "Lỗi tải danh sách xe" : vehicles.data ? (options.length ? "Chọn xe sẵn sàng" : "Không còn xe sẵn sàng") : "Đang tải xe…"}
+          options={options.map(item => ({ value: String(item.vehicle_id), label: item.plate_number,
+            detail: `${item.vehicle_type} · ${item.seat_count} ghế`, imageUrl: item.image_url }))} />
         {vehicles.data && <Pager label="Phân trang xe" page={vehicles.data.pagination.page} totalPages={vehicles.data.pagination.totalPages}
           totalItems={vehicles.data.pagination.totalItems} disabled={vehicles.loading}
           onChange={(next) => { setPage(next); setVehicleId(""); }} />}

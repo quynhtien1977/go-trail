@@ -130,6 +130,17 @@ describe("I02 supply catalog and stock receipt (SCRUM-68)", () => {
     assert.equal(foodOnly.items[0].name, "Lương khô");
   });
 
+  test("a supply photo is optional and only accepts the public supplies folder", async () => {
+    const item = await createSupplyItem(db, hrUser, { name: "Nước uống", category: "Drink", unit: "chai" });
+    assert.equal(item.image_url, null);
+    const base = "https://abcdefghijklmnopqrst.supabase.co/storage/v1/object/public/gotrail-media";
+    await assert.rejects(updateSupplyItem(db, hrUser, item.item_id, { image_url: `${base}/fleet/coach.webp` }),
+      { code: "INVALID_INPUT" });
+    const imageUrl = `${base}/supplies/assets/water.webp`;
+    assert.equal((await updateSupplyItem(db, hrUser, item.item_id, { image_url: imageUrl })).image_url, imageUrl);
+    assert.equal((await listSupplyItems(db, hrUser)).items[0].image_url, imageUrl);
+  });
+
   test("HRMgr and Admin can receive stock (nhập kho) into append-only ledger", async () => {
     const item = await createSupplyItem(db, hrUser, { name: "Xịt chống côn trùng", category: "Gear", unit: "chai 100ml" });
 

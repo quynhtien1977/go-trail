@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, before, beforeEach, after, test } from "node:test";
+import { compare } from "bcryptjs";
 import { createTestDatabase } from "./helpers/test-database.mjs";
 import { listAuditLogs, listSettings, listUsers, updateSetting } from "../src/server/services/admin.ts";
 import { updateAccountAccess } from "../src/server/services/accounts.ts";
+import * as accounts from "../src/server/services/accounts.ts";
+import { requireActor } from "../src/server/auth/authorization.ts";
+import { updateStaff } from "../src/server/services/staff.ts";
 import { writeCronDeparturesClosed } from "../src/server/audit.ts";
 
 describe("Admin console", () => {
@@ -27,7 +31,7 @@ describe("Admin console", () => {
   test("Admin lists and searches accounts without credential fields", async () => {
     const all = await listUsers(db, admin);
     assert.equal(all.pagination.totalItems, 6);
-    assert.deepEqual(Object.keys(all.items[0]).sort(), ["created_at", "email", "full_name", "is_staff", "phone", "role", "status", "user_id"]);
+    assert.deepEqual(Object.keys(all.items[0]).sort(), ["created_at", "deleted_at", "email", "full_name", "is_staff", "phone", "role", "status", "user_id"]);
     assert.ok(!JSON.stringify(all).includes("secret-hash-value"));
     assert.equal(all.items.find((user) => user.role === "Leader").is_staff, true);
     assert.deepEqual((await listUsers(db, admin, { q: "nguyễn" })).items.map((user) => user.full_name), ["Nguyễn Văn_A"]);
@@ -48,6 +52,80 @@ describe("Admin console", () => {
     }
     await assert.rejects(listUsers(db, null), { code: "UNAUTHENTICATED" });
     assert.equal((await db.systemSetting.findUniqueOrThrow({ where: { setting_key: "SEAT_TTL_MINUTES" } })).setting_value, "15");
+  });
+
+  test("Admin provisions staff-only accounts and creates the Leader profile atomically", async () => {
+    const input = { email: "  New.Staff@Example.Test  ", full_name: "Người điều hành", phone: "0901122334",
+      role: "RouteMgr", password: "temporary fixture secret" };
+    for (const actor of others) {
+      await assert.rejects(accounts.createInternalAccount(db, actor, input), { code: "FORBIDDEN" });
+    }
+    await assert.rejects(accounts.createInternalAccount(db, admin, { ...input, role: "Customer" }), { code: "INVALID_INPUT" });
+    await assert.rejects(accounts.createInternalAccount(db, admin, { ...input, status: "Locked" }), { code: "INVALID_INPUT" });
+    const created = await accounts.createInternalAccount(db, admin, input);
+    assert.deepEqual(created, { user_id: created.user_id, email: "new.staff@example.test", full_name: input.full_name,
+      phone: input.phone, role: "RouteMgr", status: "Active" });
+    const person = await db.user.findUniqueOrThrow({ where: { user_id: created.user_id } });
+    assert.equal(await compare(input.password, person.password_hash), true);
+    await assert.rejects(accounts.createInternalAccount(db, admin, { ...input, role: "Leader" }), { code: "RESOURCE_CONFLICT" });
+    const leader = await accounts.createInternalAccount(db, admin, { ...input, email: "crew.leader@example.test", role: "Leader" });
+    assert.equal(leader.role, "Leader");
+    assert.equal(await db.staff.count({ where: { user_id: leader.user_id, staff_type: "Leader", status: "Active" } }), 1);
+    assert.equal(await db.staff.count(), 2);
+    const audits = await db.auditLog.findMany({ orderBy: { log_id: "asc" } });
+    assert.deepEqual(audits.map(row => [row.action, row.record_id, row.user_id]), [
+      ["InternalAccountCreated", String(created.user_id), admin.user_id], ["LeaderAccountCreated", String(leader.user_id), admin.user_id],
+    ]);
+    assert.ok(audits.every(row => !row.description.includes("@") && !row.description.includes(input.password)));
+  });
+
+  test("Admin edits internal identity, syncs the linked Leader and revokes sessions when email changes", async () => {
+    const leader = others.find(actor => actor.role === "Leader");
+    const contact = { full_name: "Leader đã sửa", phone: "0911222333" };
+    await assert.rejects(accounts.updateInternalAccount(db, others[3], leader.user_id, contact), { code: "FORBIDDEN" });
+    await assert.rejects(accounts.updateInternalAccount(db, admin, others[0].user_id, contact), { code: "NOT_FOUND" });
+    await assert.rejects(accounts.updateInternalAccount(db, admin, leader.user_id, { ...contact, auth_version: 2 }), { code: "INVALID_INPUT" });
+    await assert.rejects(accounts.updateInternalAccount(db, admin, leader.user_id, { ...contact, email: "admin0@admin.example.test" }),
+      { code: "RESOURCE_CONFLICT" });
+    const staff = await db.staff.findUniqueOrThrow({ where: { user_id: leader.user_id } });
+    assert.equal(staff.full_name, "Trưởng đoàn");
+    assert.equal(await db.auditLog.count(), 0);
+    const edited = await accounts.updateInternalAccount(db, admin, leader.user_id,
+      { ...contact, email: " Leader.Updated@Example.Test " });
+    assert.equal(edited.email, "leader.updated@example.test");
+    assert.equal(edited.full_name, contact.full_name);
+    const updatedStaff = await db.staff.findUniqueOrThrow({ where: { user_id: leader.user_id } });
+    assert.deepEqual([updatedStaff.full_name, updatedStaff.phone], [contact.full_name, contact.phone]);
+    await assert.rejects(requireActor(db, leader), { code: "UNAUTHENTICATED" });
+
+    const logs = await listAuditLogs(db, admin, { action: "InternalAccountUpdated" });
+    assert.deepEqual(logs.items[0].event, { action: "InternalAccountUpdated", record_id: leader.user_id,
+      fields: ["email", "full_name", "phone"] });
+    await accounts.updateInternalAccount(db, admin, leader.user_id, { email: edited.email });
+    assert.equal(await db.auditLog.count(), 1);
+    await updateStaff(db, others[3], staff.staff_id, { full_name: "Leader hồ sơ nhân sự" });
+    assert.equal((await db.user.findUniqueOrThrow({ where: { user_id: leader.user_id } })).full_name, "Leader hồ sơ nhân sự");
+  });
+
+  test("soft deletion is permanent for sign-in, hidden from current lists, and preserves account history", async () => {
+    const target = others.find(actor => actor.role === "RouteMgr");
+    await assert.rejects(accounts.removeInternalAccount(db, others[3], target.user_id), { code: "FORBIDDEN" });
+    await assert.rejects(accounts.removeInternalAccount(db, admin, others[0].user_id), { code: "NOT_FOUND" });
+    await assert.rejects(accounts.removeInternalAccount(db, admin, admin.user_id), { code: "ACCESS_CONFLICT" });
+    await updateAccountAccess(db, admin, target.user_id, { status: "Locked" });
+    assert.equal((await listUsers(db, admin, { status: "Locked" })).items[0].user_id, target.user_id);
+    await updateAccountAccess(db, admin, target.user_id, { status: "Active" });
+    const removed = await accounts.removeInternalAccount(db, admin, target.user_id, new Date("2026-11-30T05:00:00Z"));
+    assert.deepEqual(removed, { user_id: target.user_id, deleted_at: "2026-11-30T05:00:00.000Z" });
+    assert.deepEqual(await accounts.removeInternalAccount(db, admin, target.user_id), removed);
+    assert.equal(await db.user.count(), 6);
+    assert.equal((await listUsers(db, admin, { status: "Locked" })).items.length, 0);
+    assert.equal((await listUsers(db, admin)).items.some(item => item.user_id === target.user_id), false);
+    assert.deepEqual((await listUsers(db, admin, { status: "Deleted" })).items.map(row => row.deleted_at), [removed.deleted_at]);
+    await assert.rejects(updateAccountAccess(db, admin, target.user_id, { status: "Active" }), { code: "NOT_FOUND" });
+    await assert.rejects(db.user.update({ where: { user_id: target.user_id }, data: { status: "Active" } }));
+    await assert.rejects(requireActor(db, { ...target, auth_version: 3 }), { code: "UNAUTHENTICATED" });
+    assert.equal(await db.auditLog.count({ where: { action: "InternalAccountDeleted" } }), 1);
   });
 
   test("only known settings change, within range, and each change is audited", async () => {

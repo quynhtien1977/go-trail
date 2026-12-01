@@ -43,6 +43,10 @@ export type TripDto = {
 };
 export type PickupDto = { pickup_id: number; trip_id: number; name: string; address: string; is_active: boolean };
 export type TripSummaryDto = Omit<TripDto, "description" | "schedule_content" | "media">;
+export type DepartureEquipmentDto = {
+  vehicles: { vehicle_type: string; seat_count: number; image_url: string | null }[];
+  supplies: { name: string; image_url: string | null; quantity: number; unit: string }[];
+};
 export type DepartureDto = { departure_id: number; trip_id: number; departure_date: string; booking_deadline: string;
-  min_passengers: number; status: "Open"; price: string };
+  min_passengers: number; status: "Open"; price: string; equipment: DepartureEquipmentDto };
 export type Page<T> = { items: T[]; pagination: { page: number; pageSize: number; totalItems: number; totalPages: number } };

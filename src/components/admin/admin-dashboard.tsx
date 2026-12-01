@@ -14,9 +14,10 @@ import {
   watchUnauthorized, type DashboardPeriod, type RevenueReport, type StaffDashboard,
 } from "@/lib/admin-insights-ui";
 import type { Page, TripSummaryDto } from "@/schemas/catalog";
+import { FinanceReportView } from "./finance-report";
 
 // Q04 dashboard (Stitch "Q04 - Dashboard") on the SCRUM-45/46 APIs: revenue is grouped by payment receipt date; paid invoice counts follow creation date (PRD 7.3).
-export function AdminDashboard() {
+export function AdminDashboard({ section = "overview" }: { section?: "overview" | "statistics" }) {
   const { data: session, status: sessionStatus } = useSession();
   const [revokedKey, setRevokedKey] = useState<string | null>(null);
   const actorKey = sessionStatus === "authenticated" && session?.user
@@ -27,15 +28,15 @@ export function AdminDashboard() {
     setRevokedKey(null);
   }
 
-  const handleUnauthorized = useCallback((failedActorKey: string) => {
-    setRevokedKey((current) => (actorKey && failedActorKey === actorKey ? actorKey : current));
+  const reportUnauthorized = useCallback(() => {
+    setRevokedKey(actorKey);
   }, [actorKey]);
 
   if (sessionStatus === "loading") return <SkeletonRows />;
   if (sessionStatus !== "authenticated" || !session?.user || !actorKey || revokedKey === actorKey) {
     return (
       <Notice tone="danger" title="Phiên đăng nhập đã kết thúc"
-        action={<Link href="/staff/login?callbackUrl=/admin" className={buttonOutline}>Đăng nhập lại</Link>}>
+        action={<Link href={section === "statistics" ? "/staff/login?callbackUrl=/admin/statistics" : "/staff/login?callbackUrl=/admin"} className={buttonOutline}>Đăng nhập lại</Link>}>
         Vui lòng đăng nhập lại để tiếp tục xem số liệu quản trị.
       </Notice>
     );
@@ -48,15 +49,25 @@ export function AdminDashboard() {
     );
   }
 
-  return <AdminDashboardView key={actorKey} actorKey={actorKey} onUnauthorized={handleUnauthorized} />;
+  if (section === "statistics") {
+    return (
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-2xl font-bold">Thống kê</h1>
+          <Link href="/admin/expenses" className={buttonOutline}>Ghi chi phí</Link>
+        </div>
+        <FinanceReportView key={actorKey} onUnauthorized={reportUnauthorized} />
+      </div>
+    );
+  }
+  return <AdminDashboardView key={actorKey} actorKey={actorKey} reportUnauthorized={reportUnauthorized} />;
 }
 
-function AdminDashboardView({ actorKey, onUnauthorized }: { actorKey: string; onUnauthorized: (actorKey: string) => void }) {
+function AdminDashboardView({ actorKey, reportUnauthorized }: { actorKey: string; reportUnauthorized: () => void }) {
   const [period, setPeriod] = useState<DashboardPeriod>("month");
   const [now, setNow] = useState(() => new Date());
   const range = periodRange(period, now);
   const previous = previousRange(range);
-  const reportUnauthorized = useCallback(() => onUnauthorized(actorKey), [onUnauthorized, actorKey]);
 
   const load = useLoad<Loaded>(JSON.stringify(["admin-dashboard", actorKey, range]), async (signal) => {
     const [daily, byTrip, prior, operations, trips] = await Promise.all([
@@ -101,7 +112,7 @@ function AdminDashboardView({ actorKey, onUnauthorized }: { actorKey: string; on
           {DASHBOARD_PERIODS.map((item) => (
             <button key={item.value} type="button" onClick={() => setPeriod(item.value)} aria-pressed={period === item.value}
               className={cn("min-h-9 shrink-0 rounded-[5px] border px-3 text-xs font-medium transition-colors",
-                period === item.value ? "border-[#E0E0E0] bg-[#F8F9FA] font-semibold text-[#111111]" : "border-transparent text-[#5C636A] hover:bg-neutral-100")}>
+                period === item.value ? "border-[#186734] bg-[#186734] font-semibold text-white" : "border-transparent text-[#5C636A] hover:bg-neutral-100")}>
               {item.label}
             </button>
           ))}
@@ -225,7 +236,10 @@ function Kpis({ data, isError }: { data?: Loaded; isError: boolean }) {
   if (!data) {
     return (
       <div role="status" aria-label="Đang tải số liệu" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {[0, 1, 2, 3].map((index) => <div key={index} className="h-[118px] animate-pulse rounded-[5px] border border-[#E0E0E0] bg-white" />)}
+        {[0, 1, 2, 3].map((index) => <div key={index} className="space-y-3 rounded-[5px] border border-[#E0E0E0] bg-white p-4">
+          <div className="h-3 w-20 animate-pulse rounded bg-neutral-200" />
+          <div className="h-6 w-28 animate-pulse rounded bg-neutral-100" />
+        </div>)}
       </div>
     );
   }
@@ -239,7 +253,7 @@ function Kpis({ data, isError }: { data?: Loaded; isError: boolean }) {
       <Kpi label="Vé hợp lệ" value={`${formatCount(data.operations.passengers?.valid_tickets ?? 0)} vé`}
         helper={`${formatCount(data.operations.passengers?.checked_in ?? 0)} đã check-in · chuyến khởi hành trong kỳ`} />
       <Kpi label="Chuyến khởi hành" value={`${formatCount(ops.departures)} chuyến`} helper={`${formatCount(ops.vehicles)} xe · ${formatCount(ops.staff)} nhân sự`} />
-      <Kpi label="Tỷ lệ lấp đầy" value={percent(ops.seats_sold, ops.seats)} helper={`${formatCount(ops.seats_sold)}/${formatCount(ops.seats)} ghế đã bán`} accent />
+      <Kpi label="Tỷ lệ lấp đầy" value={percent(ops.seats_sold, ops.seats)} helper={`${formatCount(ops.seats_sold)}/${formatCount(ops.seats)} ghế đã bán`} accent={ops.seats_sold > 0} />
       <p className="text-xs text-[#5C636A] sm:col-span-2 xl:col-span-4">
         Doanh thu vé và thực nhận tính theo ngày ghi nhận thanh toán; số hóa đơn đã thanh toán tính theo ngày tạo hóa đơn. Thực nhận {formatMoney(totals.received)} · chuyển thừa {formatMoney(totals.surplus)} (theo dõi ở đối soát, không cộng vào doanh thu vé).
       </p>

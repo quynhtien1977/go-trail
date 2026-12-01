@@ -244,9 +244,8 @@ test("validateStockInDraft and buildReceiveSupplyPayload enforce active item, ma
   assert.ok(inactive.errors.itemId);
 });
 
-test("createSupplyWorkspaceSource queries strict I02 endpoints, reuses idempotency key on retry and omits I03 mutations", async () => {
+test("catalog source queries strict I02 endpoints and exposes no direct receipt mutation", async () => {
   const requests = [];
-  let failFirstReceive = true;
 
   const mockFetch = async (input, init) => {
     const url = String(input);
@@ -301,26 +300,6 @@ test("createSupplyWorkspaceSource queries strict I02 endpoints, reuses idempoten
       });
     }
 
-    if (url === "/api/staff/supplies/receive" && method === "POST") {
-      if (failFirstReceive) {
-        failFirstReceive = false;
-        throw new Error("Simulated network interruption");
-      }
-      return Response.json({
-        data: {
-          txn_id: 99,
-          item_id: parsedBody.item_id,
-          txn_type: "Receive",
-          quantity: parsedBody.quantity,
-          departure_id: null,
-          created_by_user_id: 2,
-          idempotency_key: parsedBody.idempotency_key,
-          note: parsedBody.note,
-          created_at: "2026-11-23T02:05:00.000Z",
-        },
-      }, { status: 201 });
-    }
-
     return Response.json({ error: { code: "NOT_FOUND", message: "Not found" } }, { status: 404 });
   };
 
@@ -362,21 +341,8 @@ test("createSupplyWorkspaceSource queries strict I02 endpoints, reuses idempoten
     is_active: false,
   });
 
-  const retryKey = generateSupplyIdempotencyKey();
-  const receiptInput = {
-    itemId: 4,
-    unit: "bộ",
-    quantity: 12,
-    idempotencyKey: retryKey,
-    note: "Nhập đợt 1",
-  };
-  await assert.rejects(() => source.recordStockIn(receiptInput), /Simulated network interruption/);
-  await source.recordStockIn(receiptInput);
-
-  assert.equal(requests[3].url, "/api/staff/supplies/receive");
-  assert.equal(requests[4].url, "/api/staff/supplies/receive");
-  assert.deepEqual(requests[3].body, requests[4].body);
-  assert.equal(receiveSupplySchema.parse(requests[4].body).idempotency_key, retryKey);
+  assert.equal(source.recordStockIn, undefined);
+  assert.equal(requests.length, 3);
 });
 
 test("validateDepartureIssueDraft detects stock shortage and unit mismatch before issuing to a departure", () => {

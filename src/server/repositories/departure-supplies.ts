@@ -40,3 +40,12 @@ export function departureBalance(db: DataClient, departureId: number, itemId: nu
     WHERE t.departure_id = ${departureId} AND (${itemId}::int IS NULL OR i.item_id = ${itemId})
     GROUP BY i.item_id ORDER BY i.item_id`;
 }
+
+export async function listIssuedRecipients(db: DataClient, departureId: number, itemIds: number[]) {
+  const rows = await db.supplyTransaction.findMany({
+    where: { departure_id: departureId, txn_type: "Issue", item_id: { in: itemIds }, recipient_staff_id: { not: null } },
+    select: { item_id: true, recipient: { select: { staff_id: true, full_name: true } } },
+    distinct: ["item_id", "recipient_staff_id"],
+  });
+  return rows.flatMap(row => row.recipient ? [{ item_id: row.item_id, ...row.recipient }] : []);
+}

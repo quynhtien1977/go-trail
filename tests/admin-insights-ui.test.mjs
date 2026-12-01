@@ -84,8 +84,9 @@ test("settings use the server ranges and send only a normalized value", async ()
 
 test("audit labels cover the server allowlist and changes render from the event", () => {
   assert.deepEqual([...AUDIT_ACTIONS].sort(), [
-    "AccountStatusChanged", "DepartureOwnerChanged", "DepartureStatusChanged", "LeaderAccountCreated", "MoneyRecorded", "RoleChanged",
-    "SettingChanged", "SupplyIssued", "SupplyItemCreated", "SupplyItemUpdated", "SupplyReceived", "SupplyReturned",
+    "AccountStatusChanged", "DepartureOwnerChanged", "DepartureStatusChanged", "InternalAccountCreated", "InternalAccountDeleted",
+    "InternalAccountUpdated", "LeaderAccountCreated", "MoneyRecorded", "RoleChanged",
+    "SettingChanged", "StockReceiptChanged", "SupplyIssued", "SupplyItemCreated", "SupplyItemUpdated", "SupplyReceived", "SupplyReturned",
     "TripAvailabilityChanged", "TripCreated", "TripPriceChanged", "VehicleStatusChanged",
   ]);
   assert.equal(describeAuditChange({ action: "RoleChanged", event: { action: "RoleChanged", from: "Customer", to: "RouteMgr" } }).summary,
@@ -95,6 +96,7 @@ test("audit labels cover the server allowlist and changes render from the event"
   assert.match(describeAuditChange({ action: "DepartureStatusChanged",
     event: { action: "DepartureStatusChanged", from: "Open", to: "Closed", source: "cron", reason: "deadline" } }).summary, /tự động: tới hạn chốt bán/);
   assert.equal(describeAuditChange({ action: "MoneyRecorded", event: { action: "MoneyRecorded", amount: "3180000" } }).before, undefined);
+  assert.equal(describeAuditChange({ action: "StockReceiptChanged", event: { change: "posted" } }).summary, "Duyệt nhập kho");
   assert.equal(describeAuditChange({ action: "RoleChanged", event: null }).summary, "Không đọc được chi tiết");
   assert.equal(auditObjectLabel({ table_name: "system_settings", record_id: "LEADER_RATIO" }), "Số khách cho mỗi Leader");
   assert.equal(auditObjectLabel({ table_name: "users", record_id: "42" }), "Tài khoản #42");

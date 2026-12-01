@@ -17,6 +17,9 @@ async function main() {
   const password = process.env.SEED_PASSWORD;
   if (!connectionString) throw new SeedValidationError("DIRECT_URL or DATABASE_URL is required.");
   assertCatalogTarget(connectionString);
+  if (!["localhost", "127.0.0.1", "[::1]"].includes(new URL(connectionString).hostname)) {
+    throw new SeedValidationError("Demo seed is restricted to local PostgreSQL. Use db:catalog and db:media for a development Supabase project.");
+  }
   if (!password || password.length < 16 || Buffer.byteLength(password, "utf8") > 72) {
     throw new SeedValidationError("Set a development SEED_PASSWORD of at least 16 characters and at most 72 UTF-8 bytes.");
   }

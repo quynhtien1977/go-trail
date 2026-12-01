@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import Image from "next/image";
 import { Bus, Plus, Wrench } from "lucide-react";
 import type { SeatDto, VehicleDto } from "@/schemas/fleet";
 import { Button } from "@/components/ui/button";
@@ -8,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { formatVnd } from "@/lib/catalog-client";
 import { errorMessage, fleetApi, formatVietnamDate, type SeatInput, type VehicleStatus } from "@/lib/staff-ops-client";
 import { cn } from "@/lib/utils";
+import { generateSeats } from "@/lib/fleet-seat-layout";
 import {
   Drawer, EmptyState, Notice, Pager, Panel, Pill, RefreshButton, ResourceView, SectionHeader, SelectField,
   TextAreaField, useResource, vehicleStatusLabel, type NoticeValue,
@@ -22,7 +24,7 @@ const statusFilters: { value: "" | VehicleStatus; label: string }[] = [
 ];
 
 export function FleetManager() {
-  const [status, setStatus] = useState<"" | VehicleStatus>("");
+  const [status, setStatus] = useState<"" | VehicleStatus>("Ready");
   const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -59,14 +61,18 @@ export function FleetManager() {
                 const badge = vehicleStatusLabel[vehicle.status];
                 return (
                   <li key={vehicle.vehicle_id} className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4">
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-sm font-black text-zinc-950 dark:text-white">{vehicle.plate_number}</span>
-                        <Pill color={badge.color}>{badge.label}</Pill>
+                    <div className="flex min-w-0 items-center gap-3">
+                      {vehicle.image_url && <Image src={vehicle.image_url} alt={vehicle.vehicle_type} width={96} height={64} unoptimized
+                        className="h-16 w-24 shrink-0 rounded-[5px] bg-neutral-100 object-cover" />}
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-sm font-black text-zinc-950 dark:text-white">{vehicle.plate_number}</span>
+                          <Pill color={badge.color}>{badge.label}</Pill>
+                        </div>
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                          #{vehicle.vehicle_id} · {vehicle.vehicle_type} · {vehicle.seat_count} ghế hoạt động
+                        </p>
                       </div>
-                      <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                        #{vehicle.vehicle_id} · {vehicle.vehicle_type} · {vehicle.seat_count} ghế hoạt động
-                      </p>
                     </div>
                     <Button type="button" variant="outline" size="sm" onClick={() => setSelectedId(vehicle.vehicle_id)}>
                       Chi tiết & sơ đồ ghế
@@ -94,24 +100,10 @@ export function FleetManager() {
 // ---------------------------------------------------------------------------
 // Create vehicle with a generated seat grid
 // ---------------------------------------------------------------------------
-function generateSeats(floors: number, rows: number, columns: number): SeatInput[] {
-  const seats: SeatInput[] = [];
-  for (let floor = 1; floor <= floors; floor++) {
-    const prefix = floor === 1 ? "A" : "B";
-    let index = 0;
-    for (let y = 0; y < rows; y++) {
-      for (let x = 0; x < columns; x++) {
-        index++;
-        seats.push({ seat_name: `${prefix}${String(index).padStart(2, "0")}`, floor_level: floor, x_position: x, y_position: y });
-      }
-    }
-  }
-  return seats;
-}
-
 function CreateVehicleDrawer({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (vehicle: VehicleDto) => void }) {
   const [plate, setPlate] = useState("");
   const [type, setType] = useState("");
+  const [imageUrl, setImageUrl] = useState("");
   const [floors, setFloors] = useState("1");
   const [rows, setRows] = useState("10");
   const [columns, setColumns] = useState("4");
@@ -130,8 +122,8 @@ function CreateVehicleDrawer({ open, onClose, onCreated }: { open: boolean; onCl
     setBusy(true);
     setError(null);
     try {
-      const vehicle = await fleetApi.create({ plate_number: plate.trim(), vehicle_type: type.trim(), seats });
-      setPlate(""); setType("");
+      const vehicle = await fleetApi.create({ plate_number: plate.trim(), vehicle_type: type.trim(), image_url: imageUrl.trim() || null, seats });
+      setPlate(""); setType(""); setImageUrl("");
       onCreated(vehicle);
     } catch (err) {
       setError(errorMessage(err));
@@ -148,6 +140,8 @@ function CreateVehicleDrawer({ open, onClose, onCreated }: { open: boolean; onCl
           placeholder="51B-123.45" maxLength={15} helperText="4–15 ký tự gồm chữ, số, dấu chấm hoặc gạch ngang." />
         <Input id="vehicle-type" label="Loại xe" required value={type} onChange={(event) => setType(event.target.value)}
           placeholder="Limousine 29 chỗ" maxLength={50} />
+        <Input id="vehicle-image" type="url" label="URL ảnh xe" value={imageUrl} onChange={event => setImageUrl(event.target.value)}
+          maxLength={2048} helperText="Đường dẫn ảnh công khai trong thư mục fleet của kho ảnh dự án." />
         <div className="grid grid-cols-3 gap-3">
           <SelectField id="vehicle-floors" label="Số tầng" value={floors} onChange={setFloors}
             options={[{ value: "1", label: "1 tầng" }, { value: "2", label: "2 tầng" }]} />
@@ -276,14 +270,16 @@ function VehicleDetailDrawer({ vehicleId, onClose, onChanged }: { vehicleId: num
 
 function VehicleInfoForm({ vehicle, busy, onSave, onDeactivate }: {
   vehicle: VehicleDto; busy: string | null;
-  onSave: (patch: { plate_number?: string; vehicle_type?: string; status?: VehicleStatus }) => void; onDeactivate: () => void;
+  onSave: (patch: { plate_number?: string; vehicle_type?: string; status?: VehicleStatus; image_url?: string | null }) => void; onDeactivate: () => void;
 }) {
   const [plate, setPlate] = useState(vehicle.plate_number);
   const [type, setType] = useState(vehicle.vehicle_type);
+  const [imageUrl, setImageUrl] = useState(vehicle.image_url ?? "");
   const [status, setStatus] = useState<VehicleStatus>(vehicle.status);
   const patch = {
     ...(plate.trim().toUpperCase() !== vehicle.plate_number ? { plate_number: plate.trim() } : {}),
     ...(type.trim() !== vehicle.vehicle_type ? { vehicle_type: type.trim() } : {}),
+    ...((imageUrl.trim() || null) !== vehicle.image_url ? { image_url: imageUrl.trim() || null } : {}),
     ...(status !== vehicle.status ? { status } : {}),
   };
   const dirty = Object.keys(patch).length > 0;
@@ -294,6 +290,9 @@ function VehicleInfoForm({ vehicle, busy, onSave, onDeactivate }: {
         <Input id="detail-plate" label="Biển số" required value={plate} onChange={(event) => setPlate(event.target.value)} maxLength={15} />
         <Input id="detail-type" label="Loại xe" required value={type} onChange={(event) => setType(event.target.value)} maxLength={50} />
       </div>
+      {vehicle.image_url && <Image src={vehicle.image_url} alt={vehicle.vehicle_type} width={560} height={320} unoptimized
+        className="max-h-72 w-full rounded-[5px] bg-neutral-100 object-contain" />}
+      <Input id="detail-vehicle-image" type="url" label="URL ảnh xe" value={imageUrl} onChange={event => setImageUrl(event.target.value)} maxLength={2048} />
       <SelectField id="detail-status" label="Trạng thái" value={status} onChange={(value) => setStatus(value as VehicleStatus)}
         options={(["Ready", "Maintenance", "Inactive"] as const).map((value) => ({ value, label: vehicleStatusLabel[value].label }))} />
       <div className="flex flex-wrap justify-end gap-2">

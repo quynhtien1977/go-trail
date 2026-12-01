@@ -54,7 +54,7 @@ async function lockVehicle(tx: Transaction, id: number) {
   return vehicle;
 }
 function openAssignments(tx: Transaction, vehicleId: number, range?: { gte: Date; lt: Date }) {
-  return fleet.countAssignments(tx, vehicleId, closedDepartures, range);
+  return fleet.countAssignments(tx, vehicleId, closedDepartures, { range });
 }
 async function assertLayoutEditable(tx: Transaction, vehicleId: number) {
   // Departure seats were generated from this layout; editing it mid-trip would desync tickets.
@@ -100,7 +100,8 @@ export async function updateVehicle(db: Database, identity: Actor, vehicleId: nu
     const actor = await fleetManager(tx, identity);
     const current = await lockVehicle(tx, vehicleId);
     const status = data.status ?? current.status;
-    if (status !== current.status && status !== "Ready" && await openAssignments(tx, vehicleId)) {
+    if (status !== current.status && status !== "Ready"
+      && await fleet.countAssignments(tx, vehicleId, closedDepartures, { excludeDemo: status === "Inactive" })) {
       throw new AppError("VEHICLE_UNAVAILABLE", 409);
     }
     const updated = await fleet.updateVehicle(tx, vehicleId, data);
@@ -188,7 +189,7 @@ export async function assertVehicleAssignable(tx: Transaction, vehicleId: number
   const { date, range } = vietnamDay(departureDate);
   const blocked = await fleet.countMaintenanceOnDay(tx, vehicleId, date);
   // The same vehicle cannot serve two open departures on one local day.
-  const busy = await fleet.countAssignments(tx, vehicleId, closedDepartures, range, departureId);
+  const busy = await fleet.countAssignments(tx, vehicleId, closedDepartures, { range, exceptDepartureId: departureId });
   if (blocked || busy) throw new AppError("VEHICLE_UNAVAILABLE", 409);
   return vehicle;
 }

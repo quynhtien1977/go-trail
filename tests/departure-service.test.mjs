@@ -3,6 +3,7 @@ import { before, beforeEach, after, test } from "node:test";
 import { createTestDatabase } from "./helpers/test-database.mjs";
 import { listPublicDepartures } from "../src/server/services/catalog.ts";
 import { createDeparture, listManagedDepartures, readManagedDeparture, updateDeparture } from "../src/server/services/departures.ts";
+import * as departures from "../src/server/services/departures.ts";
 import { assignStaff, assignVehicle, unassignStaff, unassignVehicle } from "../src/server/services/assignments.ts";
 
 let database, db, manager, admin, otherManager, others, trip, pickup, pickup2;
@@ -36,6 +37,18 @@ beforeEach(async () => {
   pickup2 = await db.pickupPoint.create({ data: { trip_id: trip.trip_id, name: "Điểm B", address: "Địa chỉ B" } });
 });
 after(async () => { await database?.close(); });
+
+test("the trip picker exposes minimal departure options to HRMgr and only owned departures to RouteMgr", async () => {
+  const first = await createDeparture(db, manager, trip.trip_id, base, now);
+  const second = await createDeparture(db, otherManager, trip.trip_id, base, now);
+  const result = await departures.listDepartureOptions(db, others[2], { page: "2", pageSize: "1" });
+  assert.equal(result.pagination.totalItems, 2);
+  assert.deepEqual(result.items, [{ departure_id: second.departure_id, trip_name: trip.name,
+    departure_date: second.departure_date, status: "Draft" }]);
+  const owned = await departures.listDepartureOptions(db, manager);
+  assert.deepEqual(owned.items.map(item => item.departure_id), [first.departure_id]);
+  await assert.rejects(() => departures.listDepartureOptions(db, others[0]), { code: "FORBIDDEN" });
+});
 
 test("RouteMgr creates a Draft owned by themself; Admin must name an Active RouteMgr", async () => {
   const draft = await createDeparture(db, manager, trip.trip_id, { ...base, pickups: schedule() }, now);
@@ -116,6 +129,8 @@ test("demo departures can open but are never listed for public sale", async () =
   await updateDeparture(db, manager, demo.departure_id, { status: "Open" }, now);
   const listed = await listPublicDepartures(db, trip.trip_id, {}, now);
   assert.deepEqual(listed.items.map((item) => item.departure_id), [real.departure_id]);
+  const managed = await listManagedDepartures(db, manager, trip.trip_id);
+  assert.deepEqual(managed.items.map((item) => item.departure_id), [real.departure_id]);
   await assert.rejects(updateDeparture(db, manager, demo.departure_id, { is_demo: false }, now), { code: "INVALID_INPUT" });
 });
 

@@ -20,9 +20,9 @@ const tabs: { id: TabId; label: string; icon: typeof Bus; roles: Role[] }[] = [
   { id: "personnel", label: "Nhân sự", icon: Users, roles: ["HRMgr", "Admin"] },
 ];
 
-export function StaffOperations({ actorRole }: { actorRole: Role }) {
+export function StaffOperations({ actorRole, initialTab }: { actorRole: Role; initialTab?: TabId }) {
   const visible = tabs.filter((tab) => tab.roles.includes(actorRole));
-  const [active, setActive] = useState<TabId>(visible[0]?.id ?? "departures");
+  const [active, setActive] = useState<TabId>(visible.find(tab => tab.id === initialTab)?.id ?? visible[0]?.id ?? "departures");
   if (!visible.length) return null;
 
   return (

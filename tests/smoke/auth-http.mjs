@@ -91,11 +91,13 @@ try {
   await startServer(process.env.UPSTASH_REDIS_REST_TOKEN);
   const guest = new BrowserSession();
   assert.equal((await guest.request("/api/account/me")).status, 401);
-  const guestPortal = await guest.request("/admin?view=users");
-  assert.equal(guestPortal.status, 307);
-  const guestLocation = new URL(guestPortal.headers.get("location"), origin);
-  assert.equal(guestLocation.pathname, "/staff/login");
-  assert.equal(guestLocation.searchParams.get("callbackUrl"), "/admin?view=users");
+  for (const path of ["/admin?view=users", "/admin/statistics"]) {
+    const guestPortal = await guest.request(path);
+    assert.equal(guestPortal.status, 307);
+    const guestLocation = new URL(guestPortal.headers.get("location"), origin);
+    assert.equal(guestLocation.pathname, "/staff/login");
+    assert.equal(guestLocation.searchParams.get("callbackUrl"), path);
+  }
   const defaultSignin = await guest.request("/api/auth/signin?callbackUrl=%2Faccount");
   assert.equal(defaultSignin.status, 302);
   assert.equal(new URL(defaultSignin.headers.get("location"), origin).pathname, "/login");
@@ -150,7 +152,7 @@ try {
         if (group === "account") {
           assert.ok(html.includes("13/10/2026"), "Portal dates use Vietnam timezone on a UTC host");
           assert.ok(!html.includes("12/10/2026"), "Near-midnight UTC fixture must not render the previous day");
-          assert.ok(html.includes('href="/#system-trailbus"'));
+          assert.match(html, /<a\b[^>]*href="\/trips"[^>]*>Tìm chuyến đi<\/a>/u, "Account discovery links to the full public trip catalog");
         }
         if (group === "admin") {
           assert.ok(html.includes("Tổng quan"), "Admin portal renders Q04 dashboard");
@@ -158,11 +160,13 @@ try {
         }
       }
     }
-    for (const adminSubpath of ["/admin/audit", "/admin/settings"]) {
+    for (const adminSubpath of ["/admin/audit", "/admin/settings", "/admin/statistics", "/admin/expenses"]) {
       const sub = await browser.request(adminSubpath);
       assert.equal(sub.status, role === "Admin" ? 200 : 403, `${role}${adminSubpath}`);
       if (sub.status === 200) assert.match(sub.headers.get("cache-control"), /no-store/);
     }
+    const receiptsPortal = await browser.request("/staff/supplies/receipts");
+    assert.equal(receiptsPortal.status, role === "Admin" || role === "HRMgr" ? 200 : 403);
     sessions.set(role, browser);
   }
   const vnRevenueRes = await sessions.get("Admin").request("/api/admin/reports/revenue?from_date=2026-10-13&to_date=2026-10-13&group_by=day");
@@ -183,7 +187,10 @@ try {
   await customer.request("/api/auth/session", { method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ csrfToken: sessionCsrf.csrfToken, data: { user: { role: "Admin", auth_version: 999 } } }) });
   assert.equal((await (await customer.request("/api/account/me")).json()).data.role, "Customer");
-  assert.equal((await customer.request("/admin")).status, 403);
+  const deniedPortal = await customer.request("/admin");
+  assert.equal(deniedPortal.status, 403);
+  assert.match(deniedPortal.headers.get("content-type") ?? "", /text\/html/);
+  assert.match(await deniedPortal.text(), /Tài khoản này không có quyền truy cập/);
   const expired = new BrowserSession();
   expired.cookies.set("__Secure-next-auth.session-token", await encode({ secret: authSecret, maxAge: 8 * 60 * 60,
     token: { sub: String(users.get("Customer").user_id), role: "Customer", auth_version: 0,

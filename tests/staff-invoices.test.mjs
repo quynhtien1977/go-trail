@@ -212,6 +212,14 @@ describe("M01 staff invoices and ticket lookup (SCRUM-72)", () => {
     assert.equal(paidOnly.items[0].status, "Paid");
   });
 
+  test("invoices on archived trips stay readable by ID and leave the operational list", async () => {
+    await db.departure.update({ where: { departure_id: departure1.departure_id }, data: { is_demo: true } });
+    const current = await listStaffInvoices(db, adminUser);
+    assert.deepEqual(current.items.map(item => item.invoice_id), [invoice2.invoice_id]);
+    assert.equal((await readStaffInvoice(db, adminUser, invoice1.invoice_id)).invoice_id, invoice1.invoice_id);
+    assert.equal(await db.invoice.count(), 2);
+  });
+
   test("RouteMgr can read details of an invoice they are responsible for, but gets 404 for another manager's invoice", async () => {
     const ownDetail = await readStaffInvoice(db, routeMgr1, invoice1.invoice_id);
     assert.equal(ownDetail.invoice_id, invoice1.invoice_id);

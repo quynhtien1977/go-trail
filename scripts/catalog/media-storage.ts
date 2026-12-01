@@ -66,9 +66,8 @@ export function createMediaStorage(projectUrl: string, key: string, transport: t
     check((await readImage(response)).sha256 === expected, "Existing media object differs; no overwrite performed.");
     return true;
   }
-  async function resolve(url: string) {
-    const image = await readImage(await get(url, true));
-    const storage_path = `trips/assets/${image.sha256}.${image.extension}`;
+  async function ensureImage(folder: "trips" | "fleet" | "supplies", image: Awaited<ReturnType<typeof readImage>>) {
+    const storage_path = `${folder}/assets/${image.sha256}.${image.extension}`;
     if (!verified.has(storage_path)) {
       const publicUrl = `${base}/${storage_path}`;
       if (!await verify(publicUrl, image.sha256)) {
@@ -86,9 +85,9 @@ export function createMediaStorage(projectUrl: string, key: string, transport: t
     }
     return { sha256: image.sha256, storage_path };
   }
-  return { base, ensure(url: string) {
+  return { base, ensureImage, ensure(url: string) {
     sourceUrl(url);
-    if (!sources.has(url)) sources.set(url, resolve(url));
+    if (!sources.has(url)) sources.set(url, get(url, true).then(readImage).then(image => ensureImage("trips", image)));
     return sources.get(url)!;
   } };
 }

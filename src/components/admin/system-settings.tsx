@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { CircleAlert, CircleCheck } from "lucide-react";
 import { Notice, Spinner, buttonOutline, buttonYellow } from "@/components/accounts/ui-parts";
 import { cn } from "@/lib/utils";
+import { filterControlClass, filterToolbarClass } from "@/components/ui/filter-toolbar";
 import { AccountClientError } from "@/lib/customer-account-ui";
 import {
   SETTING_FIELDS, changedSettings, describeSettingFailure, minimumLeaders, settingValuesFrom, settingsClient, validateSetting,
@@ -88,8 +89,7 @@ export function SystemSettings({ rows }: { rows: readonly SettingRow[] }) {
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <form onSubmit={submit} noValidate aria-busy={busy} className="flex flex-col gap-6 rounded-[5px] border border-[#E0E0E0] bg-white p-4 sm:p-6 lg:col-span-8">
-          <h2 className="border-b border-[#E0E0E0] pb-4 text-lg font-bold">Tham số vận hành</h2>
+        <form onSubmit={submit} noValidate aria-busy={busy} className={cn(filterToolbarClass, "flex flex-col gap-6 sm:p-6 lg:col-span-8")}>
           <div className="flex flex-col gap-5">
             {SETTING_FIELDS.map((field) => {
               const error = errors[field.key];
@@ -105,8 +105,7 @@ export function SystemSettings({ rows }: { rows: readonly SettingRow[] }) {
                         setErrors((current) => ({ ...current, [field.key]: validateSetting(field, draft[field.key]) }));
                       }}
                       aria-invalid={error ? true : undefined} aria-describedby={`${id}-help${error ? ` ${id}-error` : ""}`}
-                      className={cn("h-11 w-full rounded-[5px] border bg-white pl-3 pr-16 text-sm tabular-nums outline-none focus:ring-2 disabled:bg-neutral-50",
-                        error ? "border-[#C62828] focus:ring-[#C62828]/15" : "border-[#E0E0E0] focus:border-[#186734] focus:ring-[#186734]/15")} />
+                      className={cn(filterControlClass, "pr-16 tabular-nums", error && "border-[#C62828]")} />
                     <span aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-[#5C636A]">{field.unit}</span>
                   </div>
                   {error && (
@@ -135,7 +134,7 @@ export function SystemSettings({ rows }: { rows: readonly SettingRow[] }) {
           <ul className="flex flex-col gap-3 text-sm text-[#4B5563]">
             <li className="flex gap-2.5"><Dot />Thời gian giữ ghế chỉ áp dụng cho lượt giữ ghế mới; hóa đơn đang chờ thanh toán giữ hạn cũ.</li>
             <li className="flex gap-2.5"><Dot />Số ghế tối đa được kiểm tra khi khách tạo hóa đơn.</li>
-            <li className="flex gap-2.5"><Dot />Tỷ lệ Leader được kiểm tra khi xác nhận chuyến và trước khi chuyến chạy. Không giảm được nếu có chuyến đã xác nhận hoặc đang chạy sẽ thiếu Leader.</li>
+            <li className="flex gap-2.5"><Dot />Khi giảm số khách mỗi Leader có thể phụ trách, các chuyến đã xác nhận hoặc đang chạy vẫn phải có đủ Leader.</li>
           </ul>
           {Number.isInteger(ratio) && ratio > 0 && (
             <p className="mt-4 rounded-[5px] border border-[#E0E0E0] bg-[#F8F9FA] p-3 text-xs text-[#5C636A]">

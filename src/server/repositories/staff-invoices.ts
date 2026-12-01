@@ -28,6 +28,7 @@ export type TicketFilters = {
 
 export async function pageStaffInvoices(db: DataClient, filters: InvoiceFilters) {
   const where: Prisma.InvoiceWhereInput = {
+    departure: { is_demo: false },
     ...(filters.responsibleUserId !== undefined ? { responsible_user_id: filters.responsibleUserId } : {}),
     ...(filters.status ? { status: filters.status } : {}),
     ...(filters.departureId ? { departure_id: filters.departureId } : {}),
@@ -148,7 +149,7 @@ export async function pageStaffTickets(db: DataClient, filters: TicketFilters) {
   const where: Prisma.InvoiceDetailWhereInput = {
     ...scopeCondition,
     ...(filters.ticketCode ? { ticket_code: filters.ticketCode } : {}),
-    ...(filters.departureId ? { invoice: { departure_id: filters.departureId } } : {}),
+    invoice: { departure: { is_demo: false }, ...(filters.departureId ? { departure_id: filters.departureId } : {}) },
     ...(filters.passengerPhone ? { passenger_phone: { contains: filters.passengerPhone } } : {}),
     ...(filters.passengerName ? { passenger_name: { contains: filters.passengerName, mode: "insensitive" } } : {}),
     ...(filters.checkInStatus ? { check_in_status: filters.checkInStatus } : {}),

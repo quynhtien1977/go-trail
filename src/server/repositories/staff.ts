@@ -21,21 +21,15 @@ export async function findStaffPage(db: DataClient, query: { staff_type?: StaffT
     skip: (query.page - 1) * query.pageSize, take: query.pageSize });
   return { items, totalItems: await db.staff.count({ where }) };
 }
-export async function insertUser(tx: Transaction, data: Prisma.UserUncheckedCreateInput) {
-  try {
-    return await tx.user.create({ data, select: { user_id: true } });
-  } catch (error) {
-    if (error && typeof error === "object" && "code" in error && error.code === "P2002") return null;
-    throw error;
-  }
-}
 export function insertStaff(tx: Transaction, data: Prisma.StaffUncheckedCreateInput) {
   return tx.staff.create({ data, select: staffSelect });
 }
 export function updateStaff(tx: Transaction, staffId: number, data: Prisma.StaffUncheckedUpdateInput) {
   return tx.staff.update({ where: { staff_id: staffId }, data, select: staffSelect });
 }
-export function findAssignedDepartureDates(db: DataClient, staffId: number, excludedStatuses: readonly DepartureStatus[]) {
-  return db.departureStaff.findMany({ where: { staff_id: staffId, departure: { status: { notIn: [...excludedStatuses] } } },
+export function findAssignedDepartureDates(db: DataClient, staffId: number, excludedStatuses: readonly DepartureStatus[],
+  excludeDemo: boolean) {
+  return db.departureStaff.findMany({ where: { staff_id: staffId,
+    departure: { status: { notIn: [...excludedStatuses] }, ...(excludeDemo ? { is_demo: false } : {}) } },
     select: { departure: { select: { departure_date: true } } } });
 }

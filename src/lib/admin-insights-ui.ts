@@ -5,6 +5,7 @@
 import type { Role } from "@/schemas/auth";
 import type { Page, TripSummaryDto } from "@/schemas/catalog";
 import { settingRanges } from "@/schemas/admin";
+import type { FinanceGroup, FinancePeriod, FinanceReport, QuarterlyRevenueReport } from "@/schemas/report";
 import { AccountClientError, ROLE_LABELS, STATUS_LABELS, formatCount, formatVnd, request, type AccountStatus } from "@/lib/customer-account-ui";
 
 export function isUnauthorizedError(cause: unknown): boolean {
@@ -179,8 +180,20 @@ function rangeParams(range: DateRange, extra: Record<string, string> = {}) {
   return new URLSearchParams({ from_date: range.from, to_date: range.to, ...extra });
 }
 export const dashboardClient = {
+  finance: (params: { year: number; group: FinanceGroup; period: FinancePeriod; startMonth: number; months: number; page: number }, signal?: AbortSignal) => {
+    const query = new URLSearchParams({ year: String(params.year), group_by: params.group, period: params.period, page: String(params.page) });
+    if (params.period === "month") {
+      query.set("start_month", String(params.startMonth));
+      query.set("months", String(params.months));
+    }
+    return request<FinanceReport>(`/api/admin/reports/finance?${query}`, signal);
+  },
   revenue: (range: DateRange, groupBy: "day" | "trip", signal?: AbortSignal) =>
     request<RevenueReport>(`/api/admin/reports/revenue?${rangeParams(range, { group_by: groupBy })}`, signal),
+  quarterly: (year: number, signal?: AbortSignal) => {
+    const query = new URLSearchParams({ year: String(year).padStart(4, "0") });
+    return request<QuarterlyRevenueReport>(`/api/admin/reports/revenue/quarterly?${query}`, signal);
+  },
   operations: (range: DateRange, signal?: AbortSignal) => request<StaffDashboard>(`/api/staff/dashboard?${rangeParams(range)}`, signal),
   trips: (signal?: AbortSignal) => request<Page<TripSummaryDto>>("/api/staff/trips?page=1&pageSize=50", signal),
 };
@@ -252,6 +265,9 @@ export const AUDIT_ACTION_LABELS = {
   SettingChanged: "Đổi cấu hình",
   RoleChanged: "Đổi vai trò",
   AccountStatusChanged: "Khóa / mở khóa tài khoản",
+  InternalAccountCreated: "Tạo tài khoản nội bộ",
+  InternalAccountUpdated: "Sửa thông tin tài khoản nội bộ",
+  InternalAccountDeleted: "Xóa mềm tài khoản nội bộ",
   LeaderAccountCreated: "Tạo tài khoản Leader",
   DepartureStatusChanged: "Đổi trạng thái chuyến",
   DepartureOwnerChanged: "Đổi người phụ trách chuyến",
@@ -260,6 +276,7 @@ export const AUDIT_ACTION_LABELS = {
   TripAvailabilityChanged: "Đổi trạng thái mở bán tuyến",
   VehicleStatusChanged: "Đổi trạng thái xe",
   MoneyRecorded: "Ghi nhận tiền",
+  StockReceiptChanged: "Cập nhật phiếu nhập kho",
   SupplyItemCreated: "Tạo vật tư",
   SupplyItemUpdated: "Sửa vật tư",
   SupplyReceived: "Nhập kho vật tư",
@@ -272,11 +289,11 @@ export const AUDIT_ACTIONS = Object.keys(AUDIT_ACTION_LABELS) as AuditAction[];
 export const AUDIT_TABLE_LABELS = {
   users: "Tài khoản", departures: "Chuyến", trips: "Tuyến", vehicles: "Xe", payments: "Thanh toán",
   refunds: "Hoàn tiền", departure_costs: "Chi phí chuyến", vehicle_maintenance: "Bảo dưỡng xe",
-  supply_items: "Vật tư", supply_transactions: "Phiếu kho", system_settings: "Cấu hình",
+  supply_items: "Vật tư", supply_transactions: "Sổ kho", stock_receipts: "Phiếu nhập kho", system_settings: "Cấu hình",
 } as const;
 export type AuditTable = keyof typeof AUDIT_TABLE_LABELS;
 export const AUDIT_TABLE_FILTERS: readonly AuditTable[] = [
-  "users", "departures", "trips", "vehicles", "payments", "supply_items", "supply_transactions", "system_settings",
+  "users", "departures", "trips", "vehicles", "payments", "supply_items", "supply_transactions", "stock_receipts", "system_settings",
 ];
 
 const SETTING_LABELS: Record<string, string> = Object.fromEntries(SETTING_FIELDS.map((field) => [field.key, field.label]));
@@ -320,6 +337,14 @@ export function describeAuditChange(item: Pick<AuditItem, "action" | "event">): 
       return pair(label(ROLE_LABELS, event.from), label(ROLE_LABELS, event.to));
     case "AccountStatusChanged":
       return pair(label(STATUS_LABELS as Record<AccountStatus, string>, event.from), label(STATUS_LABELS as Record<AccountStatus, string>, event.to));
+    case "InternalAccountCreated":
+    case "InternalAccountDeleted":
+      return { summary: `${auditActionLabel(item.action)} · ${label(ROLE_LABELS, event.role)}` };
+    case "InternalAccountUpdated": {
+      const fields = { email: "Email", full_name: "Họ và tên", phone: "Số điện thoại" };
+      const updated = Array.isArray(event.fields) ? event.fields.map((field) => fields[field as keyof typeof fields]).filter(Boolean) : [];
+      return { summary: updated.join(", ") || auditActionLabel(item.action) };
+    }
     case "DepartureStatusChanged": {
       const change = pair(label(DEPARTURE_STATUS_LABELS, event.from), label(DEPARTURE_STATUS_LABELS, event.to));
       if (event.source !== "cron") return change;
@@ -338,6 +363,9 @@ export function describeAuditChange(item: Pick<AuditItem, "action" | "event">): 
       return { after: formatVnd(asString(event.base_price)), summary: `Giá gốc ${formatVnd(asString(event.base_price))}` };
     case "MoneyRecorded":
       return { after: formatVnd(asString(event.amount)), summary: formatVnd(asString(event.amount)) };
+    case "StockReceiptChanged":
+      return { summary: label({ created: "Lập phiếu", edited: "Sửa phiếu", submitted: "Gửi duyệt",
+        returned: "Trả về bổ sung", posted: "Duyệt nhập kho" }, event.change) };
     case "SupplyReceived":
       return { after: `+${formatCount(Number(event.quantity ?? 0))}`, summary: `+${formatCount(Number(event.quantity ?? 0))} · Vật tư #${asString(event.item_id)}` };
     case "SupplyIssued":

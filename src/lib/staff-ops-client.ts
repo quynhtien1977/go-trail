@@ -1,8 +1,9 @@
 import type { Page } from "@/schemas/catalog";
 import type { MaintenanceDto, SeatDto, VehicleDto, VehicleSummaryDto, vehicleStatuses } from "@/schemas/fleet";
 import type { StaffDto, staffStatuses, staffTypes } from "@/schemas/staff";
-import type { ManagedDepartureDto, departureStatuses } from "@/schemas/departure";
+import type { DepartureOptionDto, ManagedDepartureDto, departureStatuses } from "@/schemas/departure";
 import type { AssignmentDto } from "@/schemas/assignment";
+import type { CreateSupplyItemInput, DepartureSupplySummaryDto, MovementInput, SupplyCategory, SupplyItemDto, SupplyTransactionDto, UpdateSupplyItemInput } from "@/schemas/inventory";
 
 // Client for the Staff operations portal (O01-O05). Every rule is enforced on the server;
 // the UI only mirrors it to explain failures before and after a request.
@@ -64,9 +65,9 @@ export const fleetApi = {
   list: (query: { page?: number; pageSize?: number; status?: VehicleStatus }) =>
     get<Page<VehicleSummaryDto>>("/api/staff/vehicles", query),
   read: (id: number) => get<VehicleDto>(`/api/staff/vehicles/${id}`),
-  create: (input: { plate_number: string; vehicle_type: string; seats: SeatInput[] }) =>
+  create: (input: { plate_number: string; vehicle_type: string; seats: SeatInput[]; image_url?: string | null }) =>
     post<VehicleDto>("/api/staff/vehicles", input),
-  update: (id: number, input: { plate_number?: string; vehicle_type?: string; status?: VehicleStatus }) =>
+  update: (id: number, input: { plate_number?: string; vehicle_type?: string; status?: VehicleStatus; image_url?: string | null }) =>
     patch<VehicleDto>(`/api/staff/vehicles/${id}`, input),
   deactivate: (id: number) => del<VehicleDto>(`/api/staff/vehicles/${id}`),
   addSeat: (id: number, input: SeatInput) => post<SeatDto>(`/api/staff/vehicles/${id}/seats`, input),
@@ -108,6 +109,12 @@ export type DepartureInput = {
 };
 
 export const departureApi = {
+  options: (query: { page?: number; pageSize?: number; status?: DepartureStatus }) =>
+    get<Page<DepartureOptionDto>>("/api/staff/departures", query),
+  async leaderOptions(): Promise<DepartureOptionDto[]> {
+    const rows = await get<(Omit<DepartureOptionDto, "trip_name"> & { trip: { name: string } })[]>("/api/leader/departures");
+    return rows.map(({ departure_id, departure_date, status, trip }) => ({ departure_id, departure_date, status, trip_name: trip.name }));
+  },
   list: (tripId: number, query: { page?: number; pageSize?: number; status?: DepartureStatus }) =>
     get<Page<ManagedDepartureDto>>(`/api/staff/trips/${tripId}/departures`, query),
   read: (id: number) => get<ManagedDepartureDto>(`/api/staff/departures/${id}`),
@@ -130,6 +137,16 @@ export const assignmentApi = {
     post<AssignmentDto>(`/api/staff/departures/${departureId}/staff`, input),
   unassignStaff: (departureId: number, assignmentId: number) =>
     del<AssignmentDto>(`/api/staff/departures/${departureId}/staff/${assignmentId}`),
+};
+
+export const supplyApi = {
+  list: (query: { page?: number; pageSize?: number; category?: SupplyCategory; is_active?: "true" | "false" }) =>
+    get<Page<SupplyItemDto>>("/api/staff/supplies", query),
+  save: (itemId: number | null, input: CreateSupplyItemInput | UpdateSupplyItemInput) => itemId !== null
+    ? patch<SupplyItemDto>(`/api/staff/supplies/${itemId}`, input) : post<SupplyItemDto>("/api/staff/supplies", input),
+  forDeparture: (id: number) => get<DepartureSupplySummaryDto>(`/api/staff/departures/${id}/supplies`),
+  move: (id: number, operation: "issue" | "return", input: MovementInput) =>
+    post<SupplyTransactionDto>(`/api/staff/departures/${id}/supplies/${operation}`, input),
 };
 
 // ---------------------------------------------------------------------------

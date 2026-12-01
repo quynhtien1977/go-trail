@@ -18,6 +18,10 @@ export const updateDepartureSchema = z.strictObject({ ...fields, status: z.enum(
   .refine((value) => Object.values(value).some((item) => item !== undefined));
 export const departureQuerySchema = pageQuerySchema.extend({ status: z.enum(departureStatuses).optional() });
 
+export type DepartureOptionDto = {
+  departure_id: number; departure_date: string; trip_name: string; status: (typeof departureStatuses)[number];
+};
+
 export type ManagedDepartureDto = {
   departure_id: number; trip_id: number; departure_date: string; booking_deadline: string; min_passengers: number;
   price_override: string | null; price: string; status: (typeof departureStatuses)[number]; is_demo: boolean;

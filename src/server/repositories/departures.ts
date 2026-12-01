@@ -46,11 +46,20 @@ export function createDeparture(tx: Transaction, data: Prisma.DepartureUnchecked
   return tx.departure.create({ data, select: departureSelect });
 }
 export async function pageDepartures(db: DataClient, tripId: number, query: { status?: DepartureStatus; page: number; pageSize: number }) {
-  const where = { trip_id: tripId, ...(query.status ? { status: query.status } : {}) };
+  const where = { trip_id: tripId, is_demo: false, ...(query.status ? { status: query.status } : {}) };
   const rows = await db.departure.findMany({ where, select: departureSelect,
     orderBy: [{ departure_date: "asc" }, { departure_id: "asc" }], skip: (query.page - 1) * query.pageSize, take: query.pageSize });
   const totalItems = await db.departure.count({ where });
   return { rows, totalItems };
+}
+
+export async function pageDepartureOptions(db: DataClient, query: { status?: DepartureStatus; page: number; pageSize: number }, owner?: number) {
+  const where = { is_demo: false, ...(query.status ? { status: query.status } : {}), ...(owner !== undefined ? { invoice_owner_user_id: owner } : {}) };
+  const rows = await db.departure.findMany({
+    where, select: { departure_id: true, departure_date: true, status: true, trip: { select: { name: true } } },
+    orderBy: [{ departure_date: "desc" }, { departure_id: "asc" }], skip: (query.page - 1) * query.pageSize, take: query.pageSize,
+  });
+  return { rows, totalItems: await db.departure.count({ where }) };
 }
 export function countResources(db: DataClient, departureId: number) {
   return db.departureVehicle.count({ where: { departure_id: departureId } });

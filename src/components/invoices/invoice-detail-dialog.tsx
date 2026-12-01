@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import { Printer, X } from "lucide-react";
+import { Printer } from "lucide-react";
+import { Drawer } from "@/components/accounts/ui-parts";
 import { formatVietnamDateTime, formatVnd } from "@/lib/catalog-client";
 import {
   describeInvoicePaymentAndCheckIn,
@@ -97,69 +97,15 @@ export function InvoiceDetailDialog({
   onSelectDeparture?: (departureId: number) => void;
   onSelectCustomer?: (customerId: number, customerName: string) => void;
 }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const snapshot = invoice
-    ? formatResponsibleStaffSnapshot(invoice)
-    : null;
-
-  useEffect(() => {
-    const element = dialogRef.current;
-    element?.showModal();
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      element?.close();
-      document.body.style.overflow = previousOverflow;
-    };
-  }, []);
+  const snapshot = invoice ? formatResponsibleStaffSnapshot(invoice) : null;
+  const title = invoice ? `Hóa đơn #${invoice.invoiceId}${invoice.paymentCode ? ` · ${invoice.paymentCode}` : ""}` : "Chi tiết hóa đơn";
 
   return (
-    <dialog
-      ref={dialogRef}
-      aria-labelledby="invoice-detail-dialog-title"
-      onClose={() => {
-        if (!dialogRef.current?.open) onClose();
-      }}
-      className="fixed inset-0 m-auto max-h-[92dvh] w-[calc(100%_-_1rem)] max-w-3xl overflow-y-auto rounded-[8px] border border-neutral-300 bg-white p-0 text-[#212529] shadow-xl backdrop:bg-black/60 print:max-h-none print:overflow-visible print:border-0 print:shadow-none"
-    >
-      <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-[#E0E0E0] bg-white px-4 py-3 sm:px-6 sm:py-4">
-        <div className="min-w-0">
-          <p className="text-xs font-semibold text-[#186734]">Phiếu thông tin hóa đơn và vé</p>
-          <h2 id="invoice-detail-dialog-title" className="mt-1 text-lg font-bold sm:text-xl">
-            {invoice ? (
-              <>
-                Hóa đơn #{invoice.invoiceId}
-                {invoice.paymentCode ? ` · ${invoice.paymentCode}` : ""}
-              </>
-            ) : (
-              "Chi tiết hóa đơn"
-            )}
-          </h2>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-2 print:hidden">
-          {invoice && (
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="hidden min-h-11 items-center justify-center gap-2 rounded-[5px] bg-[#FEBB02] px-4 text-sm font-bold text-black hover:bg-[#E5A800] sm:inline-flex"
-            >
-              <Printer aria-hidden="true" className="size-4" />
-              In phiếu hóa đơn
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Đóng chi tiết hóa đơn"
-            className="flex size-11 shrink-0 items-center justify-center rounded-[5px] border border-[#6B7280] bg-white text-[#212529] hover:bg-neutral-50"
-          >
-            <X aria-hidden="true" className="size-5" />
-          </button>
-        </div>
-      </div>
-
-      <div className="p-4 sm:p-6">
+    <Drawer title={title} onClose={onClose}
+      footer={invoice && <button type="button" onClick={() => window.print()}
+        className="inline-flex min-h-11 items-center gap-2 rounded-[5px] border border-neutral-300 px-4 text-sm font-semibold hover:bg-neutral-50">
+        <Printer aria-hidden="true" className="size-4" /> In phiếu hóa đơn
+      </button>}>
         {!invoice ? (
           loading ? (
             <p role="status" className="py-12 text-center text-sm text-[#5C636A]">
@@ -183,17 +129,6 @@ export function InvoiceDetailDialog({
           )
         ) : (
           <>
-        <div className="mb-4 sm:hidden print:hidden">
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-[5px] bg-[#FEBB02] px-4 text-sm font-bold text-black hover:bg-[#E5A800]"
-          >
-            <Printer aria-hidden="true" className="size-4" />
-            In phiếu hóa đơn
-          </button>
-        </div>
-
         {/* Summary fields */}
       <div className="grid gap-4 border-b border-[#E0E0E0] pb-5 text-sm sm:grid-cols-2">
         <div className="space-y-3">
@@ -389,7 +324,6 @@ export function InvoiceDetailDialog({
       </div>
           </>
         )}
-      </div>
-    </dialog>
+    </Drawer>
   );
 }

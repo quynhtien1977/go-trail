@@ -158,10 +158,7 @@ export function Footer() {
         </div>
       </footer>
 
-      {/* =========================================================================
-          NÚT NỔI ZALO & MESSENGER (BOTTOM 92px VÀ 20px, RIGHT 20px, 60x60)
-          ========================================================================= */}
-      <div className="fixed z-50 right-5 bottom-[92px] w-[50px] md:w-[60px] h-[50px] md:h-[60px] transition-transform hover:scale-110">
+      <div className="fixed right-5 bottom-[76px] z-50 hidden size-12 transition-transform hover:scale-105 lg:block">
         <a
           href="https://zalo.me/0972699242"
           target="_blank"
@@ -173,15 +170,15 @@ export function Footer() {
         </a>
       </div>
 
-      <div className="fixed z-50 right-5 bottom-5 w-[50px] md:w-[60px] h-[50px] md:h-[60px] transition-transform hover:scale-110">
+      <div className="fixed right-5 bottom-5 z-50 hidden size-12 transition-transform hover:scale-105 lg:block">
         <a
           href="https://www.facebook.com/tienan.nguyen.33821/"
           target="_blank"
           rel="noopener noreferrer"
-          title="Tư vấn qua Facebook Messenger"
+          title="Liên hệ qua Facebook"
           className="block w-full h-full drop-shadow-xl"
         >
-          <img src="/ref/ist-messenger.svg" alt="Messenger" className="w-full h-full" />
+          <img src="/ref/ist-messenger.svg" alt="Facebook" className="w-full h-full" />
         </a>
       </div>
     </>

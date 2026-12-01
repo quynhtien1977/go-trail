@@ -1,12 +1,16 @@
 import type { ReactNode } from "react";
+import { BackLink } from "@/components/ui/back-link";
 import { Navbar } from "@/components/ui/navbar";
 
 export function AuthShell({ children }: { children: ReactNode }) {
   return (
-    <div className="flex min-h-dvh flex-col bg-[#fafaf8] text-zinc-900">
+    <div className="flex min-h-dvh flex-col bg-white text-zinc-900">
       <Navbar />
-      <main className="flex flex-1 flex-col items-center px-5 pb-16 pt-[146px] sm:px-8 sm:pb-20 sm:pt-[166px]">
-        <div className="w-full max-w-[420px]">{children}</div>
+      <main className="flex flex-1 flex-col items-center px-5 pb-10 pt-[126px] sm:px-8 sm:pb-14 sm:pt-[144px]">
+        <div className="w-full max-w-md">
+          <BackLink href="/" className="mb-2">Về trang chủ</BackLink>
+          {children}
+        </div>
       </main>
       <footer className="px-5 py-6 text-center text-xs leading-6 text-zinc-500">
         Go Trail · Cần hỗ trợ?{" "}

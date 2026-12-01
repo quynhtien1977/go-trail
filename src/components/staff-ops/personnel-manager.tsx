@@ -28,7 +28,7 @@ const statusOptions = [
 
 export function PersonnelManager() {
   const [type, setType] = useState<"" | StaffType>("");
-  const [status, setStatus] = useState<"" | StaffStatus>("");
+  const [status, setStatus] = useState<"" | StaffStatus>("Active");
   const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<StaffDto | null>(null);
@@ -56,7 +56,6 @@ export function PersonnelManager() {
     <Panel className="space-y-5">
       <SectionHeader
         title="Nhân sự đi tour"
-        description="Hồ sơ tài xế, phụ xe và Leader. Tài khoản đăng nhập chỉ được cấp cho Leader và được tạo cùng lúc với hồ sơ."
         actions={<>
           <RefreshButton onClick={staff.reload} loading={staff.loading} label="Làm mới danh sách nhân sự" />
           <Button type="button" variant="brand" onClick={() => setCreating(true)}><Plus /> Thêm nhân sự</Button>

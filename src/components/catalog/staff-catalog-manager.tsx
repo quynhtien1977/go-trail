@@ -520,12 +520,9 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
       {/* Header and Actions */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h3 className="text-lg font-black text-neutral-900 uppercase">
-            Quản lý Danh mục Tuyến Trekking ({totalTripsCount})
+          <h3 className="text-lg font-bold text-neutral-900">
+            Tuyến trekking{tripPagination && ` (${totalTripsCount})`}
           </h3>
-          <p className="text-xs text-neutral-500 mt-0.5">
-            Xem, thêm mới, sửa thông tin, tạm ẩn hoặc mở lại tuyến dã ngoại và các điểm đón xe bus.
-          </p>
         </div>
 
         <div className="flex items-center gap-2">
@@ -635,7 +632,7 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
                     <td className="py-3 px-4 text-neutral-700">{trip.city}</td>
                     <td className="py-3 px-4 text-neutral-700">{parseFloat(trip.length_km)} km</td>
                     <td className="py-3 px-4 text-neutral-700">
-                      {trip.peak_height_m ? `${trip.peak_height_m}m` : "-"}
+                      {trip.peak_height_m !== null ? `${trip.peak_height_m} m` : "Chưa có dữ liệu"}
                     </td>
                     <td className="py-3 px-4 font-black text-neutral-900">{formatVnd(trip.base_price)}</td>
                     <td className="py-3 px-4">
@@ -654,11 +651,11 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
                         <button
                           type="button"
                           onClick={() => handleOpenPickups(trip)}
-                          className="p-1.5 rounded-lg border border-neutral-200 hover:bg-neutral-100 text-neutral-700 transition-colors"
+                          className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-[5px] border border-neutral-200 px-2 text-xs font-semibold text-neutral-700 transition-colors hover:bg-neutral-100"
                           title="Quản lý điểm đón"
                           aria-label={`Quản lý điểm đón tuyến ${trip.name}`}
                         >
-                          <Bus className="w-3.5 h-3.5" />
+                          <Bus aria-hidden="true" className="size-3.5" /> Điểm đón
                         </button>
 
                         <button
@@ -667,18 +664,18 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
                             lastTriggerRef.current = (document.activeElement as HTMLElement) || null;
                             setEditingTrip(trip);
                           }}
-                          className="p-1.5 rounded-lg border border-neutral-200 hover:bg-neutral-100 text-neutral-700 transition-colors"
+                          className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-[5px] border border-neutral-200 px-2 text-xs font-semibold text-neutral-700 transition-colors hover:bg-neutral-100"
                           title="Sửa tuyến"
                           aria-label={`Sửa tuyến ${trip.name}`}
                         >
-                          <Edit className="w-3.5 h-3.5" />
+                          <Edit aria-hidden="true" className="size-3.5" /> Sửa
                         </button>
 
                         <button
                           type="button"
                           onClick={() => handleToggleTripActive(trip)}
                           disabled={isPending}
-                          className={`p-1.5 rounded-lg border text-xs font-bold transition-colors ${
+                          className={`inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-[5px] border px-2 text-xs font-semibold transition-colors ${
                             trip.is_active
                               ? "border-amber-200 text-amber-700 hover:bg-amber-50"
                               : "border-emerald-200 text-emerald-700 hover:bg-emerald-50"
@@ -686,7 +683,8 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
                           title={trip.is_active ? "Tạm ẩn tuyến" : "Mở lại tuyến"}
                           aria-label={trip.is_active ? `Tạm ẩn tuyến ${trip.name}` : `Mở lại tuyến ${trip.name}`}
                         >
-                          {trip.is_active ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                          {trip.is_active ? <><EyeOff aria-hidden="true" className="size-3.5" /> Tạm ẩn</>
+                            : <><Eye aria-hidden="true" className="size-3.5" /> Mở lại</>}
                         </button>
                       </div>
                     </td>
