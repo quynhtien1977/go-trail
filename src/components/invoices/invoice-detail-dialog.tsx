@@ -1,5 +1,7 @@
 "use client";
 
+import { FareLines } from "@/components/booking/fare-lines";
+
 import { Printer } from "lucide-react";
 import { Drawer } from "@/components/accounts/ui-parts";
 import { formatVietnamDateTime, formatVnd } from "@/lib/catalog-client";
@@ -144,6 +146,7 @@ export function InvoiceDetailDialog({
             <p className="mt-1 font-mono text-lg font-bold text-[#212529]">
               {formatVnd(invoice.totalAmount)}
             </p>
+            {invoice.fareBreakdown && <dl className="mt-2 border-t border-neutral-200"><FareLines fare={invoice.fareBreakdown} /></dl>}
           </div>
 
           <div>

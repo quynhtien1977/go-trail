@@ -149,9 +149,8 @@ function AdminDashboardView({ actorKey, reportUnauthorized }: { actorKey: string
             <AlertCard tone={data.daily.totals.needs_review_count > 0 ? "warning" : "ok"} icon="review"
               title={data.daily.totals.needs_review_count > 0 ? `${data.daily.totals.needs_review_count} thanh toán cần rà soát` : "Không có thanh toán cần rà soát"}
               text={data.daily.totals.needs_review_count > 0
-                ? `Tổng ${formatMoney(data.daily.totals.needs_review_amount)} chưa khớp hóa đơn trong kỳ, cần đối soát thủ công.`
-                : "Mọi khoản chuyển khoản trong kỳ đã khớp hóa đơn."}
-              href="/admin/reconciliation" action="Mở đối soát" />
+                ? `Tổng ${formatMoney(data.daily.totals.needs_review_amount)} chưa được xác nhận thanh toán trong kỳ.`
+                : "Mọi khoản chuyển khoản trong kỳ đã khớp hóa đơn."} />
             <AlertCard tone={(data.operations.warehouse_low_stock_now?.items.length ?? 0) > 0 ? "danger" : "ok"} icon="stock"
               title={(data.operations.warehouse_low_stock_now?.items.length ?? 0) > 0
                 ? `${data.operations.warehouse_low_stock_now!.items.length}${data.operations.warehouse_low_stock_now!.next_cursor ? "+" : ""} vật tư sắp hết`
@@ -333,7 +332,7 @@ function Kpi({ label, value, helper, accent }: { label: string; value: string; h
 }
 
 function AlertCard({ tone, icon, title, text, href, action }: {
-  tone: "warning" | "danger" | "ok"; icon: "review" | "stock"; title: string; text: string; href: string; action: string;
+  tone: "warning" | "danger" | "ok"; icon: "review" | "stock"; title: string; text: string; href?: string; action?: string;
 }) {
   const Icon = icon === "stock" ? PackageX : tone === "warning" ? AlertTriangle : CircleAlert;
   return (
@@ -349,9 +348,9 @@ function AlertCard({ tone, icon, title, text, href, action }: {
           <p className="mt-1 text-xs text-[#5C636A]">{text}</p>
         </div>
       </div>
-      <div className="mt-4 flex justify-end border-t border-[#E0E0E0] pt-3">
+      {href && action && <div className="mt-4 flex justify-end border-t border-[#E0E0E0] pt-3">
         <Link href={href} className={cn(buttonOutline, smallButton)}>{action}</Link>
-      </div>
+      </div>}
     </div>
   );
 }

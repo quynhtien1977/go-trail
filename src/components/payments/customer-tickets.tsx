@@ -20,7 +20,7 @@ const dateOptions: Intl.DateTimeFormatOptions = { day: "2-digit", month: "2-digi
 // Reads P04 /api/account/tickets by default; tests may inject another source.
 export function CustomerTickets({ source = customerTicketSource }: { source?: PrivatePageSource<TicketView> }) {
   const session = useSession();
-  const identity = privateReadScope("tickets", session.status, session.data?.user);
+  const identity = privateReadScope(session.status, session.data?.user);
   return <CustomerTicketsWorkspace key={`${session.status}:${identity}`} source={source} />;
 }
 
@@ -31,7 +31,7 @@ function CustomerTicketsWorkspace({ source }: { source?: PrivatePageSource<Ticke
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [invoiceId, setInvoiceId] = useState("");
   const [lookupError, setLookupError] = useState("");
-  const read = usePrivatePage("tickets", source, { page, filter, query: "" });
+  const read = usePrivatePage(source, { page, filter, query: "" });
   if (read.data && page > Math.max(1, read.data.totalPages)) {
     setPage(Math.max(1, read.data.totalPages));
     setSelectedId(null);
@@ -53,7 +53,7 @@ function CustomerTicketsWorkspace({ source }: { source?: PrivatePageSource<Ticke
     <Link href="/account" className="inline-flex min-h-11 items-center text-sm font-semibold text-[#186734] underline underline-offset-4">← Tài khoản của tôi</Link>
     <div className="flex flex-wrap items-start justify-between gap-4"><div><p className="text-sm font-semibold text-[#186734]">Go-Trail · Chuyến đi của bạn</p><h1 className="mt-2 text-2xl font-bold sm:text-3xl">Vé của tôi</h1><p className="mt-2 max-w-xl text-sm leading-6 text-[#5C636A]">Xem vé, điểm đón và mã QR đã được hệ thống phát hành. Trạng thái thanh toán được xác nhận trên hóa đơn.</p></div><button type="button" onClick={read.refresh} disabled={!source || !canBrowse} className={control}>Cập nhật vé</button></div>
     <div className="flex flex-wrap items-center justify-between gap-3 border-y border-neutral-300 py-4"><label htmlFor="ticket-filter" className="text-sm font-semibold">Trạng thái vé</label><select id="ticket-filter" value={filter} disabled={!source || read.phase === "loading"} onChange={event => { setFilter(event.target.value); setPage(1); setSelectedId(null); }} className={control}><option value="all">Tất cả</option><option value="valid">Vé hợp lệ</option><option value="pending">Chờ thanh toán / phát hành</option><option value="expired">Hết hạn / không còn hiệu lực</option></select>{read.data && <p className="text-sm text-[#5C636A]">{read.data.totalItems} vé theo bộ lọc</p>}</div>
-    <PrivateReadNotice phase={read.phase} kind="tickets" onRetry={read.refresh} />
+    <PrivateReadNotice phase={read.phase} onRetry={read.refresh} />
     {read.data && (read.data.items.length ? <ul className="grid gap-4 md:grid-cols-2">
       {read.data.items.map(ticket => <li key={ticket.id} className={`min-w-0 rounded-[8px] border border-neutral-300 bg-white p-4 sm:p-5 ${recordRowClass}`}
         onClick={openRecordFromRow}>

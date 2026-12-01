@@ -31,7 +31,7 @@ const closedStatuses: DepartureStatus[] = ["Ended", "Cancelled", "Rescheduled"];
 // Running -> Ended belongs to the Leader flow (L02).
 const transitions: Partial<Record<DepartureStatus, { to: DepartureStatus; label: string; confirm: string; hint: string }>> = {
   Draft: {
-    to: "Open", label: "Mở bán", confirm: "Mở bán chuyến này? Sau khi mở bán sẽ không sửa được lịch, giá và điểm đón.",
+    to: "Open", label: "Mở bán", confirm: "Mở bán chuyến này? Lịch và điểm đón được khóa khi chuyến mở bán.",
     hint: "Điều kiện mở bán: có RouteMgr đang hoạt động phụ trách hóa đơn, ít nhất 1 điểm đón đang hoạt động, ít nhất 1 xe Sẵn sàng đã sinh đủ ghế và hạn đặt vé chưa qua.",
   },
   Open: {
@@ -137,8 +137,8 @@ function TripDepartures({ actorRole, canAssign }: { actorRole: Role; canAssign: 
       {trips.error && tripPage > 1 && <Button type="button" variant="outline" size="sm"
         onClick={() => { setTripPage(tripPage - 1); setTripId(null); setPage(1); }}>Trang trước</Button>}
 
-      {form && selectedTripId !== null && (
-        <DepartureFormDrawer key={form.mode === "edit" ? form.departure.departure_id : "create"} tripId={selectedTripId} actorRole={actorRole}
+      {form && selectedTrip && (
+        <DepartureFormDrawer key={form.mode === "edit" ? form.departure.departure_id : "create"} tripId={selectedTrip.trip_id} actorRole={actorRole}
           departure={form.mode === "edit" ? form.departure : null} onClose={() => setForm(null)}
           onSaved={(departure, created) => {
             setForm(null);
@@ -192,7 +192,7 @@ function DepartureCard({ departure, actorRole, onDetail, onEdit }: {
       <div className="flex flex-wrap justify-end gap-2">
         {canEditDeparture(departure, actorRole) && (
           <Button type="button" variant="outline" size="sm" onClick={onEdit}>
-            {departure.status === "Draft" ? "Sửa nháp" : "Đổi người phụ trách"}
+            {departure.status === "Draft" ? "Sửa nháp" : departure.status === "Open" ? "Giá riêng và phụ trách" : "Đổi người phụ trách"}
           </Button>
         )}
         <Button type="button" variant="outline" size="sm" data-record onClick={onDetail}>Chi tiết, phân công & trạng thái</Button>
@@ -282,7 +282,7 @@ function DepartureDetailDrawer({ departureId, actorRole, canAssign, onClose, onC
                   )}
                   {canEditDeparture(data, actorRole) && (
                     <Button type="button" variant="outline" onClick={() => onEdit(data)}>
-                      {data.status === "Draft" ? "Sửa nháp" : "Đổi người phụ trách"}
+                      {data.status === "Draft" ? "Sửa nháp" : data.status === "Open" ? "Giá riêng và phụ trách" : "Đổi người phụ trách"}
                     </Button>
                   )}
                 </div>
@@ -323,13 +323,15 @@ function DepartureFormDrawer({ tripId, actorRole, departure, onClose, onSaved }:
   onSaved: (departure: ManagedDepartureDto, created: boolean) => void;
 }) {
   const ownerOnly = departure !== null && departure.status !== "Draft";
+  const canEditOpenPrice = departure?.status === "Open" && actorRole === "Admin";
+  const ownerRequired = !departure || (ownerOnly && !canEditOpenPrice);
   const [pickupPage, setPickupPage] = useState(1);
   const pickups = useResource(ownerOnly ? null : `form-pickups:${tripId}:${pickupPage}`,
     () => fetchStaffPickupsPage(tripId, { page: pickupPage, pageSize: PAGE_SIZE }));
   const [departureDate, setDepartureDate] = useState(departure ? toVietnamLocalInput(departure.departure_date) : "");
   const [deadline, setDeadline] = useState(departure ? toVietnamLocalInput(departure.booking_deadline) : "");
   const [minPassengers, setMinPassengers] = useState(String(departure?.min_passengers ?? 10));
-  const [priceOverride, setPriceOverride] = useState(departure?.price_override ?? "");
+  const [priceOverride, setPriceOverride] = useState(departure?.price_override ?? null);
   const [owner, setOwner] = useState(departure?.invoice_owner ? String(departure.invoice_owner.user_id) : "");
   const [schedule, setSchedule] = useState<Record<number, string>>(() =>
     Object.fromEntries((departure?.pickups ?? []).map((item) => [item.pickup_id, toVietnamLocalInput(item.pickup_time)])));
@@ -343,15 +345,22 @@ function DepartureFormDrawer({ tripId, actorRole, departure, onClose, onSaved }:
     setBusy(true);
     setError(null);
     try {
+      const price = priceOverride?.trim() || null;
       if (ownerOnly) {
-        onSaved(await departureApi.update(departure.departure_id, { invoice_owner_user_id: Number(owner) }), false);
+        const changedOwner = !!owner && Number(owner) !== departure.invoice_owner?.user_id;
+        const changedPrice = canEditOpenPrice && price !== departure.price_override;
+        if (!changedOwner && !changedPrice) { onClose(); return; }
+        onSaved(await departureApi.update(departure.departure_id, {
+          ...(changedOwner ? { invoice_owner_user_id: Number(owner) } : {}),
+          ...(changedPrice ? { price_override: price } : {}),
+        }), false);
         return;
       }
       const input: DepartureInput = {
         departure_date: fromVietnamLocalInput(departureDate),
         booking_deadline: fromVietnamLocalInput(deadline),
         min_passengers: Number(minPassengers),
-        price_override: priceOverride.trim() ? priceOverride.trim() : null,
+        ...(price !== (departure?.price_override ?? null) ? { price_override: price } : {}),
         pickups: buildPickupSchedule(schedule),
         ...(isAdmin && owner ? { invoice_owner_user_id: Number(owner) } : {}),
       };
@@ -372,7 +381,7 @@ function DepartureFormDrawer({ tripId, actorRole, departure, onClose, onSaved }:
     }
   }
 
-  const title = ownerOnly ? `Đổi người phụ trách — chuyến #${departure.departure_id}` : departure ? `Sửa chuyến nháp #${departure.departure_id}` : "Tạo chuyến nháp";
+  const title = ownerOnly ? `Sửa chuyến #${departure.departure_id}` : departure ? `Sửa chuyến nháp #${departure.departure_id}` : "Tạo chuyến nháp";
   const activePickups = (pickups.data?.items ?? []).filter((item) => item.is_active || item.pickup_id in schedule);
 
   return (
@@ -384,6 +393,8 @@ function DepartureFormDrawer({ tripId, actorRole, departure, onClose, onSaved }:
           : "Hạn đặt vé phải ở tương lai và không sau giờ khởi hành; giờ đón phải sau hạn đặt vé và cách giờ khởi hành không quá 24 giờ. Đổi ngày khởi hành cần bỏ xe đã gán trước." } : null}
           onClose={() => setError(null)} />
 
+        {canEditOpenPrice && <Input id="dep-price" label="Giá riêng của chuyến (VNĐ)" inputMode="numeric" pattern="0|[1-9][0-9]{0,13}" value={priceOverride ?? ""}
+          onChange={event => setPriceOverride(event.target.value)} helperText="Để trống để dùng giá gốc của tuyến." />}
         {!ownerOnly && (
           <>
             <div className="grid gap-3 sm:grid-cols-2">
@@ -393,8 +404,8 @@ function DepartureFormDrawer({ tripId, actorRole, departure, onClose, onSaved }:
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <Input id="dep-min" label="Số khách tối thiểu" type="number" min={1} max={200} required value={minPassengers} onChange={(event) => setMinPassengers(event.target.value)} />
-              <Input id="dep-price" label="Giá riêng (VND)" inputMode="numeric" pattern="0|[1-9][0-9]{0,13}" value={priceOverride}
-                onChange={(event) => setPriceOverride(event.target.value)} helperText="Để trống để dùng giá cơ sở của tuyến." />
+              <Input id="dep-price" label="Giá riêng của chuyến (VNĐ)" inputMode="numeric" pattern="0|[1-9][0-9]{0,13}" value={priceOverride ?? ""}
+                onChange={(event) => setPriceOverride(event.target.value)} helperText="Để trống để dùng giá gốc của tuyến." />
             </div>
             <fieldset className="space-y-2 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
               <legend className="px-1 text-xs font-bold text-zinc-700 dark:text-zinc-300">Lịch điểm đón</legend>
@@ -442,7 +453,7 @@ function DepartureFormDrawer({ tripId, actorRole, departure, onClose, onSaved }:
           <legend className="px-1 text-xs font-bold text-zinc-700 dark:text-zinc-300">Nhân viên phụ trách hóa đơn</legend>
           {isAdmin ? (
             <>
-              <SelectField id="dep-owner" label="Người phụ trách" required={ownerOnly || !departure} value={owner} onChange={setOwner}
+              <SelectField id="dep-owner" label="Người phụ trách" required={ownerRequired} value={owner} onChange={setOwner}
                 disabled={managers.loading || !!managers.error || busy}
                 options={[{ value: "", label: managers.loading ? "Đang tải nhân viên…" : "Chọn quản lý tuyến" },
                   ...((departure?.invoice_owner && !managers.data?.some(item => item.user_id === departure.invoice_owner?.user_id)) ?
@@ -460,7 +471,7 @@ function DepartureFormDrawer({ tripId, actorRole, departure, onClose, onSaved }:
 
         <div className="flex justify-end gap-2 pt-2">
           <Button type="button" variant="outline" onClick={onClose}>Hủy</Button>
-          <Button type="submit" variant="brand" isLoading={busy} disabled={isAdmin && (ownerOnly || !departure) && !owner}>
+          <Button type="submit" variant="brand" isLoading={busy} disabled={isAdmin && ownerRequired && !owner}>
             {departure ? "Lưu thay đổi" : "Tạo chuyến nháp"}
           </Button>
         </div>

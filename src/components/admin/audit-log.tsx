@@ -31,7 +31,6 @@ function auditTime(iso: string, seconds = false) {
 // Where "Mở …" in the detail drawer leads for each object type (only pages that exist today).
 const OBJECT_LINKS: Record<string, { href: string; label: string }> = {
   users: { href: "/admin/accounts", label: "Mở tài khoản" },
-  payments: { href: "/admin/reconciliation", label: "Mở đối soát" },
   supply_items: { href: "/staff/supplies", label: "Mở kho vật tư" },
   supply_transactions: { href: "/staff/supplies", label: "Mở kho vật tư" },
   system_settings: { href: "/admin/settings", label: "Mở cấu hình" },
@@ -163,8 +162,7 @@ function AuditLogView({ actorKey, onUnauthorized }: { actorKey: string; onUnauth
         <div>
           <h1 className="text-2xl font-bold">Nhật ký hoạt động</h1>
           <p className="mt-1 max-w-3xl text-sm text-[#5C636A]">
-            Theo dõi thay đổi tài khoản, chuyến và vật tư. Xem giao dịch chuyển khoản ở{" "}
-            <Link href="/admin/reconciliation" className="font-semibold text-[#186734] underline underline-offset-2">Đối soát thanh toán</Link>.
+            Theo dõi thay đổi tài khoản, chuyến, ưu đãi và vật tư.
           </p>
         </div>
         <button type="button" onClick={refresh} className={buttonOutline}><RefreshCw aria-hidden="true" className="size-4" /> Làm mới</button>
@@ -388,7 +386,7 @@ function AuditDetail({ item, onClose }: { item: AuditItem; onClose: () => void }
         </div>
 
         <p className="rounded-[5px] border border-[#E0E0E0] bg-[#F5F5F5] p-3 text-xs text-[#4B5563]">
-          Nhật ký chỉ xem, không sửa hoặc xóa được. Giao dịch thanh toán từ webhook SePay được lưu ở mục Đối soát; hệ thống không lưu mật khẩu hay thông tin ngân hàng trong nhật ký.
+          Nhật ký lưu các thay đổi do nhân viên và tác vụ hệ thống thực hiện.
         </p>
       </div>
     </Drawer>

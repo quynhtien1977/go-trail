@@ -88,6 +88,7 @@ export function findStaffInvoiceDetail(db: DataClient, invoiceId: number, respon
       invoice_id: true,
       payment_code: true,
       total_amount: true,
+      fare_breakdown: true,
       status: true,
       expires_at: true,
       created_at: true,

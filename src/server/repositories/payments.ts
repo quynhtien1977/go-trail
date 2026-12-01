@@ -13,7 +13,7 @@ export function isUniqueConflict(error: unknown): boolean {
 export function findInvoiceByPaymentCode(db: DataClient, paymentCode: string) {
   return db.invoice.findUnique({
     where: { payment_code: paymentCode },
-    select: { invoice_id: true, status: true, total_amount: true, expires_at: true, departure_id: true },
+    select: { invoice_id: true, status: true, total_amount: true, expires_at: true, departure_id: true, voucher_id: true },
   });
 }
 
@@ -39,8 +39,8 @@ export async function lockPaymentDeparture(tx: Transaction, departureId: number)
 
 // total_amount is read as text so the comparison with the received amount stays exact integer VND.
 export async function lockPaymentInvoice(tx: Transaction, invoiceId: number) {
-  const rows = await tx.$queryRaw<{ status: string; total_amount: string }[]>`
-    SELECT status::text AS status, total_amount::text AS total_amount FROM invoices WHERE invoice_id = ${invoiceId} FOR UPDATE`;
+  const rows = await tx.$queryRaw<{ status: string; total_amount: string; expires_at: Date }[]>`
+    SELECT status::text AS status, total_amount::text AS total_amount, expires_at FROM invoices WHERE invoice_id = ${invoiceId} FOR UPDATE`;
   return rows[0] ?? null;
 }
 

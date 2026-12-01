@@ -3,13 +3,13 @@
 import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 import { BookingClientError } from "@/lib/booking-client";
-import { privateReadScope, type PrivateKind, type PrivatePage, type PrivatePageSource, type PrivateQuery } from "@/lib/payment-ui";
+import { privateReadScope, type PrivatePage, type PrivatePageSource, type PrivateQuery } from "@/lib/payment-ui";
 
 export type PrivatePhase = "auth-loading" | "sign-in" | "forbidden" | "unavailable" | "loading" | "error" | "ready";
 
-export function usePrivatePage<T>(kind: PrivateKind, source: PrivatePageSource<T> | undefined, params: PrivateQuery) {
+export function usePrivatePage<T>(source: PrivatePageSource<T> | undefined, params: PrivateQuery) {
   const { data: session, status } = useSession();
-  const scope = privateReadScope(kind, status, session?.user);
+  const scope = privateReadScope(status, session?.user);
   const { page, filter, query } = params;
   const [revision, setRevision] = useState(0);
   const [context, setContext] = useState({ scope, source, epoch: 0 });

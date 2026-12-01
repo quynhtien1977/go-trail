@@ -6,7 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../../src/generated/prisma/client.ts";
-import { holdSeats } from "../../src/server/services/bookings.ts";
+import { holdSeats, quoteSeats } from "../../src/server/services/bookings.ts";
 import { updateDeparture } from "../../src/server/services/departures.ts";
 import { updateAccountAccess } from "../../src/server/services/accounts.ts";
 import { recordSepayPayment } from "../../src/server/services/payments.ts";
@@ -451,6 +451,34 @@ try {
   assert.equal((await readSupplyItem(db, storekeeper, supply.item_id)).on_hand, 24, "stock is added once");
   assert.equal(await db.auditLog.count({ where: { action: "SupplyReceived" } }), 1);
   pass("6 concurrent retries of one stock receipt: one ledger row, one audit row, stock added once.");
+
+  const promo = await fixture();
+  const second = await db.departure.create({ data: { trip_id: promo.trip.trip_id, status: "Open", min_passengers: 1,
+    departure_date: new Date("2035-01-03"), booking_deadline: promo.departure.booking_deadline,
+    invoice_owner_user_id: promo.actors.Owner.user_id,
+    pickups: { create: { pickup_id: promo.departure.pickups[0].pickup_id, pickup_time: new Date("2035-01-03") } } },
+    include: { pickups: true } });
+  const secondVehicle = await db.vehicle.create({ data: { plate_number: "TEST-PROMO", vehicle_type: "Fixture", seat_count: 1,
+    seats: { create: { seat_name: "B01", floor_level: 1, x_position: 0, y_position: 0 } } }, include: { seats: true } });
+  const secondAssignment = await db.departureVehicle.create({ data: { departure_id: second.departure_id, vehicle_id: secondVehicle.vehicle_id } });
+  const secondSeat = await db.departureSeat.create({ data: { dep_vehicle_id: secondAssignment.dep_vehicle_id, seat_id: secondVehicle.seats[0].seat_id } });
+  const promoVoucher = await db.voucher.create({ data: { code: "RACE-LAST", kind: "fixed", value: "50000", minimum: "0", usage_limit: 1 } });
+  const quoteInput = { seat_count: 1, voucher_code: promoVoucher.code };
+  const quotes = await Promise.all([
+    quoteSeats(db, promo.actors.Buyer0, promo.departure.departure_id, quoteInput, now),
+    quoteSeats(db, promo.actors.Buyer1, second.departure_id, quoteInput, now),
+  ]);
+  const firstInput = { ...promo.input([0], "promo-race-booking-1"), voucher_code: promoVoucher.code, quote_key: quotes[0].quote_key };
+  const otherInput = { ...promo.input([0], "promo-race-booking-2"), voucher_code: promoVoucher.code, quote_key: quotes[1].quote_key,
+    seats: [{ ...firstInput.seats[0], dep_seat_id: secondSeat.dep_seat_id, dep_pickup_id: second.pickups[0].dep_pickup_id }] };
+  const claims = await blocked("SELECT voucher_id FROM vouchers WHERE voucher_id=$1 FOR UPDATE", [promoVoucher.voucher_id],
+    () => [holdSeats(db, promo.actors.Buyer0, promo.departure.departure_id, firstInput, now),
+      holdSeats(db, promo.actors.Buyer1, second.departure_id, otherInput, now)], undefined, 2);
+  assert.equal(claims.filter(result => result.status === "fulfilled").length, 1);
+  assert.equal(claims.find(result => result.status === "rejected")?.reason.code, "VOUCHER_EXHAUSTED");
+  assert.equal(await db.invoice.count({ where: { voucher_id: promoVoucher.voucher_id } }), 1);
+  pass("Two bookings on different departures share one voucher lock and exactly one wins the last use.");
+
   console.log(`PASS: ${groups} PostgreSQL booking concurrency groups; independent connections, no remote database.`);
 } finally {
   await db?.$disconnect(); await pool?.end();

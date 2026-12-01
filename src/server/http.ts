@@ -5,7 +5,8 @@ export function json(data: unknown, status = 200): Response {
   return Response.json({ data }, { status, headers: { "Cache-Control": "private, no-store" } });
 }
 export function errorResponse(error: unknown): Response {
-  if (error instanceof AppError) return Response.json({ error: { code: error.code, message: error.message } }, {
+  if (error instanceof AppError) return Response.json({ error: { code: error.code, message: error.message,
+    ...(error.details === undefined ? {} : { details: error.details }) } }, {
     status: error.status, headers: { "Cache-Control": "private, no-store",
       ...(error.status === 429 && typeof error.retryAfter === "number" && Number.isSafeInteger(error.retryAfter) && error.retryAfter > 0 && error.retryAfter <= 900
         ? { "Retry-After": String(error.retryAfter) } : {}) },

@@ -10,6 +10,7 @@ import { requireActor, requireRole, type Actor, type AuthDatabase } from "@/serv
 import { writeAudit } from "@/server/audit";
 import { AppError } from "@/server/errors";
 import { storeTripCover } from "@/server/trip-cover";
+import { activeSalePrice, readFarePolicy } from "./fare-pricing";
 import { bindDb } from "./bind-db";
 
 const fleetPhoto = storageImageUrl("fleet");
@@ -53,15 +54,34 @@ async function lockTrip(tx: Transaction, id: number) {
   if (!trip) throw new AppError("NOT_FOUND", 404);
   return trip;
 }
-async function listTrips(db: Database, input: unknown, identity?: Actor) {
+async function listTrips(db: Database, input: unknown, identity?: Actor, now = new Date()) {
   const query = parse(catalogQuerySchema, input);
   return inTransaction(db, async (tx) => {
     if (identity !== undefined) await manager(tx, identity);
     const result = await catalog.findTripsPage(tx, query, identity === undefined);
-    return page(result.items.map(summary), result.totalItems, { page: query.page, pageSize: query.pageSize });
+    const salePrices = new Map<number, string>();
+    if (identity === undefined && result.items.length) {
+      const baseByTrip = new Map(result.items.map(item => [item.trip_id, item.base_price]));
+      const openDepartures = await catalog.findPublicTripSaleDepartures(tx, result.items.map(item => item.trip_id), now);
+      for (const dep of openDepartures) {
+        const base = baseByTrip.get(dep.trip_id);
+        if (!base) continue;
+        const regular = (dep.price_override ?? base).toFixed(0);
+        const effective = activeSalePrice(regular, readFarePolicy(dep.fare_policy), now);
+        if (BigInt(effective) < BigInt(base.toFixed(0))) {
+          const prev = salePrices.get(dep.trip_id);
+          if (!prev || BigInt(effective) < BigInt(prev)) salePrices.set(dep.trip_id, effective);
+        }
+      }
+    }
+    const items = result.items.map(row => {
+      const sale_price = salePrices.get(row.trip_id);
+      return sale_price ? { ...summary(row), sale_price } : summary(row);
+    });
+    return page(items, result.totalItems, { page: query.page, pageSize: query.pageSize });
   }, { isolationLevel: "RepeatableRead" });
 }
-export async function listPublicTrips(db: Database, input: unknown = {}) { return listTrips(db, input); }
+export async function listPublicTrips(db: Database, input: unknown = {}, now = new Date()) { return listTrips(db, input, undefined, now); }
 export async function listManagedTrips(db: Database, identity: Actor, input: unknown = {}) {
   // Explicitly verify null/missing identities rather than accidentally using the public path.
   await manager(db, identity);
@@ -107,14 +127,22 @@ export async function listPublicDepartures(db: Database, tripId: number, input: 
         supplies.set(departure_id, items);
       }
     }
-    const items: DepartureDto[] = result.items.map(({ price_override, vehicles, ...row }) => ({ ...row, status: "Open",
+    const items: DepartureDto[] = result.items.map(({ price_override, fare_policy, vehicles, ...row }) => {
+      const regular = (price_override ?? trip.base_price).toFixed(0);
+      const policy = readFarePolicy(fare_policy);
+      const price = activeSalePrice(regular, policy, now);
+      const sale = policy?.sale;
+      return { ...row, status: "Open",
       departure_date: row.departure_date.toISOString(), booking_deadline: row.booking_deadline.toISOString(),
-      price: (price_override ?? trip.base_price).toFixed(0),
+      price, ...(price === regular ? {} : { original_price: regular }),
+      ...(sale && BigInt(sale.price) < BigInt(regular) && Date.parse(sale.ends_at) > +now ? { sale } : {}),
+      ...(policy?.tiers.length ? { group_tiers: policy.tiers } : {}),
       equipment: {
         vehicles: vehicles.map(({ vehicle }) => ({ ...vehicle, image_url: fleetPhoto.safeParse(vehicle.image_url).data ?? null })),
         supplies: supplies.get(row.departure_id) ?? [],
       },
-    }));
+      };
+    });
     return page(items, result.totalItems, query);
   }, { isolationLevel: "RepeatableRead" });
 }

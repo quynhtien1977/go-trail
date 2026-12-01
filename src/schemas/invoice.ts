@@ -1,3 +1,5 @@
+import type { FareBreakdown } from "./fare";
+
 // Customer own/Admin read contract. Money is an integer VND string; dates are UTC ISO.
 export type InvoicePayment = {
   status: "Ready"; bank_id: string; account_number: string; account_name: string;
@@ -7,6 +9,7 @@ export type InvoicePayment = {
 export type InvoiceDto = {
   invoice_id: number; departure_id: number; payment_code: string;
   status: "Pending" | "Paid" | "Expired" | "Cancelled"; total_amount: string;
+  fare_breakdown?: FareBreakdown;
   expires_at: string; created_at: string; server_time: string;
   responsible_name_snapshot: string | null; responsible_role_snapshot: string | null;
   customer_name: string;

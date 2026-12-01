@@ -41,9 +41,10 @@ Hệ thống đặt vé xe kết hợp Leader dẫn đoàn trekking (tham khảo
 - Quy tắc Leader: số Leader tối thiểu = `CEIL(số vé Valid / N)`, `N` lấy từ `SYSTEM_SETTINGS`.
 - Check-in ngày đi bằng quét QR (web mobile), đánh dấu vắng mặt, kết thúc chuyến.
 - Nhật ký kiểm toán và báo cáo doanh thu. Đánh giá sau chuyến, chi phí/lãi-lỗ được hoãn theo scope v2; các bảng baseline có thể còn để giữ lịch sử.
+- Khách xem giá gốc, giá ưu đãi theo chuyến, các bậc giảm khi mua từ 2 ghế và tối đa một mã giảm giá trên đơn. Tổng tiền hiển thị trước khi xác nhận giữ ghế. Quản trị viên cấu hình giá và ưu đãi theo chuyến và quản lý voucher.
 
 ### 2.2. Out of scope (P2)
-- Khách vãng lai, voucher/mã giảm giá, cộng tác viên, vé phụ (không Leader, Nhập hội), tracklog.
+- Khách vãng lai, cộng tác viên, vé phụ (không Leader, Nhập hội), tracklog.
 - Thuê xe ngoài, push notification native, đa ngôn ngữ.
 - VNPay/MoMo (giả định MVP chỉ dùng chuyển khoản qua SePay).
 - Hủy vé đã mua, hoàn vé/hoàn tiền thủ công hoặc tự động, hủy/dời chuyến và chuyển vé sang chuyến khác. Có thể đưa lại ở giai đoạn sau với PRD/kiểm thử riêng.
@@ -80,6 +81,7 @@ Ma trận đích theo [A03, comment quyết định của Cường ngày 18/10](
 | Tài nguyên | Guest | Customer | Leader | RouteMgr | HRMgr | Admin |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|
 | Tuyến, điểm đón (`TRIPS`, `PICKUP_POINTS`) | R public | R public | R public | CRUD | R | CRUD |
+| Chính sách giá chuyến và voucher | R giá công khai | R giá công khai | R giá công khai | R giá chuyến | — | Tạo/sửa ưu đãi, tạo/sửa/tạm dừng voucher |
 | Chuyến (`DEPARTURES`, `DEPARTURE_PICKUPS`) | R public (Open) | R public (Open) | R asg | C/U Draft, mở/đóng/chốt theo state machine | R | CRU theo state machine |
 | Ghế của chuyến (`DEPARTURE_SEATS`) | R public (chỉ trạng thái) | R public, giữ ghế qua đặt vé | R asg phục vụ vận hành | R phục vụ vận hành | R phục vụ phân công | R |
 | Xe, sơ đồ ghế xe, bảo dưỡng | — | — | — | — | CRUD | CRUD |
@@ -211,6 +213,13 @@ Hợp đồng L01 (`SCRUM-37`, 16/11/2026):
 - Việc nhân viên bị khóa/đổi tên/role sau khi lập invoice không xóa trách nhiệm hoặc làm hỏng thanh toán của đơn hợp lệ. Chặn đơn mới nếu người phụ trách hiện tại không còn Active RouteMgr; Admin phân công lại.
 - Đây là hóa đơn/phiếu mua vé của đồ án; yêu cầu này không tự bổ sung module hóa đơn điện tử thuế, chữ ký số hoặc ký duyệt thủ công từng đơn.
 
+### 5.6. Báo giá và áp dụng ưu đãi
+
+1. Checkout gửi số ghế và mã voucher tùy chọn đến `POST /api/departures/:id/quote`. Hệ thống kiểm tra phiên Customer/Admin, giới hạn giữ ghế và khả năng mở bán của chuyến. Báo giá không giữ ghế hoặc lượt voucher.
+2. Giá gốc một ghế là `Departure.price_override ?? Trip.base_price`. Áp giá bán theo thời hạn khuyến mãi, sau đó giảm phần trăm theo bậc số ghế cao nhất đủ điều kiện trên toàn đơn. Cuối cùng áp tối đa một voucher cố định hoặc phần trăm trên số còn lại. Đơn tối thiểu của voucher cũng so sánh ở bước này. Tất cả khoản phần trăm làm tròn xuống theo VNĐ.
+3. Tổng cần trả nằm trong 1 đến 9.999.999.999.999 VNĐ. Checkout hiển thị giá gốc, từng khoản giảm và tổng tiền. Server tính lại tại lần giữ ghế. Nếu báo giá thay đổi, khách xác nhận lại giá mới trước khi nhận hóa đơn. Đơn giá thường vẫn hỗ trợ payload giữ ghế cũ.
+4. Hóa đơn giữ nguyên bảng tính đã chốt khi đổi cấu hình giá hoặc voucher. Giá ghi trên từng vé là giá bán của một ghế trước giảm theo nhóm và voucher.
+
 ## 6. Mô hình dữ liệu (ERD)
 
 `departure_staff.agreed_fee` lưu thù lao VND theo lần phân công. Giá trị trống nghĩa là chưa chốt.
@@ -339,6 +348,7 @@ erDiagram
         int min_passengers
         datetime booking_deadline
         decimal price_override "Null = use base_price"
+        jsonb fare_policy "Sale window and group tiers"
         varchar status "Draft, Open, Closed, Confirmed, Running, Ended, Cancelled, Rescheduled"
         boolean is_demo "Default false; development fixture only"
         int invoice_owner_user_id FK "Nullable legacy; Active RouteMgr before Open"
@@ -392,6 +402,9 @@ erDiagram
         int departure_id FK
         varchar payment_code UK "Transfer content, e.g. TB000123"
         decimal total_amount
+        int voucher_id FK "Nullable"
+        jsonb fare_breakdown "Nullable legacy; immutable sale snapshot"
+        varchar quote_key "Nullable; SHA-256 of confirmed fare"
         varchar status "Pending, Paid, Expired, Cancelled"
         datetime expires_at
         datetime created_at
@@ -412,6 +425,23 @@ erDiagram
         varchar status "Pending, Valid, Cancelled"
         varchar check_in_status "Pending, CheckedIn, Absent"
         datetime check_in_time
+    }
+
+    VOUCHERS {
+        int voucher_id PK
+        varchar code UK
+        varchar kind "fixed or percent"
+        decimal value
+        decimal minimum
+        datetime starts_at
+        datetime ends_at
+        int usage_limit
+        boolean paused
+    }
+
+    VOUCHER_TRIPS {
+        int voucher_id PK,FK
+        int trip_id PK,FK
     }
 
     PAYMENTS {
@@ -497,6 +527,9 @@ erDiagram
     TRIPS ||--o{ DEPARTURES : "has"
     TRIPS ||--o{ PICKUP_POINTS : "has"
     TRIPS ||--o{ TRIP_MEDIA : "has"
+    TRIPS ||--o{ VOUCHER_TRIPS : "allows"
+    VOUCHERS ||--o{ VOUCHER_TRIPS : "scopes"
+    VOUCHERS |o--o{ INVOICES : "discounts"
 
     DEPARTURES ||--o{ DEPARTURE_PICKUPS : "schedules"
     DEPARTURES ||--o{ DEPARTURE_VEHICLES : "uses"
@@ -580,6 +613,13 @@ erDiagram
 ### 6.7. Ảnh bìa do RouteMgr quản lý
 
 - `TRIP_MEDIA` dùng cùng quan hệ với `TRIPS` và cùng khóa duy nhất `(trip_id, placement, sort_order)`. Migration cho phép `Cover` tại vị trí 0 cho ảnh tham chiếu và vị trí 1 cho ảnh RouteMgr tải lên.
+
+### 6.8. Giá khuyến mãi và voucher
+
+- `DEPARTURES.fare_policy` lưu giá bán theo thời hạn và bậc theo số ghế. Từ **Vận hành chuyến → Chỉnh giá & ưu đãi**, Admin chỉnh đồng thời giá gốc riêng và giá ưu đãi của chuyến Draft/Open. Giá gốc kế thừa giá tuyến khi `price_override` là `NULL`. Giá ưu đãi phải thấp hơn giá gốc sau cập nhật. Khi bật giảm theo nhóm, cấu hình mới hoặc được chỉnh sửa bắt đầu ở 2 ghế. Ngưỡng và tỷ lệ của các bậc sau tăng dần. Chính sách cũ vẫn áp dụng theo các bậc đã lưu đến khi được chỉnh sửa.
+- `VOUCHERS` có mã chuẩn hóa unique, loại giảm, giá trị, đơn tối thiểu, thời hạn, giới hạn lượt và trạng thái tạm dừng. `VOUCHER_TRIPS` liên kết `VOUCHERS` và `TRIPS` qua hai FK với khóa chính ghép. Không có dòng liên kết nghĩa là tất cả tuyến.
+- `INVOICES.voucher_id` là FK tùy chọn đến `VOUCHERS`. `fare_breakdown` lưu giá gốc, giá bán mỗi ghế, số ghế, từng khoản giảm, mã và số tiền phải trả tại thời điểm tạo đơn. `quote_key` phục vụ đối chiếu báo giá và idempotency. Hóa đơn trước migration không có snapshot và vẫn đọc theo `total_amount` cũ.
+- Migration `20261201000200_remove_payment_review_reason` bỏ cột lý do riêng của voucher. Migration dừng nếu cột có dữ liệu tại thời điểm chạy. Trạng thái thanh toán, số tiền thực nhận, payload webhook và liên kết hóa đơn tiếp tục được lưu.
 
 ## 7. Quy tắc dữ liệu và đồng thời
 
@@ -733,6 +773,14 @@ Theo quyết định B04 (10/11/2026), một payment `Success` có thể lớn h
 - RouteMgr xem số lượng vật tư thuộc chuyến mình phụ trách. Leader xem số lượng của chuyến được phân công trong các trạng thái I03. API khách giữ phạm vi ảnh, tên, đơn vị và số lượng vật tư dành cho chuyến.
 - Q02 dùng ngưỡng `low_stock_threshold` tùy chọn theo từng vật tư; HRMgr/Admin có thể tạo hoặc cập nhật qua I02 bằng số nguyên không âm hoặc `null`. Vật tư Active chưa có ngưỡng (`NULL`) vẫn được cảnh báo khi tồn bằng hoặc dưới 0; có ngưỡng riêng thì cảnh báo khi tồn bằng hoặc dưới ngưỡng đó. Dashboard trả ngưỡng đã lưu (`null` nếu chưa cấu hình), không ghi giá trị mặc định vào DB. UI danh mục hiện chưa có trường chỉnh ngưỡng; không giả định người dùng đã cấu hình các vật tư cũ.
 
+### 7.13. Vòng đời lượt voucher và chốt giá
+
+- Thời hạn hiệu lực gồm thời điểm bắt đầu và loại trừ thời điểm kết thúc. Chỉ hiển thị giá gốc bị gạch nếu giá khuyến mãi thấp hơn giá thường hiện tại. Nếu đổi giá thường làm khuyến mãi không còn hợp lệ, dùng giá thường cho báo giá mới. Hạn mức báo giá theo phút là 30 yêu cầu mỗi tài khoản và 120 yêu cầu mỗi nguồn tin cậy, dùng bộ đếm riêng với giữ ghế.
+- Đơn `Pending` chưa hết hạn giữ một lượt, `Paid` tiêu thụ một lượt. Đơn hết TTL trả lượt dù cron chưa đổi trạng thái. Giữ ghế và ghi Paid cùng khóa dòng voucher. Các đường này khóa departure trước voucher và khóa invoice/ghế sau voucher. Cron chỉ khóa invoice/ghế. Đếm lượt theo thời điểm ra quyết định sau khi lấy khóa.
+- Retry cùng idempotency key và cùng dữ liệu trả đúng hóa đơn đã tạo. Đổi mã, báo giá hoặc thông tin ghế/hành khách dưới cùng key trả conflict.
+- Khi chuyển tiền sau TTL, sử dụng giá hóa đơn và các điều kiện B04 hiện có. Với voucher, hệ thống kiểm tra còn lượt để dùng lại. Nếu hết lượt, lưu `NeedsReview` và số tiền thực nhận. Không phát thêm vé hoặc tiêu thụ thêm lượt khi webhook được gửi lại.
+- Trang chuyến hiển thị các bậc đã cấu hình và giá gốc bị gạch khi giá ưu đãi đang áp dụng. Bước chọn ghế hiển thị mức giảm theo nhóm trên số ghế đã chọn. Checkout hiển thị riêng giảm giá chuyến, giảm mua nhiều ghế và mã giảm giá. Nếu voucher bị từ chối, khách vẫn thấy tạm tính với hai loại giảm tự động và cần bỏ hoặc đổi mã để tiếp tục. VietQR lấy `total_amount` sau giảm. Doanh thu vé dựa trên giá đã chốt của đơn Paid.
+
 ## 8. Thanh toán và hoàn tiền
 
 ### 8.1. SePay: những gì cần biết
@@ -741,13 +789,13 @@ Theo quyết định B04 (10/11/2026), một payment `Success` có thể lớn h
 - Endpoint webhook phải HTTPS khi chạy thật; khi dev local dùng ngrok hoặc công cụ tương tự.
 - Response thành công: HTTP 200/201 với body `{"success": true}`.
 
-### 8.2. Đối soát vẫn thuộc MVP, hoàn tiền được hoãn
+### 8.2. Tra cứu thanh toán và hoàn tiền
 
-Admin theo dõi NeedsReview, đối chiếu invoice/payment và ghi audit theo P03/B04. RouteMgr phụ trách hỗ trợ thông tin đơn; không tự đổi tiền, xác nhận Paid hoặc chi hoàn.
+Admin có API đọc thanh toán P03 để tra cứu số thực nhận và chênh lệch. Màn Đối soát đã được gỡ. URL cũ `/admin/reconciliation` chuyển về `/admin`. RouteMgr hỗ trợ khách với thông tin hóa đơn.
 
 Không cung cấp tạo/duyệt/Completed REFUNDS hoặc nút hoàn tiền. Tiền sai mã/thiếu/thừa/trễ vẫn có bản ghi, không bị bỏ qua hoặc tự tính doanh thu. Trường hợp chưa có cách giải quyết hợp lệ giữ NeedsReview cho Admin; không giả lập hoàn tiền đã thực hiện.
 
-Quy tắc overpayment đã chốt ở B04 ngày 10/11/2026 (xem 5.2, 15.7 và [docs/decisions/003-b04-overpayment-rule.md](decisions/003-b04-overpayment-rule.md)): chuyển thừa vẫn xác nhận `Paid`/`Sold`/`Valid`/`Success`, `PAYMENTS.amount` lưu số tiền thực nhận, MVP không hoàn phần thừa. Màn đối soát phải cho Admin thấy số thực nhận và chênh lệch so với `total_amount`; Admin không có thao tác hoàn tiền, sửa số tiền hay đổi `Paid` thủ công.
+Quy tắc overpayment B04 ngày 10/11/2026 xác nhận chuyển thừa hợp lệ thành `Paid`/`Sold`/`Valid`/`Success`. `PAYMENTS.amount` lưu số tiền thực nhận. API P03 trả chênh lệch so với `total_amount`. MVP giữ số tiền thừa. [Quyết định B04](decisions/003-b04-overpayment-rule.md).
 
 ### 8.3. Giai đoạn tương lai
 
@@ -807,6 +855,8 @@ Quy ước mã nguồn: logic nghiệp vụ nằm trong `src/server/services/*` 
 | Endpoint | Mô tả | Quyền |
 |---|---|---|
 | `GET /api/trips`, `GET /api/departures/:id/seats` | Tuyến, chuyến, sơ đồ ghế | Public |
+| `POST /api/departures/:id/quote` | Tạm tính theo số ghế và voucher | Customer, Admin |
+| `GET/POST /api/admin/vouchers`, `PATCH /api/admin/vouchers/:id` | Danh sách, tạo, sửa và tạm dừng voucher | Admin |
 | `POST /api/departures/:id/holds` | Giữ ghế + tạo hóa đơn (K02 hiện hành) | Customer; Admin kế thừa cho chính actor |
 | `GET /api/invoices/:id` | Chi tiết, snapshot nhân viên, trạng thái và dữ liệu/link VietQR (K03) | Chủ hóa đơn Customer, Admin |
 | `GET /api/departures/:id/pickups` | Điểm đón đã gán cho chuyến đang mở bán: dep_pickup_id, pickup_id, tên, địa chỉ, giờ UTC; chỉ pickup active cùng tuyến; dùng dep_pickup_id để giữ ghế | Public (Guest/Customer), cùng điều kiện hiển thị như sơ đồ ghế |
@@ -837,7 +887,7 @@ Lịch sử đặt vé giới hạn 50 hóa đơn mới nhất cho tra cứu h�
 | `GET /api/admin/payments`, `GET /api/admin/payments/:id` | Đối soát P03 (chỉ đọc): lọc `status`/`transaction_id`/`reference_code`/`payment_code`/khoảng ngày, phân trang ≤ 100; mỗi dòng có số tiền nhận, `difference` so với hóa đơn (âm = thiếu, dương = thừa theo B04, không hoàn), khách, chuyến và `review_reason`. P02 không lưu lý do, nên `review_reason` chạy lại đúng thứ tự kiểm tra của P02 trên dữ liệu hiện tại (`unmatched_payment_code`, `underpaid`, `invoice_already_paid`, `invoice_not_payable`, `departure_not_selling`, `no_tickets`, `departure_already_started`, `seats_taken`; `unexplained` khi dữ liệu hiện tại không còn giải thích được) — là gợi ý, không phải dữ kiện lưu trữ. `raw_payload` chỉ ở chi tiết. Không bán ghế, đổi invoice hay chuyển NeedsReview sang Success | Admin |
 | `/api/cron/*` | Tác vụ nền | `CRON_SECRET` |
 
-**Màn hình:** trang chủ/catalog; /login và /register chỉ Customer; /staff/login cho nội bộ. Customer: checkout, VietQR/đếm ngược, vé QR và hóa đơn có tên nhân viên phụ trách, chính sách không hủy/hoàn. Leader: /leader, chuyến/manifest/quét QR. RouteMgr: /staff, tuyến/chuyến/manifest, hóa đơn mình chịu trách nhiệm. HRMgr: /staff, xe/nhân sự/phân công/vật tư theo A03. Admin: /admin, tài khoản/cấu hình/audit, phân công trách nhiệm và đối soát. Không cung cấp UI hủy/hoàn, đánh giá hoặc lãi-lỗ trong MVP v2. Chuyển Accountant theo A02; contract vật tư đã chốt quyền; schema I01 và API I02/I03 theo 6.3, 7.12; UI cấp/hoàn và tra cứu từng phiếu vẫn cần tích hợp, kiểm thử riêng.
+**Màn hình:** trang chủ/catalog; /login và /register chỉ Customer; /staff/login cho nội bộ. Customer: checkout, VietQR/đếm ngược, vé QR và hóa đơn có tên nhân viên phụ trách, chính sách không hủy/hoàn. Leader: /leader, chuyến/manifest/quét QR. RouteMgr: /staff, tuyến/chuyến/manifest, hóa đơn mình chịu trách nhiệm. HRMgr: /staff, xe/nhân sự/phân công/vật tư theo A03. Admin: /admin, tài khoản/cấu hình/audit, phân công trách nhiệm, chỉnh giá chuyến và quản lý phiếu giảm giá. Không cung cấp UI hủy/hoàn, đánh giá hoặc lãi-lỗ trong MVP v2. Chuyển Accountant theo A02; contract vật tư đã chốt quyền; schema I01 và API I02/I03 theo 6.3, 7.12; UI cấp/hoàn và tra cứu từng phiếu vẫn cần tích hợp, kiểm thử riêng.
 
 ## 12. Yêu cầu phi chức năng
 

@@ -181,7 +181,15 @@ function TripCard({ trip, carousel }: { trip: TripSummaryDto; carousel: boolean 
           </li>
         </ul>
         <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-[#ccc] pt-4">
-          <span className="text-xl font-bold tabular-nums sm:text-2xl"><span className="text-base">Giá vé:</span> {formatVnd(trip.base_price)}</span>
+          {trip.sale_price ? (
+            <span className="flex flex-wrap items-baseline gap-x-2 text-xl font-bold tabular-nums sm:text-2xl">
+              <span className="text-base">Giá vé:</span>
+              <del className="text-sm font-medium text-neutral-500">{formatVnd(trip.base_price)}</del>
+              <span className="text-[#186734]">{formatVnd(trip.sale_price)}</span>
+            </span>
+          ) : (
+            <span className="text-xl font-bold tabular-nums sm:text-2xl"><span className="text-base">Giá vé:</span> {formatVnd(trip.base_price)}</span>
+          )}
           <Link href={href} className="inline-flex min-h-11 items-center gap-1 rounded-full bg-[#FEBB02] px-4 text-xs font-extrabold uppercase tracking-wider text-black shadow-sm hover:bg-[#E5A800]">
             Chi tiết <span aria-hidden="true">→</span>
           </Link>

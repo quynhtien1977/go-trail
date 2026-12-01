@@ -49,12 +49,19 @@ export async function findPickupsPage(db: DataClient, tripId: number, query: { p
   return { items, totalItems: await db.pickupPoint.count({ where }) };
 }
 
+export function findPublicTripSaleDepartures(db: DataClient, tripIds: number[], now: Date) {
+  return db.departure.findMany({
+    where: { trip_id: { in: tripIds }, status: "Open", is_demo: false, departure_date: { gt: now }, booking_deadline: { gt: now } },
+    select: { trip_id: true, price_override: true, fare_policy: true },
+  });
+}
+
 export async function findPublicDeparturesPage(db: DataClient, tripId: number, now: Date, query: { page: number; pageSize: number }) {
   const where = { trip_id: tripId, status: "Open" as const, is_demo: false, departure_date: { gt: now }, booking_deadline: { gt: now } };
   const items = await db.departure.findMany({ where,
     orderBy: [{ departure_date: "asc" }, { departure_id: "asc" }],
     select: { departure_id: true, trip_id: true, departure_date: true, booking_deadline: true,
-      min_passengers: true, price_override: true,
+      min_passengers: true, price_override: true, fare_policy: true,
       vehicles: { orderBy: { dep_vehicle_id: "asc" },
         select: { vehicle: { select: { vehicle_type: true, seat_count: true, image_url: true } } } },
     },
