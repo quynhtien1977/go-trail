@@ -55,7 +55,7 @@ export function DepartureSeatPicker({ tripId, tripName, departureId, departureDa
       } finally {
         if (!controller.signal.aborted) {
           setLoading(false);
-          timeout = setTimeout(refresh, 15000);
+          timeout = setTimeout(refresh, 5000);
         }
       }
     }
@@ -87,23 +87,37 @@ export function DepartureSeatPicker({ tripId, tripName, departureId, departureDa
           </div>
         ) : !canChoose && <p className="text-sm text-[#5C636A]">Vui lòng dùng tài khoản khách hàng để đặt vé.</p>}
       {loading && <p role="status" className="py-8 text-center text-sm text-[#5C636A]">Đang tải sơ đồ ghế…</p>}
-      {error && <p role="alert" className="text-sm text-[#C62828]">{error}</p>}
-      {!loading && (
-        <button type="button" onClick={() => { setLoading(true); setRevision(value => value + 1); }}
-          className="min-h-10 rounded-[5px] border border-[#6B7280] px-3 text-sm font-semibold hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-2">
-          Cập nhật ghế
-        </button>
+      {error && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm text-[#C62828]">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => { setLoading(true); setRevision(value => value + 1); }}
+            className="font-semibold underline underline-offset-4 cursor-pointer"
+          >
+            Thử lại
+          </button>
+        </div>
       )}
       {map && <SeatMap map={map} selected={currentSelection} disabled={loading || !!error || bookingLocked || !canChoose}
         onToggle={id => { setNotice(""); setSelected(ids => ids.includes(id) ? ids.filter(value => value !== id) : [...ids, id]); }} />}
       {!loading && !error && map && !map.vehicles.some(vehicle => vehicle.seats.length) &&
         <p className="text-sm text-[#5C636A]">Chuyến này chưa có sơ đồ ghế. Vui lòng liên hệ để được hỗ trợ.</p>}
       {!loading && !error && map?.vehicles.some(vehicle => vehicle.seats.length) && !map.vehicles.some(vehicle => vehicle.seats.some(seat => seat.status === "Available")) &&
-        <p role="status" className="text-sm text-[#5C636A]">Hiện chưa có ghế trống. Bạn có thể cập nhật sơ đồ hoặc chọn chuyến khác.</p>}
+        <p role="status" className="text-sm text-[#5C636A]">Hiện chưa có ghế trống. Sơ đồ sẽ tự động cập nhật hoặc bạn có thể chọn chuyến khác.</p>}
       <p role="status" className="text-sm text-[#8A5A00]">{notice}</p>
-      {!departurePickups && currentSchedule && !currentSchedule.data && <p role="alert" className="text-sm text-[#C62828]">
-        Không tải được điểm đón của chuyến này. Bấm &ldquo;Cập nhật ghế&rdquo; để thử lại trước khi đặt chỗ.
-      </p>}
+      {!departurePickups && currentSchedule && !currentSchedule.data && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm text-[#C62828]">
+          <span>Không tải được điểm đón của chuyến này trước khi đặt chỗ.</span>
+          <button
+            type="button"
+            onClick={() => { setLoading(true); setRevision(value => value + 1); }}
+            className="font-semibold underline underline-offset-4 cursor-pointer"
+          >
+            Thử lại
+          </button>
+        </div>
+      )}
       <dl className="divide-y divide-neutral-200 border-y border-neutral-200 text-sm">
         <div className="flex justify-between gap-3 py-3"><dt>Ghế đang chọn</dt><dd className="text-right font-semibold">{labels.length ? labels.join(", ") : "Chưa chọn ghế"}</dd></div>
         <div className="flex justify-between gap-3 py-3"><dt>Đơn giá mỗi ghế</dt><dd className="text-right font-bold text-[#186734]">{formatVnd(price)}</dd></div>
