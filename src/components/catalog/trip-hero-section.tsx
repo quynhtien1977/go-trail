@@ -188,9 +188,18 @@ export function TripHeroSection({
               />
               <div className="text-[15px] text-neutral-800 leading-snug">
                 <strong>Độ khó</strong>
-                <div className="pt-0.5">
-                  {trip.difficulty_level ? (
-                    <span className="inline-block px-2.5 py-0.5 bg-neutral-100 text-neutral-800 font-bold rounded text-[13px]">
+                <div className="pt-1.5">
+                  {trip.difficulty_level && /^[1-5]$/.test(trip.difficulty_level) ? (
+                    <Image
+                      src={`/ref/i-do-kho-${trip.difficulty_level}.svg`}
+                      alt={`Độ khó ${trip.difficulty_level} trên 5`}
+                      width={100}
+                      height={16}
+                      unoptimized
+                      className="h-4 w-auto"
+                    />
+                  ) : trip.difficulty_level ? (
+                    <span className="text-[14px] font-medium text-neutral-800">
                       Cấp độ {trip.difficulty_level}/5
                     </span>
                   ) : (

@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import Image from "next/image";
 import { DepartureSeatPicker } from "@/components/booking/departure-seat-picker";
+import { DepartureCalendar } from "@/components/catalog/departure-calendar";
 import { DepartureVehicles } from "@/components/catalog/departure-equipment";
 import type { DeparturePickupSource } from "@/lib/booking-checkout";
 import { departurePriceAt, formatVnd, formatVietnamDateTime } from "@/lib/catalog-client";
@@ -216,58 +217,25 @@ export function TripBookingSidebar({
             </div>
           )}
 
-          {/* 1.4 Danh sách chuyến mở bán thực tế từ API */}
+          {/* 1.4 Lịch khởi hành dạng calendar tháng */}
           {!departuresLoading && !departuresError && departures.length > 0 && (
             <div className="space-y-2">
-              <div className="flex items-center justify-between text-[13px] text-neutral-600 m-0 mb-1">
-                <span>Chọn ngày khởi hành:</span>
+              <div className="m-0 mb-1 flex items-center justify-between text-[13px] text-neutral-600">
+                <span className="font-bold uppercase tracking-wide text-black">
+                  CHỌN NGÀY KHỞI HÀNH:
+                </span>
                 {departuresPageMeta && (
                   <span className="font-semibold text-neutral-500">
                     ({departures.length} / {departuresPageMeta.totalItems} chuyến)
                   </span>
                 )}
               </div>
-              <div className="space-y-2 max-h-[260px] overflow-y-auto pr-1">
-                {departures.map((dep) => {
-                  const isSelected = selectedDeparture?.departure_id === dep.departure_id;
-                  return (
-                    <button
-                      key={dep.departure_id}
-                      type="button"
-                      disabled={bookingLocked}
-                      onClick={() => onSelectDeparture(String(dep.departure_id))}
-                      className={`w-full p-3 rounded-[6px] border text-left flex items-center justify-between transition-all cursor-pointer ${
-                        isSelected
-                          ? "bg-[#FFF9E6] border-[#FEBB02] ring-1 ring-[#FEBB02]"
-                          : "bg-white border-neutral-200 hover:border-neutral-400"
-                      }`}
-                    >
-                      <div>
-                        <p className="font-bold text-black text-[14px] m-0">
-                          {formatVietnamDateTime(dep.departure_date, {
-                            weekday: "long",
-                            day: "2-digit",
-                            month: "2-digit",
-                            year: "numeric",
-                          })}
-                        </p>
-                        <p className="text-[12px] text-neutral-500 m-0 mt-0.5">
-                          Hạn chốt vé:{" "}
-                          {formatVietnamDateTime(dep.booking_deadline, {
-                            day: "2-digit",
-                            month: "2-digit",
-                          })}
-                        </p>
-                      </div>
-                      <div className="text-right">
-                        <span className="font-bold text-[#186734] text-[14px]">
-                          {formatVnd(departurePriceAt(dep, now).price)}
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+              <DepartureCalendar
+                departures={departures}
+                selectedDeparture={selectedDeparture}
+                bookingLocked={bookingLocked}
+                onSelectDeparture={onSelectDeparture}
+              />
 
               {/* Nút xem thêm chuyến khác hoặc thông báo lỗi tải thêm */}
               {loadMoreDeparturesError ? (
