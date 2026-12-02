@@ -1,5 +1,6 @@
 "use client";
 
+import { filterGridClass } from "@/components/ui/filter-toolbar";
 import { useId, useState, type ReactNode } from "react";
 import { Notice, buttonOutline } from "@/components/accounts/ui-parts";
 import { useLoad } from "@/components/accounts/use-load";
@@ -38,7 +39,7 @@ export function FinanceReportView({ onUnauthorized }: { onUnauthorized: () => vo
           <h2 id="fare-heading" className="text-base font-bold">Tiền vé theo kỳ</h2>
           <p className="mt-1 text-sm text-[#5C636A]">Tính theo lần thanh toán thành công đầu tiên, giờ Việt Nam.</p>
         </div>
-        <div className="flex flex-wrap gap-3">
+        <div className={filterGridClass}>
           <ReportSelect label="Năm" value={query.year} onChange={value => apply({ year: Number(value) })}>
             {[latestYear, latestYear - 1, latestYear - 2].map(year => <option key={year} value={year}>{year}</option>)}
           </ReportSelect>

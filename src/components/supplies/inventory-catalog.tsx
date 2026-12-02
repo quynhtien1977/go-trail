@@ -5,7 +5,7 @@ import Image from "next/image";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { filterToolbarClass } from "@/components/ui/filter-toolbar";
+import { filterGridClass } from "@/components/ui/filter-toolbar";
 import { SUPPLY_CATEGORY_LABELS, SUPPLY_UNIT_SUGGESTIONS } from "@/lib/supply-ui";
 import { formatMoney } from "@/lib/admin-insights-ui";
 import { ApiError, errorMessage, supplyApi } from "@/lib/staff-ops-client";
@@ -31,7 +31,7 @@ export function InventoryCatalog() {
       <p className="max-w-xl text-sm text-neutral-600">Thêm vật tư vào danh mục trước khi lập phiếu nhập. Tồn kho tăng khi phiếu được duyệt.</p>
       <Button type="button" variant="brand" className="min-h-11 shrink-0" onClick={() => setForm({})}><Plus aria-hidden="true" /> Thêm vật tư</Button>
     </div>
-    <div className={`${filterToolbarClass} flex flex-col gap-3 sm:flex-row sm:items-end`}>
+    <div className={filterGridClass}>
       <SelectField id="stock-category" label="Nhóm vật tư" value={category}
         onChange={value => { setCategory(value as SupplyCategory | ""); setPage(1); }}
         options={[{ value: "", label: "Tất cả nhóm" }, ...categoryOptions]} />

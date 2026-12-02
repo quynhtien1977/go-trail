@@ -1,5 +1,6 @@
 "use client";
 
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import Link from "next/link";
 import { useState } from "react";
 import { Backpack, CalendarDays, ChevronRight, MapPin } from "lucide-react";
@@ -28,16 +29,11 @@ export function TripList({ departures }: { departures: LeaderDepartureSummary[] 
         <p className="mt-1 text-sm text-[#5C636A]">Chỉ hiển thị chuyến bạn phụ trách.</p>
       </div>
 
-      <div role="tablist" aria-label="Lọc theo trạng thái chuyến" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:px-0">
-        {tripTabs.map((item) => (
-          <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} onClick={() => setTab(item.id)}
-            className={cn("min-h-11 shrink-0 whitespace-nowrap rounded-[5px] border px-4 text-sm font-semibold",
-              tab === item.id ? "border-[#186734] bg-[#186734] text-white" : "border-[#E0E0E0] bg-white text-[#212529] hover:border-[#6B7280]")}>
-            {item.label} ({counts[item.id]})
-          </button>
-        ))}
-      </div>
-
+      <Tabs value={tab} onValueChange={value => setTab(value as TripTab)}>
+        <TabsList aria-label="Lọc theo trạng thái chuyến">
+          {tripTabs.map(item => <TabsTrigger key={item.id} value={item.id}>{item.label} ({counts[item.id]})</TabsTrigger>)}
+        </TabsList>
+        <TabsContent key={tab} value={tab}>
       {departures.length === 0 ? (
         <EmptyState icon={<Backpack className="size-10" aria-hidden="true" />} title="Chưa có chuyến nào được phân công">
           Khi bạn được phân công dẫn đoàn, chuyến sẽ hiện tại đây.
@@ -80,6 +76,8 @@ export function TripList({ departures }: { departures: LeaderDepartureSummary[] 
           ))}
         </ul>
       )}
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

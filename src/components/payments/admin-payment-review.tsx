@@ -44,7 +44,7 @@ function AdminPaymentWorkspace({ source }: { source?: PrivatePageSource<PaymentR
     setParams({ page: 1, filter: filterDraft, query: queryDraft.trim() });
   }
   return <div className="space-y-6">
-    <div className="flex flex-wrap items-start justify-between gap-4"><h1 className="text-2xl font-bold sm:text-3xl">Đối soát thanh toán</h1><button type="button" disabled={!source || read.phase !== "ready"} onClick={read.refresh} className="min-h-11 rounded-[5px] border border-neutral-400 bg-white px-3 text-sm font-semibold hover:bg-neutral-50 disabled:opacity-60">Cập nhật giao dịch</button></div>
+    <div className="flex flex-wrap items-start justify-between gap-4"><h1 className="text-2xl font-bold">Đối soát thanh toán</h1><button type="button" disabled={!source || read.phase !== "ready"} onClick={read.refresh} className="min-h-11 rounded-[5px] border border-neutral-400 bg-white px-3 text-sm font-semibold hover:bg-neutral-50 disabled:opacity-60">Cập nhật giao dịch</button></div>
     <p className="border-l-4 border-neutral-400 bg-white p-4 text-sm leading-6 text-[#5C636A]">Màn hình này dùng để xem thông tin. Không xác nhận thanh toán, sửa tiền hoặc hoàn tiền tại đây; các giao dịch chưa được xử lý hợp lệ tiếp tục chờ đối soát.</p>
     <form onSubmit={filter} className={`${filterToolbarClass} grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,12rem)_auto]`}>
       <div className="min-w-0"><label htmlFor="payment-query" className="text-sm font-semibold">Tìm giao dịch hoặc mã thanh toán</label><input id="payment-query" value={queryDraft} maxLength={100} disabled={!canFilter} onChange={event => setQueryDraft(event.target.value)} className={`${control} mt-1 w-full`} /></div>

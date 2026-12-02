@@ -1,5 +1,6 @@
 "use client";
 
+import { filterGridClass } from "@/components/ui/filter-toolbar";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
 import { useState } from "react";
@@ -26,19 +27,19 @@ function SignInNotice() {
     action={<Link className={buttonOutline} href="/staff/login?callbackUrl=/staff/supplies/receipts">Đăng nhập lại</Link>} />;
 }
 
-export function StockReceiptWorkspace() {
+export function StockReceiptWorkspace({ initialSupplierId = "" }: { initialSupplierId?: string }) {
   const session = useSession();
   if (session.status === "loading") return <SkeletonRows />;
   const actor = session.data?.user;
   if (session.status !== "authenticated" || !actor) return <SignInNotice />;
   if (actor.role !== "Admin" && actor.role !== "HRMgr") return <Notice tone="danger" title="Bạn không có quyền xem phiếu nhập" />;
-  return <ReceiptView key={`${actor.user_id}:${actor.auth_version}`} role={actor.role} />;
+  return <ReceiptView key={`${actor.user_id}:${actor.auth_version}:${initialSupplierId}`} initialSupplierId={initialSupplierId} role={actor.role} />;
 }
 
-function ReceiptView({ role }: { role: ReceiptRole }) {
+function ReceiptView({ role, initialSupplierId }: { role: ReceiptRole; initialSupplierId: string }) {
   const [source, setSource] = useState<"current" | "legacy">("current");
   const [status, setStatus] = useState<StockReceiptStatus | "">("");
-  const [supplierId, setSupplierId] = useState("");
+  const [supplierId, setSupplierId] = useState(initialSupplierId);
   const [addingSupplier, setAddingSupplier] = useState(false);
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<number | null>(null);
@@ -94,9 +95,9 @@ function ReceiptView({ role }: { role: ReceiptRole }) {
         <p className="text-sm text-neutral-600">
           {role === "HRMgr"
             ? "Chọn vật tư, nhập số lượng rồi gửi Admin duyệt."
-            : "Duyệt phiếu để thanh toán mô phỏng, cộng tồn và tạo chứng từ nội bộ."}
+            : "Duyệt phiếu để ghi nhập kho và lập chứng từ."}
         </p>
-        <div className="flex flex-wrap items-end gap-3">
+        <div className={filterGridClass}>
           <SelectField id="receipt-source" label="Sổ phiếu" value={source} onChange={value => {
             setSource(value as typeof source); setPage(1); setSelected(null); setNotice("");
           }} options={[{ value: "current", label: "Phiếu nhập và chứng từ" }, { value: "legacy", label: "Nhập kho trước đây" }]} />
@@ -185,7 +186,7 @@ function ReceiptDetail({ receipt, role, onError, onEdit, onChanged }: {
     try {
       const data = await request<StockReceiptDetail>(`${endpoint}/${receipt.receipt_id}`, undefined,
         { action, version: receipt.version, ...(action === "return" ? { reason } : {}) }, "POST");
-      onChanged(data, { submit: "Đã gửi phiếu để Admin duyệt.", approve: "Đã thanh toán mô phỏng, cộng tồn kho và tạo chứng từ.", return: "Đã trả phiếu về bổ sung." }[action]);
+      onChanged(data, { submit: "Đã gửi phiếu để Admin duyệt.", approve: "Đã ghi nhập kho và lập chứng từ.", return: "Đã trả phiếu về bổ sung." }[action]);
     } catch (cause) {
       setError(onError(cause));
     } finally { setBusy(false); }
@@ -202,8 +203,8 @@ function ReceiptDetail({ receipt, role, onError, onEdit, onChanged }: {
         ["Nhà cung cấp", receipt.supplier_name], ["Mã số thuế", receipt.supplier_tax_id],
         ["Hóa đơn tham chiếu", receipt.invoice_number], ["Ngày hóa đơn", receipt.invoice_date ? formatDate(receipt.invoice_date) : null],
         ["Người lập", receipt.author_name], ["Người duyệt / trả", receipt.reviewer_name],
-        ["Thời điểm nhập", receipt.posted_at ? formatDateTime(receipt.posted_at) : null], ["Ghi chú", receipt.note],
-        ["Thanh toán mô phỏng", receipt.simulated_paid_at ? formatDateTime(receipt.simulated_paid_at) : null],
+        ["Thời điểm nhập", receipt.posted_at ? formatDateTime(receipt.posted_at) : null], ["Ghi chú", receipt.note === "Giao dịch mua và thanh toán mô phỏng trên Supabase dev; giá tham khảo." ? null : receipt.note],
+        ["Thời điểm ghi chi", receipt.simulated_paid_at ? formatDateTime(receipt.simulated_paid_at) : null],
       ].map(([label, value]) => value && <div key={label} className="min-w-0">
         <dt className="text-xs font-medium text-neutral-600">{label}</dt>
         <dd className="mt-0.5 wrap-anywhere font-semibold">{value}</dd>
@@ -246,7 +247,7 @@ function ReceiptDetail({ receipt, role, onError, onEdit, onChanged }: {
             onClick={() => void move("return")}>Gửi yêu cầu bổ sung</Button>
         </> : <>
           <Button type="button" variant="outline" disabled={busy} onClick={() => setReturning(true)}>Trả về bổ sung</Button>
-          <Button type="button" variant="brand" isLoading={busy} onClick={() => void move("approve")}>Duyệt & thanh toán mô phỏng</Button>
+          <Button type="button" variant="brand" isLoading={busy} onClick={() => void move("approve")}>Duyệt và ghi nhập kho</Button>
         </>)}
         {receipt.status === "Posted" && <Button type="button" variant="outline" onClick={() => window.print()}>In chứng từ</Button>}
       </div>

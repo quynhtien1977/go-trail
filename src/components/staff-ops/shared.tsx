@@ -46,7 +46,7 @@ export function useResource<T>(key: string | null, load: () => Promise<T>) {
 // ---------------------------------------------------------------------------
 export function Panel({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <section className={cn("rounded-3xl border border-zinc-200/80 bg-white p-4 shadow-sm sm:p-6 dark:border-zinc-800/80 dark:bg-zinc-900", className)}>
+    <section className={cn("rounded-lg border border-zinc-200/80 bg-white p-4 sm:p-5 dark:border-zinc-800/80 dark:bg-zinc-900", className)}>
       {children}
     </section>
   );
@@ -56,7 +56,7 @@ export function SectionHeader({ title, description, actions }: { title: string; 
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
       <div className="min-w-0 space-y-1">
-        <h3 className="text-base font-black uppercase text-zinc-950 sm:text-lg dark:text-white">{title}</h3>
+        <h3 className="text-base font-bold text-zinc-950 sm:text-lg dark:text-white">{title}</h3>
         {description && <p className="text-xs text-zinc-500 dark:text-zinc-400">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -134,7 +134,7 @@ export function Notice({ notice, onClose }: { notice: NoticeValue; onClose: () =
     <div
       role={error ? "alert" : "status"}
       className={cn(
-        "flex items-start justify-between gap-3 rounded-2xl border p-3 text-xs sm:p-4",
+        "flex items-start justify-between gap-3 rounded-lg border p-3 text-xs sm:p-4",
         error
           ? "border-red-200 bg-red-50 text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200"
           : "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200",
@@ -274,7 +274,7 @@ export function DepartureStatusPill({ status }: { status: DepartureStatus }) {
 
 export function TableShell({ children, tableClassName = "min-w-[560px] text-xs" }: { children: ReactNode; tableClassName?: string }) {
   return (
-    <div className="overflow-hidden rounded-2xl border border-zinc-200/90 dark:border-zinc-800">
+    <div className="overflow-hidden rounded-lg border border-zinc-200/90 dark:border-zinc-800">
       <div className="overflow-x-auto">
         <table className={cn("w-full text-left", tableClassName)}>{children}</table>
       </div>
@@ -282,5 +282,5 @@ export function TableShell({ children, tableClassName = "min-w-[560px] text-xs" 
   );
 }
 
-export const thClass = "bg-zinc-50 px-3 py-3 font-bold uppercase text-zinc-500 dark:bg-zinc-900 dark:text-zinc-400";
+export const thClass = "bg-zinc-50 px-3 py-3 font-bold text-zinc-500 dark:bg-zinc-900 dark:text-zinc-400";
 export const tdClass = "px-3 py-3 align-middle text-zinc-700 dark:text-zinc-300";
