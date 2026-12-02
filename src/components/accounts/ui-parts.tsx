@@ -163,9 +163,9 @@ function useOverlay(panelRef: RefObject<HTMLDivElement | null>, onClose: () => v
   }, [panelRef]);
 }
 
-export function Drawer({ title, onClose, children, footer, labelledBy, description, busy = false }: {
+export function Drawer({ title, onClose, children, footer, labelledBy, description, busy = false, wide = false }: {
   title: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode;
-  labelledBy?: string; description?: string; busy?: boolean;
+  labelledBy?: string; description?: string; busy?: boolean; wide?: boolean;
 }) {
   const id = useId();
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -177,7 +177,7 @@ export function Drawer({ title, onClose, children, footer, labelledBy, descripti
       onClick={event => { if (!busy && event.target === event.currentTarget) onClose(); }}>
       <div ref={panelRef} role="dialog" aria-modal="true" aria-labelledby={labelledBy ?? id}
         aria-describedby={description ? `${id}-description` : undefined} tabIndex={-1}
-        className="flex h-dvh w-full max-w-2xl flex-col border-l border-neutral-200 bg-white duration-200 ease-out animate-in slide-in-from-right motion-reduce:animate-none print:h-auto print:max-w-none print:border-0">
+        className={cn("flex h-dvh w-full flex-col border-l border-neutral-200 bg-white duration-200 ease-out animate-in slide-in-from-right motion-reduce:animate-none print:h-auto print:max-w-none print:border-0", wide ? "max-w-5xl" : "max-w-2xl")}>
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-neutral-200 p-4 sm:px-5">
           <div className="min-w-0 flex-1 self-center">
             {typeof title === "string" ? <h2 id={id} className="text-lg font-bold wrap-anywhere">{title}</h2> : <div id={labelledBy ? undefined : id}>{title}</div>}

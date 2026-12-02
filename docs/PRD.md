@@ -310,6 +310,7 @@ erDiagram
         decimal length_km
         int peak_height_m "Nullable = unknown or not applicable"
         decimal base_price
+        jsonb fare_policy "Route sale window and group tiers"
         nvarchar description
         nvarchar schedule_content
         nvarchar source_url "Nullable, unique source identity"
@@ -348,7 +349,7 @@ erDiagram
         int min_passengers
         datetime booking_deadline
         decimal price_override "Null = use base_price"
-        jsonb fare_policy "Sale window and group tiers"
+        jsonb fare_policy "Legacy departure configuration"
         varchar status "Draft, Open, Closed, Confirmed, Running, Ended, Cancelled, Rescheduled"
         boolean is_demo "Default false; development fixture only"
         int invoice_owner_user_id FK "Nullable legacy; Active RouteMgr before Open"
@@ -614,9 +615,11 @@ erDiagram
 
 - `TRIP_MEDIA` dùng cùng quan hệ với `TRIPS` và cùng khóa duy nhất `(trip_id, placement, sort_order)`. Migration cho phép `Cover` tại vị trí 0 cho ảnh tham chiếu và vị trí 1 cho ảnh RouteMgr tải lên.
 
-### 6.8. Giá khuyến mãi và voucher
+### 6.8. Khuyến mãi theo chuyến, số ghế và voucher
 
-- `DEPARTURES.fare_policy` lưu giá bán theo thời hạn và bậc theo số ghế. Từ **Vận hành chuyến → Chỉnh giá & ưu đãi**, Admin chỉnh đồng thời giá gốc riêng và giá ưu đãi của chuyến Draft/Open. Giá gốc kế thừa giá tuyến khi `price_override` là `NULL`. Giá ưu đãi phải thấp hơn giá gốc sau cập nhật. Khi bật giảm theo nhóm, cấu hình mới hoặc được chỉnh sửa bắt đầu ở 2 ghế. Ngưỡng và tỷ lệ của các bậc sau tăng dần. Chính sách cũ vẫn áp dụng theo các bậc đã lưu đến khi được chỉnh sửa.
+- Admin quản lý ưu đãi tại `/admin/promotions`. Giảm giá tuyến và giảm khi mua nhiều ghế chọn tuyến trekking. Voucher áp dụng cho các tuyến được chọn hoặc toàn bộ tuyến. Từ **Tuyến & điểm đón**, Admin có thể mở trực tiếp form giá ưu đãi của tuyến. Trang phiếu giảm giá cũ chuyển sang danh sách lọc voucher.
+- `TRIPS.fare_policy` lưu giá ưu đãi theo thời hạn và bậc giảm theo số ghế. Giá ưu đãi phải thấp hơn giá cơ sở tuyến. Mỗi chuyến mở bán dùng chính sách của tuyến. Giá riêng của chuyến vẫn là giá gốc của chuyến nếu có. Giá ưu đãi chỉ áp dụng nếu thấp hơn giá gốc đó. Chỉnh sale và chỉnh bậc giảm là hai thao tác độc lập được gộp dưới khóa dòng tuyến. Cấu hình bậc mới hoặc được sửa bắt đầu từ 2 ghế với tỷ lệ tăng theo số ghế.
+- Migration `20261202000000_trekking_route_promotions` chuyển tự động khi tất cả chuyến nháp hoặc đang mở bán của cùng tuyến có một cấu hình giống nhau, loại trừ chuyến demo và cấu hình có giá ưu đãi cao hơn hoặc bằng giá cơ sở tuyến. Cấu hình khác nhau hoặc thiếu ở một số chuyến được giữ trong cột cũ để tra cứu. Quản trị viên chọn mức dùng chung tại mục Khuyến mãi.
 - `VOUCHERS` có mã chuẩn hóa unique, loại giảm, giá trị, đơn tối thiểu, thời hạn, giới hạn lượt và trạng thái tạm dừng. `VOUCHER_TRIPS` liên kết `VOUCHERS` và `TRIPS` qua hai FK với khóa chính ghép. Không có dòng liên kết nghĩa là tất cả tuyến.
 - `INVOICES.voucher_id` là FK tùy chọn đến `VOUCHERS`. `fare_breakdown` lưu giá gốc, giá bán mỗi ghế, số ghế, từng khoản giảm, mã và số tiền phải trả tại thời điểm tạo đơn. `quote_key` phục vụ đối chiếu báo giá và idempotency. Hóa đơn trước migration không có snapshot và vẫn đọc theo `total_amount` cũ.
 - Migration `20261201000200_remove_payment_review_reason` bỏ cột lý do riêng của voucher. Migration dừng nếu cột có dữ liệu tại thời điểm chạy. Trạng thái thanh toán, số tiền thực nhận, payload webhook và liên kết hóa đơn tiếp tục được lưu.
@@ -779,7 +782,7 @@ Theo quyết định B04 (10/11/2026), một payment `Success` có thể lớn h
 - Đơn `Pending` chưa hết hạn giữ một lượt, `Paid` tiêu thụ một lượt. Đơn hết TTL trả lượt dù cron chưa đổi trạng thái. Giữ ghế và ghi Paid cùng khóa dòng voucher. Các đường này khóa departure trước voucher và khóa invoice/ghế sau voucher. Cron chỉ khóa invoice/ghế. Đếm lượt theo thời điểm ra quyết định sau khi lấy khóa.
 - Retry cùng idempotency key và cùng dữ liệu trả đúng hóa đơn đã tạo. Đổi mã, báo giá hoặc thông tin ghế/hành khách dưới cùng key trả conflict.
 - Khi chuyển tiền sau TTL, sử dụng giá hóa đơn và các điều kiện B04 hiện có. Với voucher, hệ thống kiểm tra còn lượt để dùng lại. Nếu hết lượt, lưu `NeedsReview` và số tiền thực nhận. Không phát thêm vé hoặc tiêu thụ thêm lượt khi webhook được gửi lại.
-- Trang chuyến hiển thị các bậc đã cấu hình và giá gốc bị gạch khi giá ưu đãi đang áp dụng. Bước chọn ghế hiển thị mức giảm theo nhóm trên số ghế đã chọn. Checkout hiển thị riêng giảm giá chuyến, giảm mua nhiều ghế và mã giảm giá. Nếu voucher bị từ chối, khách vẫn thấy tạm tính với hai loại giảm tự động và cần bỏ hoặc đổi mã để tiếp tục. VietQR lấy `total_amount` sau giảm. Doanh thu vé dựa trên giá đã chốt của đơn Paid.
+- Trang chuyến hiển thị các bậc đã cấu hình và giá gốc bị gạch khi giá ưu đãi đang áp dụng. Bước chọn ghế hiển thị mức giảm theo nhóm trên số ghế đã chọn. Checkout hiển thị riêng giảm giá tuyến, giảm mua nhiều ghế và mã giảm giá. Nếu voucher bị từ chối, khách vẫn thấy tạm tính với hai loại giảm tự động và cần bỏ hoặc đổi mã để tiếp tục. VietQR lấy `total_amount` sau giảm. Doanh thu vé dựa trên giá đã chốt của đơn Paid.
 
 ## 8. Thanh toán và hoàn tiền
 
@@ -887,7 +890,7 @@ Lịch sử đặt vé giới hạn 50 hóa đơn mới nhất cho tra cứu h�
 | `GET /api/admin/payments`, `GET /api/admin/payments/:id` | Đối soát P03 (chỉ đọc): lọc `status`/`transaction_id`/`reference_code`/`payment_code`/khoảng ngày, phân trang ≤ 100; mỗi dòng có số tiền nhận, `difference` so với hóa đơn (âm = thiếu, dương = thừa theo B04, không hoàn), khách, chuyến và `review_reason`. P02 không lưu lý do, nên `review_reason` chạy lại đúng thứ tự kiểm tra của P02 trên dữ liệu hiện tại (`unmatched_payment_code`, `underpaid`, `invoice_already_paid`, `invoice_not_payable`, `departure_not_selling`, `no_tickets`, `departure_already_started`, `seats_taken`; `unexplained` khi dữ liệu hiện tại không còn giải thích được) — là gợi ý, không phải dữ kiện lưu trữ. `raw_payload` chỉ ở chi tiết. Không bán ghế, đổi invoice hay chuyển NeedsReview sang Success | Admin |
 | `/api/cron/*` | Tác vụ nền | `CRON_SECRET` |
 
-**Màn hình:** trang chủ/catalog; /login và /register chỉ Customer; /staff/login cho nội bộ. Customer: checkout, VietQR/đếm ngược, vé QR và hóa đơn có tên nhân viên phụ trách, chính sách không hủy/hoàn. Leader: /leader, chuyến/manifest/quét QR. RouteMgr: /staff, tuyến/chuyến/manifest, hóa đơn mình chịu trách nhiệm. HRMgr: /staff, xe/nhân sự/phân công/vật tư theo A03. Admin: /admin, tài khoản/cấu hình/audit, phân công trách nhiệm, chỉnh giá chuyến và quản lý phiếu giảm giá. Không cung cấp UI hủy/hoàn, đánh giá hoặc lãi-lỗ trong MVP v2. Chuyển Accountant theo A02; contract vật tư đã chốt quyền; schema I01 và API I02/I03 theo 6.3, 7.12; UI cấp/hoàn và tra cứu từng phiếu vẫn cần tích hợp, kiểm thử riêng.
+**Màn hình:** trang chủ/catalog; /login và /register chỉ Customer; /staff/login cho nội bộ. Customer: checkout, VietQR/đếm ngược, vé QR và hóa đơn có tên nhân viên phụ trách, chính sách không hủy/hoàn. Leader: /leader, chuyến/manifest/quét QR. RouteMgr: /staff, tuyến/chuyến/manifest, hóa đơn mình chịu trách nhiệm. HRMgr: /staff, xe/nhân sự/phân công/vật tư theo A03. Admin: /admin, tài khoản/cấu hình/audit, phân công trách nhiệm, khuyến mãi theo tuyến và quản lý voucher. Không cung cấp UI hủy/hoàn, đánh giá hoặc lãi-lỗ trong MVP v2. Chuyển Accountant theo A02; contract vật tư đã chốt quyền; schema I01 và API I02/I03 theo 6.3, 7.12; UI cấp/hoàn và tra cứu từng phiếu vẫn cần tích hợp, kiểm thử riêng.
 
 ## 12. Yêu cầu phi chức năng
 

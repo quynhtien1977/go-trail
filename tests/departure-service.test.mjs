@@ -120,36 +120,19 @@ test("Draft opens only with pickups and seats on an active trip; Open schedules 
   assert.equal((await readManagedDeparture(db, manager, late.departure_id)).status, "Draft");
 });
 
-test("Admin can replace both prices and add a two-seat tier on an Open departure without editing the schedule", async () => {
+test("Open departure still supports an Admin regular price override and rejects promotion fields", async () => {
   const draft = await createDeparture(db, manager, trip.trip_id, { ...base, pickups: schedule() }, now);
   await withSeats(draft.departure_id);
   const id = draft.departure_id;
   await updateDeparture(db, manager, id, { status: "Open" }, now);
-  const sale = { price: "550000", starts_at: "2026-10-17T00:00:00Z", ends_at: "2026-11-01T00:00:00Z" };
-  const farePolicy = { sale, tiers: [{ min_seats: 2, percent: 5 }] };
-  const patch = { price_override: "600000", fare_policy: farePolicy };
-  await assert.rejects(updateDeparture(db, manager, id, { price_override: patch.price_override }, now), { code: "FORBIDDEN" });
-  await assert.rejects(updateDeparture(db, admin, id, { ...patch, min_passengers: 9 }, now), { code: "RESOURCE_CONFLICT" });
-  await assert.rejects(updateDeparture(db, admin, id, { ...patch, price_override: sale.price }, now), { code: "INVALID_INPUT" });
-  const updated = await updateDeparture(db, admin, id, patch, now);
-  assert.equal(updated.price_override, "600000");
-  assert.deepEqual(updated.fare_policy, farePolicy);
-  assert.deepEqual(updated.pickups, draft.pickups);
-  assert.equal(updated.booking_deadline, draft.booking_deadline);
-  assert.equal(await db.auditLog.count({ where: { action: "FarePolicyChanged" } }), 1);
-  const [visible] = (await listPublicDepartures(db, trip.trip_id, {}, now)).items;
-  assert.deepEqual([visible.original_price, visible.price, visible.group_tiers], ["600000", "550000", farePolicy.tiers]);
-  assert.deepEqual(visible.sale, sale);
-  const [afterSale] = (await listPublicDepartures(db, trip.trip_id, {}, new Date(sale.ends_at))).items;
-  assert.equal(afterSale.price, "600000");
-  assert.equal(afterSale.original_price, undefined);
-  assert.equal(afterSale.sale, undefined);
-  await assert.rejects(updateDeparture(db, admin, id, { price_override: null }, now), { code: "INVALID_INPUT" });
-  const inherited = await updateDeparture(db, admin, id, { price_override: null, fare_policy: { ...farePolicy, sale: null } }, now);
-  assert.equal(inherited.price, tripInput.base_price);
-  await updateDeparture(db, admin, id, { price_override: "0" }, now);
-  const zero = await updateDeparture(db, admin, id, { fare_policy: { sale: null, tiers: [{ min_seats: 2, percent: 10 }] } }, now);
-  assert.equal(zero.price_override, "0");
+  await assert.rejects(updateDeparture(db, admin, id, { fare_sale: null }, now), { code: "INVALID_INPUT" });
+  await assert.rejects(updateDeparture(db, admin, id, { fare_policy: null }, now), { code: "INVALID_INPUT" });
+  await assert.rejects(updateDeparture(db, manager, id, { price_override: "600000" }, now), { code: "FORBIDDEN" });
+  const updated = await updateDeparture(db, admin, id, { price_override: "600000" }, now);
+  assert.deepEqual([updated.price_override, updated.pickups, updated.booking_deadline], ["600000", draft.pickups, draft.booking_deadline]);
+  assert.equal((await updateDeparture(db, admin, id, { price_override: null }, now)).price, tripInput.base_price);
+  const changes = await db.auditLog.findMany({ where: { action: "DeparturePriceChanged", record_id: String(id) } });
+  assert.equal(changes.length, 2);
 });
 
 test("demo departures can open but are never listed for public sale", async () => {

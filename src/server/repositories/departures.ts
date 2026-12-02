@@ -1,10 +1,9 @@
 import "server-only";
-import { Prisma, type DepartureStatus } from "@/generated/prisma/client";
-import type { FarePolicy } from "@/schemas/fare";
+import type { Prisma, DepartureStatus } from "@/generated/prisma/client";
 import type { DataClient, Transaction } from "./database";
 
 const departureSelect = { departure_id: true, trip_id: true, departure_date: true, booking_deadline: true,
-  min_passengers: true, price_override: true, fare_policy: true, status: true, is_demo: true,
+  min_passengers: true, price_override: true, status: true, is_demo: true,
   trip: { select: { base_price: true } },
   invoice_owner: { select: { user_id: true, full_name: true } },
   pickups: { select: { dep_pickup_id: true, pickup_id: true, pickup_time: true, pickup: { select: { name: true, address: true } } },
@@ -29,9 +28,6 @@ export async function lockTrip(tx: Transaction, tripId: number) {
   const rows = await tx.$queryRaw<{ is_active: boolean; base_price: string }[]>`
     SELECT is_active, base_price::text AS base_price FROM trips WHERE trip_id = ${tripId} FOR SHARE`;
   return rows[0] ?? null;
-}
-export function farePolicyData(policy: FarePolicy | null | undefined) {
-  return policy === undefined ? {} : { fare_policy: policy ?? Prisma.DbNull };
 }
 // Account access updates take a conflicting row lock, so eligibility remains stable until commit.
 export async function lockUser(tx: Transaction, userId: number) {

@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { voucherWriteSchema, type VoucherDto } from "@/schemas/fare";
+import { voucherEditSchema, voucherWriteSchema, type VoucherDto } from "@/schemas/fare";
 import { requireActor, requireRole, type Actor } from "@/server/auth/authorization";
 import { writeAudit } from "@/server/audit";
 import { AppError } from "@/server/errors";
@@ -32,7 +32,7 @@ export async function listManagedVouchers(db: Database, identity: Actor, now = n
 }
 
 async function save(db: Database, identity: Actor, input: unknown, id?: number) {
-  const result = voucherWriteSchema.safeParse(input);
+  const result = (id === undefined ? voucherWriteSchema : voucherEditSchema).safeParse(input);
   if (!result.success) throw new AppError("INVALID_INPUT", 422);
   const { trip_ids, starts_at, ends_at, ...fields } = result.data;
   try {
@@ -49,7 +49,7 @@ async function save(db: Database, identity: Actor, input: unknown, id?: number) 
       const data = { ...fields, starts_at: starts_at ? new Date(starts_at) : null, ends_at: ends_at ? new Date(ends_at) : null };
       const row = current
         ? await vouchers.updateVoucher(tx, current.voucher_id, { ...data, trips: { deleteMany: {}, create: scope } })
-        : await vouchers.createVoucher(tx, { ...data, trips: { create: scope } });
+        : await vouchers.createVoucher(tx, { ...data, paused: fields.paused ?? false, trips: { create: scope } });
       await writeAudit(tx, actor.user_id, { action: "VoucherChanged", record_id: row.voucher_id, change: current ? "updated" : "created" });
       const uses = current ? await vouchers.listVoucherUses(tx, now, row.voucher_id) : [];
       return dto(row, uses.find(item => item.status === "Paid")?._count._all, uses.find(item => item.status === "Pending")?._count._all);
@@ -63,6 +63,17 @@ async function save(db: Database, identity: Actor, input: unknown, id?: number) 
 }
 
 const pauseSchema = z.strictObject({ paused: z.boolean() });
+
+export async function readManagedVoucher(db: Database, identity: Actor, id: number) {
+  return inTransaction(db, async tx => {
+    await assertAdmin(tx, identity);
+    const row = await vouchers.findVoucherById(tx, id);
+    if (!row) throw new AppError("NOT_FOUND", 404);
+    const uses = await vouchers.listVoucherUses(tx, new Date(), id);
+    return dto(row, uses.find(item => item.status === "Paid")?._count._all, uses.find(item => item.status === "Pending")?._count._all);
+  }, { isolationLevel: "RepeatableRead" });
+}
+
 export async function editManagedVoucher(db: Database, identity: Actor, id: number, input: unknown) {
   const parsed = pauseSchema.safeParse(input);
   if (!parsed.success) return save(db, identity, input, id);
@@ -78,6 +89,6 @@ export async function editManagedVoucher(db: Database, identity: Actor, id: numb
 }
 
 export const createManagedVoucher = (db: Database, identity: Actor, input: unknown) => save(db, identity, input);
-export const voucherService = bindDb({ listManagedVouchers,
+export const voucherService = bindDb({ listManagedVouchers, readManagedVoucher,
   create: createManagedVoucher, edit: editManagedVoucher,
 });

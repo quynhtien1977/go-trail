@@ -14,6 +14,7 @@ import { checkIn } from "../../src/server/services/checkin.ts";
 import { endLeaderDeparture } from "../../src/server/services/departures.ts";
 import { createSupplyItem, readSupplyItem, receiveSupply } from "../../src/server/services/inventory.ts";
 import { closeDepartures, expireInvoices } from "../../src/server/services/cron.ts";
+import { patchTripPromotion } from "../../src/server/services/promotions.ts";
 
 // Disposable local PostgreSQL, multiple independent connections. Never read .env.
 const name = `gotrail-bookings-test-${randomUUID()}`;
@@ -478,6 +479,18 @@ try {
   assert.equal(claims.find(result => result.status === "rejected")?.reason.code, "VOUCHER_EXHAUSTED");
   assert.equal(await db.invoice.count({ where: { voucher_id: promoVoucher.voucher_id } }), 1);
   pass("Two bookings on different departures share one voucher lock and exactly one wins the last use.");
+
+  const fareSale = { price: "400000", starts_at: "2033-12-01T00:00:00Z", ends_at: "2035-01-01T00:00:00Z" };
+  const fareTiers = [{ min_seats: 2, percent: 5 }];
+  const otherAdmin = await db.user.create({ data: { email: "promo-admin@concurrency.example.test", password_hash: "unused",
+    full_name: "Pricing Admin", phone: "0901234567", role: "Admin" } });
+  const fareEdits = await blocked("SELECT trip_id FROM trips WHERE trip_id=$1 FOR UPDATE", [promo.trip.trip_id],
+    () => [patchTripPromotion(db, promo.actors.Admin, promo.trip.trip_id, { fare_sale: fareSale }),
+      patchTripPromotion(db, { user_id: otherAdmin.user_id, role: "Admin", auth_version: 0 }, promo.trip.trip_id, { fare_tiers: fareTiers })], undefined, 2);
+  assert.deepEqual(fareEdits.map(edit => edit.status), ["fulfilled", "fulfilled"]);
+  const priced = await db.trip.findUniqueOrThrow({ where: { trip_id: promo.trip.trip_id } });
+  assert.deepEqual(priced.fare_policy, { sale: fareSale, tiers: fareTiers });
+  pass("Independent sale and group edits merge under the same trip lock.");
 
   console.log(`PASS: ${groups} PostgreSQL booking concurrency groups; independent connections, no remote database.`);
 } finally {

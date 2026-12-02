@@ -3,7 +3,7 @@ import type { FareBreakdown } from "@/schemas/fare";
 
 export function FareLines({ fare, section = "all" }: { fare: FareBreakdown; section?: "all" | "automatic" | "voucher" }) {
   const automatic = section !== "voucher" ? [
-    { label: "Giảm giá chuyến", amount: fare.departure_discount },
+    { label: "Giảm giá tuyến", amount: fare.departure_discount },
     { label: `Giảm mua nhiều ghế (${fare.group_percent}%)`, amount: fare.group_discount },
   ] : [];
   const discounts = section !== "automatic" && fare.voucher_code

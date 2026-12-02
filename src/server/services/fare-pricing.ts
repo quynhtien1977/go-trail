@@ -10,6 +10,11 @@ export function readFarePolicy(value: unknown): FarePolicy | null {
   return farePolicySchema.safeParse(value).data ?? null;
 }
 
+export function readTripFarePolicy(value: unknown, basePrice: string): FarePolicy | null {
+  const policy = readFarePolicy(value);
+  return policy?.sale && BigInt(policy.sale.price) >= BigInt(basePrice) ? { ...policy, sale: null } : policy;
+}
+
 export function activeSalePrice(original: string, policy: FarePolicy | null, at: Date) {
   const sale = policy?.sale;
   return sale && BigInt(sale.price) < BigInt(original) && Date.parse(sale.starts_at) <= +at && +at < Date.parse(sale.ends_at)

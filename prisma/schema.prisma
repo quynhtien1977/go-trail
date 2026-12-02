@@ -256,6 +256,7 @@ model Trip {
   length_km        Decimal       @db.Decimal(8, 2)
   peak_height_m    Int?
   base_price       Decimal       @db.Decimal(14, 0)
+  fare_policy      Json?
   description      String
   schedule_content String
   source_url       String?       @unique

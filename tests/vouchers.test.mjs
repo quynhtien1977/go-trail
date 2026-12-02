@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createTestDatabase } from "./helpers/test-database.mjs";
-import { createManagedVoucher, editManagedVoucher, listManagedVouchers } from "../src/server/services/vouchers.ts";
+import { createManagedVoucher, editManagedVoucher, listManagedVouchers, readManagedVoucher } from "../src/server/services/vouchers.ts";
 
 test("voucher admin persists normalized codes and trip scope, edits and pauses, and audits changes", async () => {
   const fixture = await createTestDatabase();
@@ -19,13 +19,18 @@ test("voucher admin persists normalized codes and trip scope, edits and pauses, 
       ends_at: null, usage_limit: 5, trip_ids: [trip.trip_id] };
     await assert.rejects(createManagedVoucher(db, actors.RouteMgr, payload), { code: "FORBIDDEN" });
     const entry = await createManagedVoucher(db, actors.Admin, payload);
+    assert.deepEqual(await readManagedVoucher(db, actors.Admin, entry.voucher_id), entry);
+    await assert.rejects(readManagedVoucher(db, actors.RouteMgr, entry.voucher_id), { code: "FORBIDDEN" });
+    await assert.rejects(readManagedVoucher(db, actors.Admin, 999), { code: "NOT_FOUND" });
     assert.equal(entry.code, "PROMO5");
     assert.deepEqual(entry.trip_ids, [trip.trip_id]);
     await assert.rejects(createManagedVoucher(db, actors.Admin, { ...payload, code: "PROMO5" }), { code: "RESOURCE_CONFLICT" });
     assert.deepEqual((await editManagedVoucher(db, actors.Admin, entry.voucher_id, { ...payload, trip_ids: [trip.trip_id] })).trip_ids, [trip.trip_id]);
     assert.equal((await editManagedVoucher(db, actors.Admin, entry.voucher_id, { paused: true })).paused, true);
+    const { paused, ...terms } = payload;
+    assert.equal((await editManagedVoucher(db, actors.Admin, entry.voucher_id, { ...terms, value: "6" })).paused, true);
     assert.deepEqual((await listManagedVouchers(db, actors.Admin)).map(row => [row.code, row.paused, row.paid_count, row.held_count]),
       [["PROMO5", true, 0, 0]]);
-    assert.equal(await db.auditLog.count({ where: { table_name: "vouchers", action: "VoucherChanged" } }), 3);
+    assert.equal(await db.auditLog.count({ where: { table_name: "vouchers", action: "VoucherChanged" } }), 4);
   } finally { await fixture.close(); }
 });
