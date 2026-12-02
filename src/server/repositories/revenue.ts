@@ -162,6 +162,7 @@ export function financeGroups(db: DataClient, scope: {
   const start = monthBoundary(year, startMonth);
   const end = monthBoundary(year + Math.floor(endIndex / 12), endIndex % 12 + 1);
   const keys = {
+    trip: { id: Prisma.sql`t.trip_id`, label: Prisma.sql`t.name`, date: Prisma.sql`NULL::timestamptz` },
     departure: { id: Prisma.sql`d.departure_id`, label: Prisma.sql`t.name`, date: Prisma.sql`d.departure_date` },
     staff: { id: Prisma.sql`COALESCE(i.responsible_user_id, 0)`,
       label: Prisma.sql`COALESCE(i.responsible_name_snapshot, 'Chưa có nhân viên phụ trách')`, date: Prisma.sql`NULL::timestamptz` },

@@ -1,5 +1,7 @@
 "use client";
 
+import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
+
 import Link from "next/link";
 import { filterControlClass, filterToolbarClass } from "@/components/ui/filter-toolbar";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
@@ -286,14 +288,15 @@ function AuditLogView({ actorKey, onUnauthorized }: { actorKey: string; onUnauth
                 </thead>
                 <tbody className="divide-y divide-[#E0E0E0]">
                   {state.data.items.map((item) => (
-                    <tr key={item.log_id} className={cn("hover:bg-[#F8F9FA]", selected?.log_id === item.log_id && "bg-[#E8F5E9]/40")}>
+                    <tr key={item.log_id} className={cn(recordRowClass, selected?.log_id === item.log_id && "bg-[#E8F5E9]/40")}
+                      onClick={openRecordFromRow}>
                       <td className="whitespace-nowrap px-4 py-3 text-[#5C636A]">{auditTime(item.created_at)}</td>
                       <td className="px-4 py-3"><ActorText item={item} /></td>
                       <td className="px-4 py-3 font-medium">{auditActionLabel(item.action)}</td>
                       <td className="whitespace-nowrap px-4 py-3 text-[#5C636A]">{auditObjectLabel(item)}</td>
                       <td className="px-4 py-3"><ChangeText item={item} /></td>
                       <td className="px-4 py-3 text-right">
-                        <button type="button" onClick={() => setSelected(item)} className={cn(buttonOutline, smallButton, "text-[#186734]")}
+                        <button type="button" data-record onClick={() => setSelected(item)} className={cn(buttonOutline, smallButton, "text-[#186734]")}
                           aria-label={`Xem chi tiết bản ghi #${item.log_id}`}>Xem</button>
                       </td>
                     </tr>

@@ -16,7 +16,7 @@ export default async function AdminExpensesPage() {
     throw error;
   }
   return (
-    <BackOfficeShell active="statistics" title="Chi phí">
+    <BackOfficeShell active="expenses" title="Chi phí vận hành">
       <DepartureExpenseWorkspace />
     </BackOfficeShell>
   );

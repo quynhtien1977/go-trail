@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, before, beforeEach, after, test } from "node:test";
 import { createTestDatabase } from "./helpers/test-database.mjs";
 import { endLeaderDeparture } from "../src/server/services/departures.ts";
+import { readStaffFees, recordDepartureExpense } from "../src/server/services/expenses.ts";
 
 let database, db, leaderUser, otherLeaderUser, adminUser, routeMgrUser, customerUser;
 let trip, departure, staffLeader, assignedVehicle;
@@ -100,6 +101,24 @@ describe("L02 Leader ends a Running departure (SCRUM-38)", () => {
       from: "Running",
       to: "Ended",
     });
+  });
+
+  test("Ending settles only the remaining agreed fee, once, under the trip lock", async () => {
+    const departure_id = departure.departure_id, staff_id = staffLeader.staff_id;
+    await db.departureStaff.updateMany({ where: { departure_id, staff_id }, data: { agreed_fee: "650000" } });
+    await db.departureCost.create({ data: { departure_id, staff_id, cost_type: "Staff", amount: "150000", description: "Tạm ứng" } });
+    await endLeaderDeparture(db, leaderUser, departure_id);
+    await endLeaderDeparture(db, leaderUser, departure_id);
+    const rows = await db.departureCost.findMany({ where: { departure_id, staff_id }, orderBy: { cost_id: "asc" } });
+    assert.deepEqual(rows.map(row => row.amount.toFixed(0)), ["150000", "500000"]);
+    assert.equal(await db.auditLog.count({ where: { action: "MoneyRecorded" } }), 1);
+    await assert.rejects(recordDepartureExpense(db, adminUser, { departure_id, staff_id, cost_type: "Staff", amount: "1",
+      description: "Thù lao", idempotency_key: "duplicate-staff-fee-after-ending" }), { status: 409 });
+    const summary = [{ staff_id, full_name: staffLeader.full_name, departures: 1, amount: "650000" }];
+    assert.deepEqual(await readStaffFees(db, adminUser, { year: "2026", month: "11" }), summary);
+    assert.deepEqual(await readStaffFees(db, adminUser, { year: "2026" }), summary);
+    assert.deepEqual(await readStaffFees(db, adminUser, { year: "2026", month: "10" }), []);
+    await assert.rejects(readStaffFees(db, leaderUser, { year: "2026" }), { status: 403 });
   });
 
   test("Ending is idempotent: retry on already Ended departure succeeds safely without duplicate audit", async () => {

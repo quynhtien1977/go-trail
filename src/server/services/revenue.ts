@@ -41,11 +41,12 @@ export async function readFinanceReport(db: Database, identity: Actor, input: un
   if (!parsed.success) throw new AppError("INVALID_INPUT", 422);
   const latestYear = Number(vietnamYear.format(now));
   const { group_by, period, page } = parsed.data;
+  const isTopTen = group_by === "trip" || group_by === "departure";
   const year = parsed.data.year ?? latestYear;
   const startMonth = period === "month" ? parsed.data.start_month : 1;
   const monthCount = period === "month" ? parsed.data.months : 12;
   if (year < latestYear - 2 || year > latestYear || startMonth - 1 + monthCount > 12 ||
-    (group_by === "departure" && page !== 1)) throw new AppError("INVALID_INPUT", 422);
+    (isTopTen && page !== 1)) throw new AppError("INVALID_INPUT", 422);
 
   const columns = period === "year" ? [] : period === "quarter"
     ? Array.from({ length: 4 }, (_, index) => ({ label: `Quý ${index + 1}`, first_month: index * 3 + 1, last_month: index * 3 + 3 }))
@@ -53,11 +54,11 @@ export async function readFinanceReport(db: Database, identity: Actor, input: un
       const month = startMonth + index;
       return { label: `Tháng ${month}`, first_month: month, last_month: month };
     });
-  const pageSize = group_by === "departure" ? 10 : 20;
+  const pageSize = isTopTen ? 10 : 20;
   return inTransaction(db, async tx => {
     const annual = await financeYears(tx, latestYear);
     const results = await financeGroups(tx, { year, startMonth, monthCount, group: group_by,
-      limit: group_by === "departure" ? pageSize : pageSize + 1, offset: (page - 1) * pageSize });
+      limit: isTopTen ? pageSize : pageSize + 1, offset: (page - 1) * pageSize });
     const rows = results.filter(row => row.id !== null);
     const amounts = (monthly: Record<string, string>) => columns.map(column => {
       let subtotal = BigInt(0);

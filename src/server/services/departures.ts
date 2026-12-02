@@ -2,6 +2,7 @@ import "server-only";
 import type { z } from "zod";
 import { inTransaction, type Database, type Transaction } from "@/server/repositories/database";
 import * as departures from "@/server/repositories/departures";
+import { agreedCrewFees, insertExpense, recordedStaffFee } from "@/server/repositories/expenses";
 import { assertConfirmingAssignments, assertOpeningAssignments } from "./assignments";
 import type { Page } from "@/schemas/catalog";
 import { createDepartureSchema, departureQuerySchema, updateDepartureSchema, type DepartureOptionDto, type EndedDepartureDto, type ManagedDepartureDto } from "@/schemas/departure";
@@ -196,6 +197,15 @@ export async function endLeaderDeparture(db: Database, identity: Actor, departur
     if (current.status === "Ended") return { departure_id: departureId, status: "Ended", changed: false };
     if (current.status !== "Running") throw new AppError("RESOURCE_CONFLICT", 409);
     await departures.updateDeparture(tx, departureId, { status: "Ended" });
+    for (const crew of await agreedCrewFees(tx, departureId)) {
+      const previous = await recordedStaffFee(tx, departureId, crew.staff_id);
+      const balance = BigInt(crew.agreed_fee!.toFixed(0)) - BigInt(previous._sum.amount?.toFixed(0) ?? "0");
+      if (balance <= BigInt(0)) continue;
+      const amount = balance.toString();
+      const cost = await insertExpense(tx, { departure_id: departureId, staff_id: crew.staff_id, cost_type: "Staff",
+        description: "Thù lao theo phân công chuyến", amount, idempotency_key: `crew-fee:${crew.dep_staff_id}` });
+      await writeAudit(tx, actor.user_id, { action: "MoneyRecorded", table_name: "departure_costs", record_id: cost.cost_id, amount });
+    }
     await writeAudit(tx, actor.user_id, { action: "DepartureStatusChanged", record_id: departureId, from: "Running", to: "Ended" });
     return { departure_id: departureId, status: "Ended", changed: true };
   });

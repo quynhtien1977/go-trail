@@ -56,7 +56,6 @@ export function AdminDashboard({ section = "overview" }: { section?: "overview" 
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-2xl font-bold">Thống kê</h1>
-          <Link href="/admin/expenses" className={buttonOutline}>Ghi chi phí</Link>
         </div>
         <FinanceReportView key={actorKey} onUnauthorized={reportUnauthorized} />
       </div>

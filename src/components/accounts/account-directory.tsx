@@ -1,5 +1,7 @@
 "use client";
 
+import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
+
 import Link from "next/link";
 import { useRef, useState, type FormEvent } from "react";
 import { useSession } from "next-auth/react";
@@ -173,7 +175,7 @@ function RowActions({ account, actorId, onDetail, onAction, compact }: { account
   return (
     <div className={cn("grid items-center gap-2",
       compact ? "grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]" : "grid-cols-[112px_104px_92px] justify-end")}>
-      <button type="button" onClick={() => onDetail(account.user_id)}
+      <button type="button" data-record onClick={() => onDetail(account.user_id)}
         className={cn("inline-flex min-h-9 items-center gap-1 whitespace-nowrap text-sm font-semibold text-[#186734] hover:underline",
           compact ? "justify-start" : "justify-end")}>
         Xem chi tiết <ChevronRight aria-hidden="true" className="size-4" />
@@ -235,7 +237,7 @@ function AccountTable({ rows, actorId, onDetail, onAction }: RowProps) {
         </thead>
         <tbody className="divide-y divide-[#E0E0E0]">
           {rows.map((account) => (
-            <tr key={account.user_id} className="hover:bg-[#F8F9FA]">
+            <tr key={account.user_id} className={recordRowClass} onClick={openRecordFromRow}>
               <td className="px-4 py-3"><NameCell account={account} actorId={actorId} /></td>
               <td className="px-4 py-3"><RoleTag role={account.role} /></td>
               <td className="px-4 py-3 text-center"><DirectoryStatus account={account} /></td>
@@ -257,7 +259,7 @@ function AccountCards({ rows, actorId, onDetail, onAction }: RowProps) {
       {rows.map((account) => {
         const actions = accountActions(account, actorId);
         return (
-          <li key={account.user_id} className="space-y-3 p-4">
+          <li key={account.user_id} className={cn("space-y-3 p-4", recordRowClass)} onClick={openRecordFromRow}>
             <div className="flex flex-col items-start gap-2 min-[440px]:flex-row min-[440px]:justify-between">
               <NameCell account={account} actorId={actorId} />
               <RoleTag role={account.role} />

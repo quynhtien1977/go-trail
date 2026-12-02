@@ -1,5 +1,7 @@
 "use client";
 
+import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
+
 import { useState, useEffect, useTransition, useRef } from "react";
 import Link from "next/link";
 import type { Role } from "@/schemas/auth";
@@ -618,7 +620,7 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
               ) : (
                 /* Normal Rows */
                 trips.map((trip) => (
-                  <tr key={trip.trip_id} className="hover:bg-neutral-50/60 transition-colors">
+                  <tr key={trip.trip_id} className={recordRowClass} onClick={openRecordFromRow}>
                     <td className="py-3 px-4 font-mono font-bold text-neutral-600">#{trip.trip_id}</td>
                     <td className="py-3 px-4 font-bold text-neutral-900 max-w-xs truncate">
                       <Link
@@ -650,6 +652,7 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
                       <div className="flex items-center justify-end gap-1.5">
                         <button
                           type="button"
+                          data-record
                           onClick={() => handleOpenPickups(trip)}
                           className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-[5px] border border-neutral-200 px-2 text-xs font-semibold text-neutral-700 transition-colors hover:bg-neutral-100"
                           title="Quản lý điểm đón"

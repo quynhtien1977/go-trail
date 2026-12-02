@@ -1,5 +1,7 @@
 "use client";
 
+import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
+
 import { useState, type FormEvent } from "react";
 import Image from "next/image";
 import { Plus } from "lucide-react";
@@ -44,7 +46,8 @@ export function InventoryCatalog() {
       isEmpty={data => data.items.length === 0} empty={<EmptyState title="Không có vật tư trong danh sách" message="Thử đổi bộ lọc hoặc thêm vật tư." />}>
       {data => <>
         <ul className="space-y-3 lg:hidden" aria-label="Danh mục và tồn kho vật tư">
-          {data.items.map(item => <li key={item.item_id} className="rounded-[5px] border border-neutral-200 bg-white p-3">
+          {data.items.map(item => <li key={item.item_id} className={`rounded-[5px] border border-neutral-200 bg-white p-3 ${recordRowClass}`}
+            onClick={openRecordFromRow}>
             <div className="flex items-center gap-3">
               {item.image_url && <Image src={item.image_url} alt="" width={56} height={56} unoptimized
                 className="size-14 shrink-0 rounded-[5px] bg-white object-contain" />}
@@ -59,7 +62,7 @@ export function InventoryCatalog() {
             </dl>
             <div className="mt-3 flex items-center justify-between gap-2">
               <InventoryStatus item={item} />
-              <Button type="button" size="sm" variant="outline" aria-label={`Sửa ${item.name}`} onClick={() => setForm({ item })}>Sửa</Button>
+              <Button type="button" size="sm" variant="outline" data-record aria-label={`Sửa ${item.name}`} onClick={() => setForm({ item })}>Sửa</Button>
             </div>
           </li>)}
         </ul>
@@ -72,7 +75,7 @@ export function InventoryCatalog() {
               <th scope="col" className="p-3 text-right font-semibold">Thao tác</th>
             </tr></thead>
             <tbody className="divide-y divide-neutral-200">{data.items.map(item => (
-              <tr key={item.item_id}>
+              <tr key={item.item_id} className={recordRowClass} onClick={openRecordFromRow}>
                 <th scope="row" className="p-3 font-semibold">
                   <div className="flex items-center gap-3">
                     {item.image_url && <Image src={item.image_url} alt="" width={56} height={56} unoptimized
@@ -85,7 +88,7 @@ export function InventoryCatalog() {
                 <td className="p-3 text-right tabular-nums">{item.on_hand} {item.unit}</td>
                 <td className="p-3"><InventoryStatus item={item} /></td>
                 <td className="p-3"><div className="flex justify-end gap-2">
-                  <Button type="button" size="sm" variant="outline" aria-label={`Sửa ${item.name}`} onClick={() => setForm({ item })}>Sửa</Button>
+                  <Button type="button" size="sm" variant="outline" data-record aria-label={`Sửa ${item.name}`} onClick={() => setForm({ item })}>Sửa</Button>
                 </div></td>
               </tr>
             ))}</tbody>

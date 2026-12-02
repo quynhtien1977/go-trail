@@ -52,13 +52,14 @@ async function assertCrewCounts(tx: Transaction, departureId: number) {
 async function readAssignments(db: AuthDatabase, departureId: number): Promise<AssignmentDto> {
   const row = await assignments.findAssignments(db, departureId);
   if (!row) throw new AppError("NOT_FOUND", 404);
-  return dto(row);
+  return dto(row, true);
 }
-function dto(row: assignments.AssignmentRow): AssignmentDto {
+function dto(row: assignments.AssignmentRow, showFee: boolean): AssignmentDto {
   return { departure_id: row.departure_id, status: row.status, vehicles: row.vehicles.map((item) => ({
     dep_vehicle_id: item.dep_vehicle_id, vehicle_id: item.vehicle_id, plate_number: item.vehicle.plate_number,
     seat_count: item.vehicle.seat_count, generated_seats: item._count.seats,
-    staff: item.staff.map(({ staff, ...rest }) => ({ ...rest, full_name: staff.full_name })) })) };
+    staff: item.staff.map(({ staff, agreed_fee, ...rest }) => ({ ...rest, full_name: staff.full_name,
+      ...(showFee && agreed_fee != null ? { agreed_fee: agreed_fee.toFixed(0) } : {}) })) })) };
 }
 
 export async function listAssignments(db: Database, identity: Actor, departureId: number) {
@@ -74,7 +75,7 @@ export async function listAssignments(db: Database, identity: Actor, departureId
         && staff.staff.user_id === actor.user_id && staff.staff.status === "Active" && staff.staff.staff_type === "Leader")))) {
       throw new AppError("FORBIDDEN", 403);
     }
-    return dto(row);
+    return dto(row, actor.role === "Admin" || actor.role === "HRMgr");
   }, { isolationLevel: "RepeatableRead" });
 }
 
@@ -150,27 +151,30 @@ export async function unassignVehicle(db: Database, identity: Actor, departureId
 
 export async function assignStaff(db: Database, identity: Actor, departureId: number, input: unknown) {
   assertId(departureId);
-  const { staff_id, vehicle_id, role_in_trip, replace_dep_staff_id } = parse(assignStaffSchema, input);
+  const { staff_id, vehicle_id, role_in_trip, replace_dep_staff_id, agreed_fee } = parse(assignStaffSchema, input);
   return inTransaction(db, async (tx) => {
     await hrManager(tx, identity);
     const departure = await lockDeparture(tx, departureId);
     const vehicle = await assignments.findVehicle(tx, departureId, vehicle_id);
     if (!vehicle) throw new AppError("INVALID_INPUT", 422);
-    await placeStaff(tx, departure, vehicle.dep_vehicle_id, staff_id, role_in_trip, replace_dep_staff_id);
+    await placeStaff(tx, departure, vehicle.dep_vehicle_id, staff_id, role_in_trip, replace_dep_staff_id, agreed_fee);
     // Recheck after every path, including no-op retries, so no assignment change commits a confirmed crew below the minimum.
     if (departure.status === "Confirmed") await assertCrewCounts(tx, departureId);
     return readAssignments(tx, departureId);
   });
 }
 async function placeStaff(tx: Transaction, departure: { departure_id: number; departure_date: Date }, depVehicleId: number,
-  staffId: number, role: AssignmentRole, replaceId?: number) {
+  staffId: number, role: AssignmentRole, replaceId?: number, agreedFee?: string) {
   const departureId = departure.departure_id;
   if (replaceId !== undefined) {
     // Swap in one transaction so a confirmed crew never passes through an empty Driver/Assistant/Leader slot.
     const old = await assignments.findStaffAssignmentById(tx, departureId, replaceId);
     if (!old) throw new AppError("NOT_FOUND", 404);
     if (old.role_in_trip !== role || old.dep_vehicle_id !== depVehicleId) throw new AppError("INVALID_INPUT", 422);
-    if (old.staff_id === staffId) return;
+    if (old.staff_id === staffId) {
+      if (agreedFee !== undefined && old.agreed_fee?.toFixed(0) !== agreedFee) throw new AppError("RESOURCE_CONFLICT", 409);
+      return;
+    }
     // Replacing with someone already in this role would merge two slots into one; check before removing anyone.
     if (await assignments.findStaffAssignment(tx, departureId, staffId, role)) throw new AppError("RESOURCE_CONFLICT", 409);
     for (const id of [old.staff_id, staffId].sort((a, b) => a - b)) await assignments.lockStaff(tx, id);
@@ -181,11 +185,11 @@ async function placeStaff(tx: Transaction, departure: { departure_id: number; de
   if (await assignments.countBusyStaff(tx, departureId, staffId, range, closedDepartures)) throw new AppError("RESOURCE_CONFLICT", 409);
   const existing = await assignments.findStaffAssignment(tx, departureId, staffId, role);
   if (existing) {
-    if (existing.dep_vehicle_id !== depVehicleId) throw new AppError("RESOURCE_CONFLICT", 409);
+    if (existing.dep_vehicle_id !== depVehicleId || (agreedFee !== undefined && existing.agreed_fee?.toFixed(0) !== agreedFee)) throw new AppError("RESOURCE_CONFLICT", 409);
     return;
   }
   if (role === "Driver" && await assignments.countDrivers(tx, depVehicleId)) throw new AppError("RESOURCE_CONFLICT", 409);
-  await assignments.insertStaff(tx, { departure_id: departureId, staff_id: staffId, role_in_trip: role, dep_vehicle_id: depVehicleId });
+  await assignments.insertStaff(tx, { departure_id: departureId, staff_id: staffId, role_in_trip: role, dep_vehicle_id: depVehicleId, agreed_fee: agreedFee });
 }
 
 export async function unassignStaff(db: Database, identity: Actor, departureId: number, assignmentId: number) {
