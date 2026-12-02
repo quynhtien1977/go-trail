@@ -38,6 +38,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Check,
+  TicketPercent,
 } from "lucide-react";
 
 interface StaffCatalogManagerProps {
@@ -671,6 +672,12 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
                         >
                           <Edit aria-hidden="true" className="size-3.5" /> Sửa
                         </button>
+
+                        {actorRole === "Admin" && <Link href={`/admin/promotions?edit=sale&id=${trip.trip_id}`}
+                          className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-[5px] border border-neutral-200 px-2 text-xs font-semibold text-neutral-700 transition-colors hover:bg-neutral-100"
+                          aria-label={`Giá và ưu đãi tuyến ${trip.name}`}>
+                          <TicketPercent aria-hidden="true" className="size-3.5" /> Giá &amp; ưu đãi
+                        </Link>}
 
                         <button
                           type="button"

@@ -20,12 +20,17 @@ export type FarePolicy = z.infer<typeof farePolicySchema>;
 export type FareTier = FarePolicy["tiers"][number];
 export const farePolicyWriteSchema = farePolicySchema.refine(policy => !policy.tiers.length || policy.tiers[0].min_seats === 2);
 
-export const voucherWriteSchema = z.strictObject({
+const voucherFields = z.strictObject({
   code: voucherCodeSchema, kind: z.enum(["percent", "fixed"]), value: positiveVnd, minimum: vnd,
   starts_at: instant.nullable(), ends_at: instant.nullable(), usage_limit: z.number().int().min(1).max(999999),
   trip_ids: z.array(id).max(100).refine(ids => new Set(ids).size === ids.length), paused: z.boolean(),
-}).refine(v => (v.kind !== "percent" || Number(v.value) < 100) &&
-  (!v.starts_at || !v.ends_at || Date.parse(v.starts_at) < Date.parse(v.ends_at)));
+});
+function validVoucherTerms(v: Pick<z.infer<typeof voucherFields>, "kind" | "value" | "starts_at" | "ends_at">) {
+  return (v.kind !== "percent" || Number(v.value) < 100)
+    && (!v.starts_at || !v.ends_at || Date.parse(v.starts_at) < Date.parse(v.ends_at));
+}
+export const voucherWriteSchema = voucherFields.refine(validVoucherTerms);
+export const voucherEditSchema = voucherFields.partial({ paused: true }).refine(validVoucherTerms);
 export type VoucherWrite = z.infer<typeof voucherWriteSchema>;
 export type VoucherDto = VoucherWrite & { voucher_id: number; paid_count: number; held_count: number };
 

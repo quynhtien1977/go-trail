@@ -51,23 +51,40 @@ after(async () => { await database?.close(); });
 test("discounted holds reject unconfirmed or stale quotes and persist the confirmed snapshot", async () => {
   const sale = { price: "450000", starts_at: now.toISOString(), ends_at: later(10).toISOString() };
   const tiers = [{ min_seats: 2, percent: 10 }];
-  await db.departure.update({ where: { departure_id: departure.departure_id }, data: { fare_policy: { sale, tiers } } });
+  await db.trip.update({ where: { trip_id: departure.trip_id }, data: { fare_policy: { sale, tiers } } });
+  await db.departure.update({ where: { departure_id: departure.departure_id }, data: { price_override: "550000" } });
   const voucher = await db.voucher.create({ data: { code: "STABLE", kind: "fixed", value: "20000", minimum: "0", usage_limit: 1 } });
   const input = { ...request(seatIds.slice(0, 2)), voucher_code: " stable " };
   const quoted = await quoteSeats(db, buyer, departure.departure_id, { seat_count: 2, voucher_code: "STABLE" }, now);
+  assert.equal(quoted.fare.original_unit_price, "550000");
   assert.equal(quoted.fare.total_amount, "790000");
   await assert.rejects(holdSeats(db, buyer, departure.departure_id, input, now), { code: "FARE_CHANGED" });
   await assert.rejects(holdSeats(db, buyer, departure.departure_id, { ...input, quote_key: quoted.quote_key }, later(10)),
-    error => error.code === "FARE_CHANGED" && error.details.fare.total_amount === "880000");
+    error => error.code === "FARE_CHANGED" && error.details.fare.total_amount === "970000");
   assert.equal(await db.invoice.count(), 0);
   const held = await holdSeats(db, buyer, departure.departure_id, { ...input, quote_key: quoted.quote_key }, now);
   assert.equal(held.total_amount, "790000");
   assert.equal(held.tickets[0].unit_price, "450000");
   assert.deepEqual(held.fare_breakdown, quoted.fare);
   await db.voucher.update({ where: { voucher_id: voucher.voucher_id }, data: { paused: true } });
+  await db.trip.update({ where: { trip_id: departure.trip_id }, data: { fare_policy: { sale: null, tiers: [] } } });
   assert.deepEqual(await holdSeats(db, buyer, departure.departure_id, { ...input, quote_key: quoted.quote_key }, later(11)), held);
   await assert.rejects(holdSeats(db, buyer, departure.departure_id, { ...input, voucher_code: "OTHER", quote_key: quoted.quote_key }, now),
     { code: "RESOURCE_CONFLICT" });
+});
+
+test("a departure priced at or below the route sale uses its own price for the route group discount", async () => {
+  const sale = { price: "450000", starts_at: now.toISOString(), ends_at: later(10).toISOString() };
+  const tiers = [{ min_seats: 2, percent: 10 }];
+  await db.trip.update({ where: { trip_id: departure.trip_id }, data: { fare_policy: { sale, tiers } } });
+  for (const [price_override, total] of [["450000", "810000"], ["400000", "720000"]]) {
+    await db.departure.update({ where: { departure_id: departure.departure_id }, data: { price_override } });
+    const quoted = await quoteSeats(db, buyer, departure.departure_id, { seat_count: 1 }, now);
+    assert.equal(quoted.fare.original_unit_price, price_override);
+    assert.equal(quoted.fare.sale_unit_price, price_override);
+    assert.equal(quoted.fare.departure_discount, "0");
+    assert.deepEqual(quoted.next_tier, { ...tiers[0], total_amount: total });
+  }
 });
 
 test("holding seats creates one Pending invoice with owner snapshot, locks seats and replays on retry", async () => {

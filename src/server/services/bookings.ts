@@ -8,7 +8,7 @@ import * as bookings from "@/server/repositories/bookings";
 import { bindDb } from "./bind-db";
 import { consumeBookingRateLimit } from "./booking-rate-limit";
 import { fareBreakdownSchema, fareQuoteInputSchema } from "@/schemas/fare";
-import { fareQuote, readFarePolicy, type VoucherTerms } from "./fare-pricing";
+import { fareQuote, readTripFarePolicy, type VoucherTerms } from "./fare-pricing";
 import * as vouchers from "@/server/repositories/vouchers";
 
 function dto(row: bookings.HoldRow): HoldDto {
@@ -72,7 +72,7 @@ export async function quoteSeats(db: Database, identity: Actor, departureId: num
     assertOnSale(departure, trip.is_active, at);
     if (seat_count > limit) throw new AppError("INVALID_INPUT", 422);
     const voucher = voucher_code ? await voucherTerms(tx, await vouchers.findVoucher(tx, voucher_code), departure.trip_id, at) : undefined;
-    const policy = readFarePolicy(departure.fare_policy);
+    const policy = readTripFarePolicy(trip.fare_policy, trip.base_price.toFixed(0));
     const available = policy?.tiers.some(tier => tier.min_seats > seat_count && tier.min_seats <= limit)
       ? await bookings.countAvailableBookingSeats(tx, departureId, at) : limit;
     return fareQuote(departureId, { original: (departure.price_override ?? trip.base_price).toFixed(0),
@@ -133,7 +133,7 @@ export async function holdSeats(db: Database, identity: Actor, departureId: numb
     const expiresAt = new Date(at.getTime() + ttlMinutes * 60_000);
     const voucher = voucher_code ? await voucherTerms(tx, voucherRow, departure.trip_id, at) : undefined;
     const quote = fareQuote(departureId, { original: (departure.price_override ?? trip.base_price).toFixed(0),
-      policy: readFarePolicy(departure.fare_policy), seats: requested.length, voucher, at }, limit);
+      policy: readTripFarePolicy(trip.fare_policy, trip.base_price.toFixed(0)), seats: requested.length, voucher, at }, limit);
     if (quote_key ? quote_key !== quote.quote_key : (quote.fare.savings_amount !== "0" || !!voucher)) {
       throw new AppError("FARE_CHANGED", 409, undefined, quote);
     }

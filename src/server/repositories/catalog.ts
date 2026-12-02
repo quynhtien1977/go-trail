@@ -5,7 +5,7 @@ import type { catalogQuerySchema, TripInput, TripPatch, PickupDto } from "@/sche
 import type { DataClient } from "./database";
 
 const summarySelect = { trip_id: true, name: true, city: true, district: true, location_name: true,
-  difficulty_level: true, tags: true, length_km: true, peak_height_m: true, base_price: true, source_url: true, is_active: true,
+  difficulty_level: true, tags: true, length_km: true, peak_height_m: true, base_price: true, fare_policy: true, source_url: true, is_active: true,
   media: { where: { placement: "Cover", is_active: true }, select: { placement: true, storage_url: true },
     orderBy: { sort_order: "desc" }, take: 1 } } as const;
 const tripSelect = { ...summarySelect, description: true, schedule_content: true,
@@ -52,7 +52,7 @@ export async function findPickupsPage(db: DataClient, tripId: number, query: { p
 export function findPublicTripSaleDepartures(db: DataClient, tripIds: number[], now: Date) {
   return db.departure.findMany({
     where: { trip_id: { in: tripIds }, status: "Open", is_demo: false, departure_date: { gt: now }, booking_deadline: { gt: now } },
-    select: { trip_id: true, price_override: true, fare_policy: true },
+    select: { trip_id: true, price_override: true },
   });
 }
 
@@ -61,7 +61,7 @@ export async function findPublicDeparturesPage(db: DataClient, tripId: number, n
   const items = await db.departure.findMany({ where,
     orderBy: [{ departure_date: "asc" }, { departure_id: "asc" }],
     select: { departure_id: true, trip_id: true, departure_date: true, booking_deadline: true,
-      min_passengers: true, price_override: true, fare_policy: true,
+      min_passengers: true, price_override: true,
       vehicles: { orderBy: { dep_vehicle_id: "asc" },
         select: { vehicle: { select: { vehicle_type: true, seat_count: true, image_url: true } } } },
     },

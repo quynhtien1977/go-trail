@@ -12,6 +12,9 @@ export function listVouchers(tx: DataClient) {
 export function findVoucher(tx: DataClient, code: string) {
   return tx.voucher.findUnique({ where: { code }, select });
 }
+export function findVoucherById(tx: DataClient, id: number) {
+  return tx.voucher.findUnique({ where: { voucher_id: id }, select });
+}
 export async function lockVoucher(tx: Transaction, identity: { id: number } | { code: string }) {
   const rows = "id" in identity
     ? await tx.$queryRaw<{ voucher_id: number }[]>`SELECT voucher_id FROM vouchers WHERE voucher_id = ${identity.id} FOR UPDATE`

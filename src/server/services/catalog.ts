@@ -10,7 +10,7 @@ import { requireActor, requireRole, type Actor, type AuthDatabase } from "@/serv
 import { writeAudit } from "@/server/audit";
 import { AppError } from "@/server/errors";
 import { storeTripCover } from "@/server/trip-cover";
-import { activeSalePrice, readFarePolicy } from "./fare-pricing";
+import { activeSalePrice, readTripFarePolicy } from "./fare-pricing";
 import { bindDb } from "./bind-db";
 
 const fleetPhoto = storageImageUrl("fleet");
@@ -25,10 +25,11 @@ function assertId(id: number) {
   if (!Number.isInteger(id) || id < 1 || id > 2147483647) throw new AppError("INVALID_INPUT", 422);
 }
 function summary(row: catalog.TripSummaryRow): TripSummaryDto {
-  const { media, difficulty_level, ...fields } = row;
-  return { ...fields, difficulty_level: tripDifficultyLevelSchema.safeParse(difficulty_level).data ?? null,
+  return { trip_id: row.trip_id, name: row.name, city: row.city, district: row.district, location_name: row.location_name,
+    difficulty_level: tripDifficultyLevelSchema.safeParse(row.difficulty_level).data ?? null, tags: row.tags,
+    peak_height_m: row.peak_height_m, source_url: row.source_url, is_active: row.is_active,
     base_price: row.base_price.toFixed(0), length_km: row.length_km.toFixed(2),
-    cover_image_url: media.findLast(item => item.placement === "Cover")?.storage_url ?? null };
+    cover_image_url: row.media.findLast(item => item.placement === "Cover")?.storage_url ?? null };
 }
 function tripDto(row: catalog.TripRow): TripDto {
   const cover = row.media.findLast(item => item.placement === "Cover");
@@ -60,18 +61,17 @@ async function listTrips(db: Database, input: unknown, identity?: Actor, now = n
     if (identity !== undefined) await manager(tx, identity);
     const result = await catalog.findTripsPage(tx, query, identity === undefined);
     const salePrices = new Map<number, string>();
-    if (identity === undefined && result.items.length) {
-      const baseByTrip = new Map(result.items.map(item => [item.trip_id, item.base_price]));
-      const openDepartures = await catalog.findPublicTripSaleDepartures(tx, result.items.map(item => item.trip_id), now);
+    if (identity === undefined) {
+      const activeSales = new Map<number, { price: string; base: string }>();
+      for (const trip of result.items) {
+        const base = trip.base_price.toFixed(0);
+        const price = activeSalePrice(base, readTripFarePolicy(trip.fare_policy, base), now);
+        if (price !== base) activeSales.set(trip.trip_id, { price, base });
+      }
+      const openDepartures = activeSales.size ? await catalog.findPublicTripSaleDepartures(tx, [...activeSales.keys()], now) : [];
       for (const dep of openDepartures) {
-        const base = baseByTrip.get(dep.trip_id);
-        if (!base) continue;
-        const regular = (dep.price_override ?? base).toFixed(0);
-        const effective = activeSalePrice(regular, readFarePolicy(dep.fare_policy), now);
-        if (BigInt(effective) < BigInt(base.toFixed(0))) {
-          const prev = salePrices.get(dep.trip_id);
-          if (!prev || BigInt(effective) < BigInt(prev)) salePrices.set(dep.trip_id, effective);
-        }
+        const sale = activeSales.get(dep.trip_id);
+        if (sale && BigInt(sale.price) < BigInt(dep.price_override?.toFixed(0) ?? sale.base)) salePrices.set(dep.trip_id, sale.price);
       }
     }
     const items = result.items.map(row => {
@@ -127,9 +127,9 @@ export async function listPublicDepartures(db: Database, tripId: number, input: 
         supplies.set(departure_id, items);
       }
     }
-    const items: DepartureDto[] = result.items.map(({ price_override, fare_policy, vehicles, ...row }) => {
+    const policy = readTripFarePolicy(trip.fare_policy, trip.base_price.toFixed(0));
+    const items: DepartureDto[] = result.items.map(({ price_override, vehicles, ...row }) => {
       const regular = (price_override ?? trip.base_price).toFixed(0);
-      const policy = readFarePolicy(fare_policy);
       const price = activeSalePrice(regular, policy, now);
       const sale = policy?.sale;
       return { ...row, status: "Open",

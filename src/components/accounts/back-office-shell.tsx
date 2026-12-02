@@ -7,7 +7,7 @@ import { Boxes, Bus, ChartNoAxesColumn, Compass, History, IdCard, LayoutDashboar
 import { cn } from "@/lib/utils";
 import { initials, roleLabel } from "@/lib/customer-account-ui";
 
-export type BackOfficeSection = "overview" | "statistics" | "operations" | "customers" | "accounts" | "invoices" | "coupons" | "supplies" | "audit" | "settings";
+export type BackOfficeSection = "overview" | "statistics" | "operations" | "customers" | "accounts" | "invoices" | "promotions" | "supplies" | "audit" | "settings";
 
 // Visibility mirrors the route groups and API roles (PRD 3.2); the server still re-checks every request.
 export function backOfficeNavigation(role: string | null | undefined) {
@@ -20,7 +20,7 @@ export function backOfficeNavigation(role: string | null | undefined) {
     { key: "customers", href: "/staff/customers", label: "Khách hàng", icon: Users, show: isAdmin || isRouteMgr },
     { key: "accounts", href: "/admin/accounts", label: "Tài khoản", icon: IdCard, show: isAdmin },
     { key: "invoices", href: "/staff/invoices", label: "Hóa đơn & vé", icon: ReceiptText, show: isAdmin || isRouteMgr },
-    { key: "coupons", href: "/admin/coupons", label: "Phiếu giảm giá", icon: TicketPercent, show: isAdmin },
+    { key: "promotions", href: "/admin/promotions", label: "Khuyến mãi", icon: TicketPercent, show: isAdmin },
     { key: "supplies", href: "/staff/supplies", label: isRouteMgr ? "Vật tư theo chuyến" : "Kho vật tư", icon: Boxes,
       show: isAdmin || isRouteMgr || role === "HRMgr" },
     { key: "audit", href: "/admin/audit", label: "Nhật ký hoạt động", icon: History, show: isAdmin },

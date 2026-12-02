@@ -272,6 +272,8 @@ export const AUDIT_ACTION_LABELS = {
   DepartureStatusChanged: "Đổi trạng thái chuyến",
   DepartureOwnerChanged: "Đổi người phụ trách chuyến",
   FarePolicyChanged: "Cập nhật ưu đãi giá vé",
+  DeparturePriceChanged: "Đổi giá riêng của chuyến",
+  TripPromotionChanged: "Cập nhật khuyến mãi tuyến",
   VoucherChanged: "Cập nhật phiếu giảm giá",
   TripCreated: "Tạo tuyến",
   TripPriceChanged: "Đổi giá tuyến",
@@ -357,6 +359,9 @@ export function describeAuditChange(item: Pick<AuditItem, "action" | "event">): 
       return pair(label(VEHICLE_STATUS_LABELS, event.from), label(VEHICLE_STATUS_LABELS, event.to));
     case "DepartureOwnerChanged":
       return pair(event.from == null ? "Chưa có" : `Người dùng #${asString(event.from)}`, `Người dùng #${asString(event.to)}`);
+    case "DeparturePriceChanged":
+      return pair(event.from == null ? "Giá gốc của tuyến" : formatVnd(asString(event.from)),
+        event.to == null ? "Giá gốc của tuyến" : formatVnd(asString(event.to)));
     case "TripPriceChanged":
       return pair(formatVnd(asString(event.from)), formatVnd(asString(event.to)));
     case "TripAvailabilityChanged":

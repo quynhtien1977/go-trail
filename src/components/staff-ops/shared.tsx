@@ -217,10 +217,10 @@ export function TextAreaField({ id, label, value, onChange, required, maxLength 
 // ---------------------------------------------------------------------------
 // Side drawer (accessible dialog from components/ui/sheet)
 // ---------------------------------------------------------------------------
-export function Drawer({ open, onClose, title, description, children, busy }: {
-  open: boolean; onClose: () => void; title: string; description?: string; children: ReactNode; busy?: boolean;
+export function Drawer({ open, onClose, title, description, children, busy, wide }: {
+  open: boolean; onClose: () => void; title: string; description?: string; children: ReactNode; busy?: boolean; wide?: boolean;
 }) {
-  return open && <DetailDrawer onClose={onClose} title={title} description={description} busy={busy}>{children}</DetailDrawer>;
+  return open && <DetailDrawer onClose={onClose} title={title} description={description} busy={busy} wide={wide}>{children}</DetailDrawer>;
 }
 
 // ---------------------------------------------------------------------------

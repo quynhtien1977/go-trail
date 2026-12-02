@@ -1,10 +1,7 @@
 "use client";
 
-import { useState } from "react";
 import { Input } from "@/components/ui/input";
-import { formatVnd } from "@/lib/catalog-client";
-import { groupFare } from "@/lib/group-fare";
-import { fromVietnamLocalInput, toVietnamLocalInput } from "@/lib/staff-ops-client";
+import { toVietnamLocalInput } from "@/lib/staff-ops-client";
 import { farePolicyWriteSchema, type FarePolicy } from "@/schemas/fare";
 
 export type FarePolicyDraft = {
@@ -23,13 +20,24 @@ export function farePolicyDraft(policy?: FarePolicy): FarePolicyDraft {
   };
 }
 
-export function parseFarePolicyDraft(draft: FarePolicyDraft): FarePolicy | null {
-  const { saleEnabled, price, starts, ends, groupEnabled, tiers } = draft;
+export function fareSaleInstants(draft: FarePolicyDraft, original?: FarePolicy["sale"]) {
+  const instant = (value: string, stored: string | undefined) => {
+    if (stored && toVietnamLocalInput(stored) === value) return stored;
+    const time = Date.parse(value + "+07:00");
+    return Number.isFinite(time) ? new Date(time).toISOString() : "";
+  };
+  return { starts_at: instant(draft.starts, original?.starts_at), ends_at: instant(draft.ends, original?.ends_at) };
+}
+
+export function parseFarePolicyDraft(draft: FarePolicyDraft, kind: "sale" | "group", original?: FarePolicy["sale"]): FarePolicy | null {
+  const { price, starts, ends, tiers } = draft;
+  const saleEnabled = kind === "sale" && draft.saleEnabled;
+  const groupEnabled = kind === "group" && draft.groupEnabled;
   if (!saleEnabled && !groupEnabled) return null;
   if (saleEnabled && (!price || !starts || !ends)) throw new Error("Nhập đầy đủ giá ưu đãi, giờ bắt đầu và giờ kết thúc.");
   if (groupEnabled && !tiers.some(tier => Number(tier.min) === 2)) throw new Error("Thêm bậc giảm từ 2 ghế trước khi lưu.");
   const parsed = farePolicyWriteSchema.safeParse({
-    sale: saleEnabled ? { price, starts_at: fromVietnamLocalInput(starts), ends_at: fromVietnamLocalInput(ends) } : null,
+    sale: saleEnabled ? { price, ...fareSaleInstants(draft, original) } : null,
     tiers: groupEnabled ? tiers.map(tier => ({ min_seats: Number(tier.min), percent: Number(tier.percent) }))
       .sort((a, b) => a.min_seats - b.min_seats) : [],
   });
@@ -37,43 +45,27 @@ export function parseFarePolicyDraft(draft: FarePolicyDraft): FarePolicy | null 
   return parsed.data;
 }
 
-export function FarePolicyFields({ value, basePrice, priceOverride, onRegularPriceChange, onChange }: {
-  value: FarePolicyDraft; basePrice: string; priceOverride: string | null;
-  onRegularPriceChange: (value: string | null) => void; onChange: (value: FarePolicyDraft) => void;
-}) {
-  const [now] = useState(Date.now);
-  const regular = priceOverride ?? basePrice;
-  const validRegular = /^\d+$/.test(regular);
-  const validSale = /^[1-9][0-9]{0,12}$/.test(value.price);
-  const invalidPrice = validRegular && validSale && BigInt(value.price) >= BigInt(regular);
-  const starts = Date.parse(value.starts + "+07:00");
-  const ends = Date.parse(value.ends + "+07:00");
-  const validWindow = starts < ends;
-  const saleStatus = !value.saleEnabled ? "Tắt" : !validSale || invalidPrice || !validWindow ? "Chưa hoàn tất"
-    : now < starts ? "Chưa bắt đầu" : now >= ends ? "Đã kết thúc" : "Đang áp dụng";
-  const previewPrice = value.saleEnabled && validSale && !invalidPrice && validWindow ? value.price : regular;
-  const firstTier = value.tiers.find(tier => Number(tier.min) === 2);
-  const checkStyle = "flex min-h-11 items-center gap-2 text-sm font-semibold";
-  const key = Math.max(-1, ...value.tiers.map(tier => tier.key)) + 1;
+type PolicyProps = { value: FarePolicyDraft; onChange: (value: FarePolicyDraft) => void };
+const checkStyle = "flex min-h-11 items-center gap-2 text-sm font-semibold";
 
-  return <div className="space-y-5">
+export function SaleFields({ value, basePrice, originalSale, onBasePriceChange, onChange }: PolicyProps & {
+  basePrice: string; onBasePriceChange: (value: string) => void;
+  originalSale?: FarePolicy["sale"];
+}) {
+  const invalidPrice = /^\d+$/.test(basePrice) && /^\d+$/.test(value.price) && BigInt(value.price) >= BigInt(basePrice);
+  const { starts_at, ends_at } = fareSaleInstants(value, originalSale);
+  const validWindow = Date.parse(starts_at) < Date.parse(ends_at);
+  return (
     <fieldset className="space-y-3 rounded-lg border border-neutral-200 p-4">
-      <legend className="px-1 text-base font-bold">Giá chuyến</legend>
-      <label className={checkStyle}>
-        <input type="checkbox" checked={priceOverride === null} className="size-4 accent-forest-dark"
-          onChange={event => onRegularPriceChange(event.target.checked ? null : basePrice)} />
-        Dùng giá cơ sở tuyến ({formatVnd(basePrice)})
-      </label>
+      <legend className="px-1 text-base font-bold">Giá tuyến</legend>
       <Input id="fare-regular-price" label="Giá gốc mỗi ghế (VNĐ)" inputMode="numeric" pattern="0|[1-9][0-9]{0,13}"
-        value={regular} readOnly={priceOverride === null} required={priceOverride !== null}
-        onChange={event => onRegularPriceChange(event.target.value)} />
+        value={basePrice} required onChange={event => onBasePriceChange(event.target.value)} />
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-neutral-200 pt-1">
         <label className={checkStyle}>
           <input type="checkbox" checked={value.saleEnabled} className="size-4 accent-forest-dark"
             onChange={event => onChange({ ...value, saleEnabled: event.target.checked })} />
           Bật giá ưu đãi
         </label>
-        <span className="rounded bg-neutral-100 px-2 py-1 text-xs font-semibold text-neutral-700">{saleStatus}</span>
       </div>
       {value.saleEnabled && <>
         <Input id="fare-sale-price" label="Giá ưu đãi mỗi ghế (VNĐ)" inputMode="numeric" pattern="[1-9][0-9]{0,12}"
@@ -87,14 +79,14 @@ export function FarePolicyFields({ value, basePrice, priceOverride, onRegularPri
             error={value.starts && value.ends && !validWindow ? "Giờ kết thúc phải sau giờ bắt đầu." : undefined} />
         </div>
       </>}
-      {validRegular && <div className="rounded bg-green-50 px-3 py-3 text-sm">
-        <p className="font-semibold text-forest-dark">{previewPrice === regular ? "Giá khách sẽ thấy" : "Khi ưu đãi có hiệu lực"}</p>
-        <p className="mt-1 flex flex-wrap items-baseline gap-x-2">
-          {previewPrice !== regular && <del className="text-neutral-600">{formatVnd(regular)}</del>}
-          <strong className="text-lg text-forest-dark">{formatVnd(previewPrice)}</strong><span>/ ghế</span>
-        </p>
-      </div>}
     </fieldset>
+  );
+}
+
+export function GroupFields({ value, onChange }: PolicyProps) {
+  const firstTier = value.tiers.find(tier => Number(tier.min) === 2);
+  const key = Math.max(-1, ...value.tiers.map(tier => tier.key)) + 1;
+  return (
     <fieldset className="space-y-3 rounded-lg border border-neutral-200 p-4">
       <legend className="px-1 text-base font-bold">Giảm khi mua nhiều ghế</legend>
       <label className={checkStyle}>
@@ -112,10 +104,6 @@ export function FarePolicyFields({ value, basePrice, priceOverride, onRegularPri
             onClick={() => onChange({ ...value, tiers: [{ key, min: "2", percent: "" }, ...value.tiers] })}>Bổ sung bậc 2 ghế</button>
         </div>}
         {value.tiers.map(tier => {
-          const min = Number(tier.min);
-          const percent = Number(tier.percent);
-          const estimate = /^\d+$/.test(previewPrice) && Number.isInteger(min) && min >= 2 && min <= 50 && Number.isInteger(percent) && percent >= 1 && percent <= 99
-            ? groupFare(previewPrice, min, [{ min_seats: min, percent }]).total : null;
           return <div key={tier.key} className="space-y-1 border-t border-neutral-200 pt-3">
             <div className="grid grid-cols-2 items-end gap-3 sm:grid-cols-[1fr_1fr_auto]">
               <Input id={`fare-tier-${tier.key}-min`} label="Từ số ghế" type="number" min={firstTier && firstTier !== tier ? 3 : 2} max={50} required value={tier.min}
@@ -127,12 +115,11 @@ export function FarePolicyFields({ value, basePrice, priceOverride, onRegularPri
                 className="col-span-2 min-h-11 justify-self-start rounded border border-neutral-300 px-3 text-sm sm:col-span-1"
                 onClick={() => onChange({ ...value, tiers: value.tiers.filter(row => row !== tier) })}>Xóa</button>}
             </div>
-            {estimate !== null && <p className="text-sm font-semibold text-forest-dark">Còn {formatVnd(String(estimate))} cho {min} ghế</p>}
           </div>;
         })}
         {value.tiers.length < 10 && <button type="button" className="min-h-11 rounded border border-neutral-300 px-3 text-sm font-semibold"
           onClick={() => onChange({ ...value, tiers: [...value.tiers, { key, min: "", percent: "" }] })}>Thêm bậc giảm</button>}
       </>}
     </fieldset>
-  </div>;
+  );
 }

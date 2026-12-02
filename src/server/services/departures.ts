@@ -9,8 +9,6 @@ import { requireActor, requireRole, type Actor, type AuthDatabase } from "@/serv
 import { writeAudit } from "@/server/audit";
 import { AppError } from "@/server/errors";
 import { bindDb } from "./bind-db";
-import { readFarePolicy } from "./fare-pricing";
-import type { FarePolicy } from "@/schemas/fare";
 
 type Schedule = { pickup_id: number; pickup_time: Date }[];
 type DepartureStatus = ManagedDepartureDto["status"];
@@ -29,11 +27,9 @@ function assertId(id: number) {
   if (!Number.isInteger(id) || id < 1 || id > 2147483647) throw new AppError("INVALID_INPUT", 422);
 }
 function dto(row: departures.DepartureRow): ManagedDepartureDto {
-  const { trip, pickups, fare_policy, ...fields } = row;
-  const policy = readFarePolicy(fare_policy);
+  const { trip, pickups, ...fields } = row;
   return { ...fields, departure_date: row.departure_date.toISOString(), booking_deadline: row.booking_deadline.toISOString(),
     price_override: row.price_override?.toFixed(0) ?? null, price: (row.price_override ?? trip.base_price).toFixed(0),
-    ...(policy ? { fare_policy: policy } : {}),
     pickups: pickups.map(({ pickup, ...item }) => ({ ...item, ...pickup, pickup_time: item.pickup_time.toISOString() })) };
 }
 
@@ -47,10 +43,6 @@ async function lockActiveTrip(tx: Transaction, tripId: number) {
   if (!trip) throw new AppError("NOT_FOUND", 404);
   if (!trip.is_active) throw new AppError("RESOURCE_CONFLICT", 409);
   return trip;
-}
-
-function assertFarePolicy(policy: FarePolicy | null, regularPrice: string) {
-  if (policy?.sale && BigInt(policy.sale.price) >= BigInt(regularPrice)) throw new AppError("INVALID_INPUT", 422);
 }
 
 async function resolveOwner(tx: Transaction, actor: Actor, requested?: number) {
@@ -100,20 +92,15 @@ async function assertTripPickups(tx: Transaction, tripId: number, schedule: Sche
 
 export async function createDeparture(db: Database, identity: Actor, tripId: number, input: unknown, now = new Date()) {
   assertId(tripId);
-  const { pickups, invoice_owner_user_id, fare_policy, ...data } = parse(createDepartureSchema, input);
+  const { pickups, invoice_owner_user_id, ...data } = parse(createDepartureSchema, input);
   return inTransaction(db, async (tx) => {
     const actor = await routeManager(tx, identity);
-    const trip = await lockActiveTrip(tx, tripId);
-    if (fare_policy !== undefined) {
-      requireRole(actor, ["Admin"]);
-      assertFarePolicy(fare_policy, data.price_override ?? trip.base_price);
-    }
+    await lockActiveTrip(tx, tripId);
     const owner = await resolveOwner(tx, actor, invoice_owner_user_id);
     assertSchedule(data, pickups, now);
     await assertTripPickups(tx, tripId, pickups);
-    const row = await departures.createDeparture(tx, { ...data, ...departures.farePolicyData(fare_policy),
+    const row = await departures.createDeparture(tx, { ...data,
       trip_id: tripId, status: "Draft", invoice_owner_user_id: owner, pickups: { create: pickups } });
-    if (fare_policy) await writeAudit(tx, actor.user_id, { action: "FarePolicyChanged", record_id: row.departure_id });
     return dto(row);
   });
 }
@@ -140,14 +127,14 @@ export async function readManagedDeparture(db: Database, identity: Actor, depart
 
 export async function updateDeparture(db: Database, identity: Actor, departureId: number, input: unknown, now = new Date()) {
   assertId(departureId);
-  const { status, pickups, invoice_owner_user_id, fare_policy, price_override, ...fields } = parse(updateDepartureSchema, input);
+  const { status, pickups, invoice_owner_user_id, price_override, ...fields } = parse(updateDepartureSchema, input);
   return inTransaction(db, async (tx) => {
     const actor = await routeManager(tx, identity);
     const current = await departures.lockDeparture(tx, departureId);
     if (!current) throw new AppError("NOT_FOUND", 404);
     if (status !== undefined && status !== "Open") {
       // Later edges only move the status; a departure on sale keeps its schedule and owner (no reschedule in MVP).
-      if (invoice_owner_user_id !== undefined || fare_policy !== undefined || price_override !== undefined
+      if (invoice_owner_user_id !== undefined || price_override !== undefined
         || pickups !== undefined || Object.values(fields).some((value) => value !== undefined)) {
         throw new AppError("INVALID_INPUT", 422);
       }
@@ -165,13 +152,10 @@ export async function updateDeparture(db: Database, identity: Actor, departureId
     }
     const editingSchedule = pickups !== undefined || Object.values(fields).some((value) => value !== undefined);
     if ((editingSchedule || status) && current.status !== "Draft") throw new AppError("RESOURCE_CONFLICT", 409);
-    if (fare_policy !== undefined || price_override !== undefined) {
+    if (price_override !== undefined) {
       if (current.status !== "Draft" && current.status !== "Open") throw new AppError("RESOURCE_CONFLICT", 409);
-      if (fare_policy !== undefined || current.status === "Open") requireRole(actor, ["Admin"]);
-      const trip = await lockActiveTrip(tx, current.trip_id);
-      const regular = price_override === undefined ? current.price_override?.toFixed(0) : price_override;
-      const policy = fare_policy === undefined ? readFarePolicy(current.fare_policy) : fare_policy;
-      assertFarePolicy(policy, regular ?? trip.base_price);
+      if (current.status === "Open") requireRole(actor, ["Admin"]);
+      await lockActiveTrip(tx, current.trip_id);
     }
     if (fields.departure_date && fields.departure_date.getTime() !== current.departure_date.getTime()
       && await departures.countResources(tx, departureId)) throw new AppError("RESOURCE_CONFLICT", 409);
@@ -194,9 +178,10 @@ export async function updateDeparture(db: Database, identity: Actor, departureId
       await assertOpeningAssignments(tx, departureId, fields.departure_date ?? current.departure_date);
     }
     await departures.updateDeparture(tx, departureId,
-      { ...fields, price_override, ...departures.farePolicyData(fare_policy), ...(owner !== undefined ? { invoice_owner_user_id: owner } : {}), ...(status ? { status } : {}) });
-    if (fare_policy !== undefined || (price_override !== undefined && price_override !== (current.price_override?.toFixed(0) ?? null))) {
-      await writeAudit(tx, actor.user_id, { action: "FarePolicyChanged", record_id: departureId });
+      { ...fields, price_override, ...(owner !== undefined ? { invoice_owner_user_id: owner } : {}), ...(status ? { status } : {}) });
+    const previousPrice = current.price_override?.toFixed(0) ?? null;
+    if (price_override !== undefined && price_override !== previousPrice) {
+      await writeAudit(tx, actor.user_id, { action: "DeparturePriceChanged", record_id: departureId, from: previousPrice, to: price_override });
     }
     if (owner !== undefined && owner !== current.invoice_owner?.user_id) await writeAudit(tx, actor.user_id,
       { action: "DepartureOwnerChanged", record_id: departureId, from: current.invoice_owner?.user_id ?? null, to: owner });

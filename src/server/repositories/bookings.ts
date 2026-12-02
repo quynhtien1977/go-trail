@@ -32,14 +32,14 @@ export async function lockBookingDeparture(tx: Transaction, id: number) {
 }
 export function readBookingDeparture(tx: Transaction, id: number) {
   return tx.departure.findUnique({ where: { departure_id: id }, select: { trip_id: true, status: true, is_demo: true,
-    booking_deadline: true, departure_date: true, invoice_owner_user_id: true, price_override: true, fare_policy: true } });
+    booking_deadline: true, departure_date: true, invoice_owner_user_id: true, price_override: true } });
 }
 export async function lockBookingTrip(tx: Transaction, id: number) {
   await tx.$queryRaw`SELECT trip_id FROM trips WHERE trip_id = ${id} FOR SHARE`;
   return readBookingTrip(tx, id);
 }
 export function readBookingTrip(tx: Transaction, id: number) {
-  return tx.trip.findUniqueOrThrow({ where: { trip_id: id }, select: { is_active: true, base_price: true } });
+  return tx.trip.findUniqueOrThrow({ where: { trip_id: id }, select: { is_active: true, base_price: true, fare_policy: true } });
 }
 export function countAvailableBookingSeats(tx: Transaction, departureId: number, at: Date) {
   return tx.departureSeat.count({ where: { vehicle: { departure_id: departureId }, OR: [

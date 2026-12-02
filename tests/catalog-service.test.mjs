@@ -180,6 +180,41 @@ test("public departures show only real Open/future/unexpired rows with effective
   for (const key of ["invoices", "staff", "vehicles", "is_demo", "customer_id", "price_override"]) assert.equal(key in result.items[0], false);
 });
 
+test("the public catalog applies route promotions to the eligible regular fare of each departure", async () => {
+  const trip = await createTrip(db, manager, input);
+  const now = new Date("2029-12-01T00:00:00Z");
+  const sale = { price: "450000", starts_at: now.toISOString(), ends_at: "2029-12-03T00:00:00.000Z" };
+  const tiers = [{ min_seats: 2, percent: 10 }];
+  const common = { trip_id: trip.trip_id, departure_date: new Date("2030-01-01"),
+    booking_deadline: new Date("2029-12-31"), min_passengers: 2, status: "Open" };
+  await db.departure.create({ data: { ...common, price_override: "400000" } });
+  assert.equal((await listPublicTrips(db, {}, now)).items[0].sale_price, undefined);
+  await db.trip.update({ where: { trip_id: trip.trip_id }, data: { fare_policy: { sale, tiers } } });
+  assert.equal((await listPublicTrips(db, {}, now)).items[0].sale_price, undefined);
+  await db.departure.create({ data: { ...common, price_override: "600000" } });
+  const [summary] = (await listPublicTrips(db, {}, now)).items;
+  assert.equal(summary.sale_price, "450000");
+  assert.equal("fare_policy" in summary, false);
+  assert.equal("fare_policy" in await readPublicTrip(db, trip.trip_id), false);
+  assert.equal((await listPublicTrips(db, {}, new Date(sale.ends_at))).items[0].sale_price, undefined);
+
+  const [lower, eligible] = (await listPublicDepartures(db, trip.trip_id, {}, now)).items;
+  assert.equal(lower.price, "400000");
+  assert.equal(lower.original_price, undefined);
+  assert.equal(lower.sale, undefined);
+  assert.deepEqual(lower.group_tiers, tiers);
+  assert.equal(eligible.price, "450000");
+  assert.equal(eligible.original_price, "600000");
+  assert.deepEqual(eligible.sale, sale);
+  assert.deepEqual(eligible.group_tiers, tiers);
+
+  await updateTrip(db, manager, trip.trip_id, { base_price: "450000" });
+  const updated = (await listPublicDepartures(db, trip.trip_id, {}, now)).items[1];
+  assert.equal(updated.price, "600000");
+  assert.equal(updated.sale, undefined);
+  assert.deepEqual(updated.group_tiers, tiers);
+});
+
 test("trip/price changes roll back if durable audit recording fails", async () => {
   const trip = await createTrip(db, manager, input);
   await database.sql.exec(`CREATE FUNCTION reject_catalog_audit() RETURNS trigger LANGUAGE plpgsql AS $$
