@@ -7,6 +7,7 @@ import { useSession } from "next-auth/react";
 import { ArrowRight, History, RefreshCw, Search } from "lucide-react";
 import {
   Avatar, Drawer, EmptyBlock, Notice, Pagination, SkeletonRows, Tag, buttonOutline, smallButton,
+  StatTile,
 } from "@/components/accounts/ui-parts";
 import { useLoad } from "@/components/accounts/use-load";
 import { cn } from "@/lib/utils";
@@ -421,17 +422,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 }
 
 function Summary({ label, value, status, hint }: { label: string; value: number | null; status: "loading" | "ready" | "error"; hint?: string }) {
-  return (
-    <div className="rounded-[5px] border border-[#E0E0E0] bg-white p-4">
-      <p className="text-sm text-[#5C636A]">{label}</p>
-      <p className="mt-1 text-2xl font-bold tabular-nums">
-        {value !== null ? formatCount(value) : status === "loading"
-          ? <span role="status" aria-label="Đang tải" className="inline-block h-7 w-16 animate-pulse rounded-[5px] bg-neutral-200" />
-          : <span aria-label="Không tải được">—</span>}
-      </p>
-      {hint && <p className="mt-1 text-xs text-[#5C636A]">{hint}</p>}
-    </div>
-  );
+  return <StatTile label={label} value={value} hint={hint} loading={status === "loading"} />;
 }
 
 function Select({ label, value, onChange, options, className }: {

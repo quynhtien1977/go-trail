@@ -27,15 +27,11 @@ export function StaffOperations({ actorRole, initialTab }: { actorRole: Role; in
 
   return (
     <Tabs value={active} onValueChange={(value) => setActive(value as TabId)} className="gap-4">
-      <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-        <TabsList className="h-auto! w-max gap-1 rounded-2xl bg-zinc-200/70 p-1 dark:bg-zinc-800">
-          {visible.map(({ id, label, icon: Icon }) => (
-            <TabsTrigger key={id} value={id} className="h-9 rounded-xl px-3 text-xs font-bold sm:text-sm">
-              <Icon aria-hidden /> {label}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      </div>
+      <TabsList aria-label="Vận hành chuyến">
+        {visible.map(({ id, label, icon: Icon }) => (
+          <TabsTrigger key={id} value={id}><Icon aria-hidden />{label}</TabsTrigger>
+        ))}
+      </TabsList>
       <TabsContent value="departures"><DepartureManager actorRole={actorRole} /></TabsContent>
       {visible.some((tab) => tab.id === "catalog") && (
         <TabsContent value="catalog"><Panel><StaffCatalogManager actorRole={actorRole} /></Panel></TabsContent>

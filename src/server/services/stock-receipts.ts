@@ -8,9 +8,10 @@ import { requireActor, requireRole, type Actor } from "@/server/auth/authorizati
 import { writeAudit } from "@/server/audit";
 import { AppError } from "@/server/errors";
 import { inTransaction, type Database, type DataClient } from "@/server/repositories/database";
-import { insertSupplyTransaction, isUniqueConflict, lockSupplyItem } from "@/server/repositories/inventory";
+import { insertSupplyTransaction, isUniqueConflict, lockSupplyItem, updateSupplyItem } from "@/server/repositories/inventory";
 import { lockUser } from "@/server/repositories/departures";
 import * as receipts from "@/server/repositories/stock-receipts";
+import { findSupplier } from "@/server/repositories/suppliers";
 import { bindDb } from "./bind-db";
 
 const maxAmount = BigInt("99999999999999");
@@ -25,8 +26,8 @@ function parse<T>(schema: z.ZodType<T>, input: unknown): T {
 }
 
 function toSummary(row: Omit<StockReceipt, "lines">): StockReceiptSummary {
-  return { receipt_id: row.receipt_id, status: row.status, supplier_name: row.supplier_name,
-    invoice_number: row.invoice_number, invoice_date: row.invoice_date.toISOString().slice(0, 10),
+  return { receipt_id: row.receipt_id, status: row.status, supplier_id: row.supplier_id, supplier_name: row.supplier_name,
+    invoice_number: row.invoice_number, invoice_date: row.invoice_date?.toISOString().slice(0, 10) ?? null,
     invoice_total: row.invoice_total.toFixed(0), author_name: row.author.full_name,
     created_at: row.created_at.toISOString() };
 }
@@ -35,6 +36,7 @@ function toDetail(row: StockReceipt): StockReceiptDetail {
   return { ...toSummary(row), version: row.version, supplier_tax_id: row.supplier_tax_id, note: row.note,
     adjustment: row.adjustment.toFixed(0), reviewer_name: row.reviewer?.full_name ?? null,
     review_note: row.review_note, posted_at: row.posted_at?.toISOString() ?? null,
+    simulated_paid_at: row.simulated_paid_at?.toISOString() ?? null,
     lines: row.lines.map(({ item_id, item_name, unit, quantity, unit_cost }) => ({
       item_id, item_name, unit, quantity, unit_cost: unit_cost.toFixed(0),
     })) };
@@ -54,12 +56,16 @@ function canonical(value: string) {
 }
 
 function normalizedDraft(input: StockReceiptFields) {
-  return { ...input, supplier_name: input.supplier_name.replace(/\s+/g, " "),
-    supplier_tax_id: input.supplier_tax_id?.toUpperCase() ?? null, note: input.note || null,
+  return { ...input, supplier_id: input.supplier_id ?? null, supplier_name: input.supplier_name?.replace(/\s+/g, " ") ?? null,
+    supplier_tax_id: input.supplier_tax_id?.toUpperCase() ?? null,
+    invoice_number: input.invoice_number ?? null, invoice_date: input.invoice_date ?? null, note: input.note || null,
     lines: [...input.lines].sort((left, right) => left.item_id - right.item_id) };
 }
 
 async function prepareDraft(db: DataClient, data: StockReceiptFields): Promise<receipts.ReceiptDraft> {
+  const supplier = data.supplier_id ? await findSupplier(db, data.supplier_id) : null;
+  if (data.supplier_id && !supplier?.is_active) throw new AppError("RESOURCE_CONFLICT", 409);
+  const supplierName = supplier?.name ?? data.supplier_name ?? null;
   const itemIds = data.lines.map(line => line.item_id);
   if (new Set(itemIds).size !== itemIds.length) throw new AppError("INVALID_INPUT", 422);
   let subtotal = BigInt(0);
@@ -75,14 +81,16 @@ async function prepareDraft(db: DataClient, data: StockReceiptFields): Promise<r
     if (!item) throw new AppError("INVALID_INPUT", 422);
     return { ...line, item_name: item.name, unit: item.unit };
   });
-  return { ...data, invoice_date: new Date(data.invoice_date + "T00:00:00Z"),
-    supplier_key: data.supplier_tax_id ? "tax:" + canonical(data.supplier_tax_id) : "name:" + canonical(data.supplier_name),
-    invoice_key: canonical(data.invoice_number).replace(/\s/g, ""), lines };
+  return { ...data, supplier_name: supplierName, invoice_date: data.invoice_date ? new Date(data.invoice_date + "T00:00:00Z") : null,
+    supplier_key: data.supplier_tax_id ? "tax:" + canonical(data.supplier_tax_id)
+      : supplierName ? "name:" + canonical(supplierName) : null,
+    invoice_key: data.invoice_number ? canonical(data.invoice_number).replace(/\s/g, "") : null, lines };
 }
 
 function draftMatches(row: StockReceipt, data: StockReceiptFields) {
   const detail = toDetail(row);
-  return detail.supplier_name === data.supplier_name && detail.supplier_tax_id === data.supplier_tax_id &&
+  return detail.supplier_id === data.supplier_id && (data.supplier_id != null || detail.supplier_name === data.supplier_name) &&
+    detail.supplier_tax_id === data.supplier_tax_id &&
     detail.invoice_number === data.invoice_number && detail.invoice_date === data.invoice_date &&
     detail.adjustment === data.adjustment && detail.invoice_total === data.invoice_total && detail.note === data.note &&
     detail.lines.length === data.lines.length && detail.lines.every((line, index) => {
@@ -102,13 +110,13 @@ export async function listStockReceipts(db: Database, identity: Actor, input: un
   const scope = { page: query.page, size: pageSize, owner: actor.role === "HRMgr" ? actor.user_id : undefined };
   return inTransaction(db, async tx => {
     if (query.source === "legacy") {
-      if (query.status) throw new AppError("INVALID_INPUT", 422);
+      if (query.status || query.supplier_id) throw new AppError("INVALID_INPUT", 422);
       const { rows, total } = await receipts.pageLegacyReceipts(tx, scope);
       return { source: "legacy", page: { items: rows.map(row => ({ txn_id: row.txn_id, item_name: row.item.name, unit: row.item.unit,
-        quantity: row.quantity, unit_cost: row.unit_cost?.toFixed(0) ?? null, created_at: row.created_at.toISOString() })),
+        quantity: row.quantity, unit_cost: row.unit_cost?.toFixed(0) ?? null, note: row.note, created_at: row.created_at.toISOString() })),
         pagination: pagination(query.page, total) } };
     }
-    const { rows, total } = await receipts.pageStockReceipts(tx, { ...scope, status: query.status });
+    const { rows, total } = await receipts.pageStockReceipts(tx, { ...scope, status: query.status, supplierId: query.supplier_id });
     return { source: "current", page: { items: rows.map(toSummary), pagination: pagination(query.page, total) } };
   }, { isolationLevel: "RepeatableRead" });
 }
@@ -187,7 +195,7 @@ export async function changeStockReceipt(db: Database, identity: Actor, id: numb
 
     if (command.action === "submit") {
       if (row.status !== "Draft" && row.status !== "Returned") throw new AppError("RESOURCE_CONFLICT", 409);
-      if (row.invoice_date.toISOString().slice(0, 10) > localDate.format(now ?? new Date())) throw new AppError("INVALID_INPUT", 422);
+      if (row.invoice_date && row.invoice_date.toISOString().slice(0, 10) > localDate.format(now ?? new Date())) throw new AppError("INVALID_INPUT", 422);
       const updated = await receipts.setReceiptStatus(tx, id, "Pending");
       await writeAudit(tx, actor.user_id, { action: "StockReceiptChanged", record_id: id, change: "submitted" });
       return toDetail(updated);
@@ -200,14 +208,20 @@ export async function changeStockReceipt(db: Database, identity: Actor, id: numb
     }
 
     // Items are read in item_id order so approvals acquire the shared inventory locks consistently.
+    const previousPrices = new Map<number, string | null>();
     for (const line of row.lines) {
       const item = await lockSupplyItem(tx, line.item_id);
       if (!item?.is_active || item.unit !== line.unit) throw new AppError("RESOURCE_CONFLICT", 409);
+      previousPrices.set(line.item_id, item.unit_price?.toFixed(0) ?? null);
     }
     await lockUser(tx, actor.user_id);
     allowed(await requireActor(tx, identity));
     const postedAt = now ?? new Date();
     for (const line of row.lines) {
+      if (previousPrices.get(line.item_id) !== line.unit_cost.toFixed(0)) {
+        await updateSupplyItem(tx, line.item_id, { unit_price: line.unit_cost });
+        await writeAudit(tx, actor.user_id, { action: "SupplyItemUpdated", record_id: line.item_id });
+      }
       const txn = await insertSupplyTransaction(tx, { item_id: line.item_id, quantity: line.quantity, unit_cost: line.unit_cost,
         txn_type: "Receive", receipt_line_id: line.line_id, created_by_user_id: actor.user_id,
         idempotency_key: `stock-receipt-${id}-line-${line.line_id}`, created_at: postedAt });

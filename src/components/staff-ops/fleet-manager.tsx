@@ -1,5 +1,6 @@
 "use client";
 
+import { filterGridClass } from "@/components/ui/filter-toolbar";
 import { useState, type FormEvent } from "react";
 import Image from "next/image";
 import { Bus, Plus, Wrench } from "lucide-react";
@@ -43,7 +44,7 @@ export function FleetManager() {
         </>}
       />
       <Notice notice={notice} onClose={() => setNotice(null)} />
-      <div className="max-w-xs">
+      <div className={filterGridClass}>
         <SelectField id="vehicle-status-filter" label="Lọc theo trạng thái" value={status}
           onChange={(value) => { setStatus(value as "" | VehicleStatus); setPage(1); }} options={statusFilters} />
       </div>
@@ -56,7 +57,7 @@ export function FleetManager() {
           action={!status && <Button type="button" variant="brand" size="sm" onClick={() => setCreating(true)}><Plus /> Thêm xe</Button>} />}>
         {(data) => (
           <>
-            <ul className="divide-y divide-zinc-200 overflow-hidden rounded-2xl border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+            <ul className="divide-y divide-zinc-200 overflow-hidden rounded-lg border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
               {data.items.map((vehicle) => {
                 const badge = vehicleStatusLabel[vehicle.status];
                 return (
@@ -66,7 +67,7 @@ export function FleetManager() {
                         className="h-16 w-24 shrink-0 rounded-[5px] bg-neutral-100 object-cover" />}
                       <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-sm font-black text-zinc-950 dark:text-white">{vehicle.plate_number}</span>
+                          <span className="font-mono text-sm font-bold text-zinc-950 dark:text-white">{vehicle.plate_number}</span>
                           <Pill color={badge.color}>{badge.label}</Pill>
                         </div>
                         <p className="text-xs text-zinc-500 dark:text-zinc-400">
@@ -174,8 +175,8 @@ function SeatGrid({ seats, onSeatClick, busySeatId }: { seats: SeatDto[]; onSeat
         const floorSeats = seats.filter((seat) => seat.floor_level === floor);
         const columns = Math.max(...floorSeats.map((seat) => seat.x_position)) + 1;
         return (
-          <div key={floor} className="space-y-2 rounded-2xl border border-zinc-200 bg-zinc-50 p-3 dark:border-zinc-800 dark:bg-zinc-900">
-            <p className="text-[11px] font-bold uppercase text-zinc-500">Tầng {floor} · {floorSeats.length} ghế</p>
+          <div key={floor} className="space-y-2 rounded-lg border border-zinc-200 bg-zinc-50 p-3 dark:border-zinc-800 dark:bg-zinc-900">
+            <p className="text-[11px] font-bold text-zinc-500">Tầng {floor} · {floorSeats.length} ghế</p>
             <div className="grid gap-1.5 overflow-x-auto" style={{ gridTemplateColumns: `repeat(${columns}, minmax(2.25rem, 1fr))` }}>
               {floorSeats.map((seat) => {
                 const content = <span className="truncate">{seat.seat_name}</span>;
@@ -248,7 +249,7 @@ function VehicleDetailDrawer({ vehicleId, onClose, onChanged }: { vehicleId: num
               }} />
 
             <section className="space-y-3">
-              <h4 className="text-sm font-black text-zinc-900 dark:text-white">Sơ đồ ghế ({data.seats.filter((seat) => seat.is_active).length}/{data.seats.length} đang dùng)</h4>
+              <h4 className="text-sm font-bold text-zinc-900 dark:text-white">Sơ đồ ghế ({data.seats.filter((seat) => seat.is_active).length}/{data.seats.length} đang dùng)</h4>
               {data.seats.length ? (
                 <SeatGrid seats={data.seats} busySeatId={busy?.startsWith("seat:") ? Number(busy.slice(5)) : null}
                   onSeatClick={(seat) => mutate(`seat:${seat.seat_id}`,
@@ -312,7 +313,7 @@ function AddSeatForm({ busy, onAdd }: { busy: boolean; onAdd: (seat: SeatInput) 
   const [x, setX] = useState("0");
   const [y, setY] = useState("0");
   return (
-    <form className="space-y-3 rounded-2xl border border-dashed border-zinc-300 p-3 dark:border-zinc-700"
+    <form className="space-y-3 rounded-lg border border-dashed border-zinc-300 p-3 dark:border-zinc-700"
       onSubmit={(event) => {
         event.preventDefault();
         onAdd({ seat_name: name.trim(), floor_level: Number(floor), x_position: Number(x), y_position: Number(y) });
@@ -361,7 +362,7 @@ function MaintenanceSection({ vehicleId, onCreated }: { vehicleId: number; onCre
 
   return (
     <section className="space-y-3">
-      <h4 className="flex items-center gap-2 text-sm font-black text-zinc-900 dark:text-white"><Wrench className="size-4" /> Lịch bảo dưỡng</h4>
+      <h4 className="flex items-center gap-2 text-sm font-bold text-zinc-900 dark:text-white"><Wrench className="size-4" /> Lịch bảo dưỡng</h4>
       <ResourceView resource={records} loadingLabel="Đang tải lịch bảo dưỡng..." errorTitle="Không thể tải lịch bảo dưỡng"
         isEmpty={(data) => data.items.length === 0} empty={<EmptyState title="Chưa có lịch bảo dưỡng" />}>
         {(data) => (
@@ -373,7 +374,7 @@ function MaintenanceSection({ vehicleId, onCreated }: { vehicleId: number; onCre
                     <span className="font-bold text-zinc-900 dark:text-white">
                       {formatVietnamDate(`${item.start_date}T00:00:00+07:00`, false)} → {formatVietnamDate(`${item.end_date}T00:00:00+07:00`, false)}
                     </span>
-                    <span className="font-black">{formatVnd(item.cost)}</span>
+                    <span className="font-bold">{formatVnd(item.cost)}</span>
                   </div>
                   <p className="mt-1 break-words text-zinc-600 dark:text-zinc-400">{item.description}</p>
                 </li>
@@ -383,7 +384,7 @@ function MaintenanceSection({ vehicleId, onCreated }: { vehicleId: number; onCre
           </>
         )}
       </ResourceView>
-      <form onSubmit={submit} className="space-y-3 rounded-2xl border border-dashed border-zinc-300 p-3 dark:border-zinc-700">
+      <form onSubmit={submit} className="space-y-3 rounded-lg border border-dashed border-zinc-300 p-3 dark:border-zinc-700">
         <p className="text-xs font-bold text-zinc-700 dark:text-zinc-300">Ghi lịch bảo dưỡng mới</p>
         <Notice notice={notice} onClose={() => setNotice(null)} />
         <div className="grid gap-3 sm:grid-cols-2">

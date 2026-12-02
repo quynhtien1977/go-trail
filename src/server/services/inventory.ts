@@ -26,12 +26,13 @@ function assertId(id: number) {
   if (!Number.isInteger(id) || id < 1 || id > 2147483647) throw new AppError("INVALID_INPUT", 422);
 }
 
-function itemDto(item: { item_id: number; name: string; category: string; unit: string; image_url: string | null; is_active: boolean; low_stock_threshold: number | null; created_at: Date }, onHand: number): SupplyItemDto {
+function itemDto(item: { item_id: number; name: string; category: string; unit: string; unit_price: { toFixed(digits: number): string } | null; image_url: string | null; is_active: boolean; low_stock_threshold: number | null; created_at: Date }, onHand: number): SupplyItemDto {
   return {
     item_id: item.item_id,
     name: item.name,
     category: item.category as SupplyItemDto["category"],
     unit: item.unit,
+    unit_price: item.unit_price?.toFixed(0) ?? null,
     image_url: item.image_url,
     is_active: item.is_active,
     on_hand: onHand,

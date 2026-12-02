@@ -53,7 +53,7 @@ export function AssignmentPanel({ departureId, canEdit, onChanged }: {
 
   return (
     <section className="space-y-3" aria-labelledby={`assignments-${departureId}`}>
-      <h4 id={`assignments-${departureId}`} className="text-sm font-black text-zinc-900 dark:text-white">Phân công xe & tổ lái</h4>
+      <h4 id={`assignments-${departureId}`} className="text-sm font-bold text-zinc-900 dark:text-white">Phân công xe & tổ lái</h4>
       <Notice notice={notice} onClose={() => setNotice(null)} />
       <ResourceView resource={assignments} loadingLabel="Đang tải phân công..." errorTitle="Không thể tải phân công"
         isEmpty={() => false} empty={null}>
@@ -84,10 +84,10 @@ export function AssignmentPanel({ departureId, canEdit, onChanged }: {
               ) : (
                 <ul className="space-y-3">
                   {data.vehicles.map((vehicle) => (
-                    <li key={vehicle.dep_vehicle_id} className="space-y-3 rounded-2xl border border-zinc-200 p-3 dark:border-zinc-800">
+                    <li key={vehicle.dep_vehicle_id} className="space-y-3 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="font-mono text-sm font-black text-zinc-950 dark:text-white">{vehicle.plate_number}</p>
+                          <p className="font-mono text-sm font-bold text-zinc-950 dark:text-white">{vehicle.plate_number}</p>
                           <p className="text-xs text-zinc-500">{vehicle.generated_seats}/{vehicle.seat_count} ghế đã sinh cho chuyến</p>
                         </div>
                         {vehicleEditable && (
@@ -146,7 +146,7 @@ function CrewList({ vehicle, editable, busy, onRemove }: { vehicle: Vehicle; edi
         return (
           <div key={role} className="space-y-1.5 rounded-xl bg-zinc-50 p-2.5 dark:bg-zinc-900">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold uppercase text-zinc-500">{crewRoleLabel[role]}</span>
+              <span className="text-[11px] font-bold text-zinc-500">{crewRoleLabel[role]}</span>
               {required && items.length === 0 && <Pill color="amber">Thiếu</Pill>}
             </div>
             {items.length === 0 ? <p className="text-xs text-zinc-400">—</p> : (
@@ -226,7 +226,7 @@ function AddVehicleForm({ assigned, busy, onSubmit }: { assigned: number[]; busy
   const vehicles = useResource(`assignable-vehicles:${page}`, () => fleetApi.list({ status: "Ready", page, pageSize: 50 }));
   const options = (vehicles.data?.items ?? []).filter((item) => !assigned.includes(item.vehicle_id));
   return (
-    <form className="flex flex-col gap-3 rounded-2xl border border-dashed border-zinc-300 p-3 sm:flex-row sm:items-end dark:border-zinc-700"
+    <form className="flex flex-col gap-3 rounded-lg border border-dashed border-zinc-300 p-3 sm:flex-row sm:items-end dark:border-zinc-700"
       onSubmit={(event) => { event.preventDefault(); if (vehicleId) { onSubmit(Number(vehicleId)); setVehicleId(""); } }}>
       <div className="min-w-0 flex-1">
         <AssetSelectField id="assign-vehicle" label="Gán thêm xe" value={vehicleId} onChange={setVehicleId} icon={Bus}
