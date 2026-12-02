@@ -377,6 +377,7 @@ model DepartureSeat {
 }
 
 model DepartureStaff {
+  agreed_fee     Decimal?         @db.Decimal(14, 0)
   dep_staff_id   Int              @id @default(autoincrement())
   departure_id   Int
   staff_id       Int

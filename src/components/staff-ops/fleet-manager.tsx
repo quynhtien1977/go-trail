@@ -1,5 +1,7 @@
 "use client";
 
+import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
+
 import { filterGridClass } from "@/components/ui/filter-toolbar";
 import { useState, type FormEvent } from "react";
 import Image from "next/image";
@@ -61,7 +63,8 @@ export function FleetManager() {
               {data.items.map((vehicle) => {
                 const badge = vehicleStatusLabel[vehicle.status];
                 return (
-                  <li key={vehicle.vehicle_id} className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4">
+                  <li key={vehicle.vehicle_id} className={cn("flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4", recordRowClass)}
+                    onClick={openRecordFromRow}>
                     <div className="flex min-w-0 items-center gap-3">
                       {vehicle.image_url && <Image src={vehicle.image_url} alt={vehicle.vehicle_type} width={96} height={64} unoptimized
                         className="h-16 w-24 shrink-0 rounded-[5px] bg-neutral-100 object-cover" />}
@@ -75,7 +78,7 @@ export function FleetManager() {
                         </p>
                       </div>
                     </div>
-                    <Button type="button" variant="outline" size="sm" onClick={() => setSelectedId(vehicle.vehicle_id)}>
+                    <Button type="button" variant="outline" size="sm" data-record onClick={() => setSelectedId(vehicle.vehicle_id)}>
                       Chi tiết & sơ đồ ghế
                     </Button>
                   </li>

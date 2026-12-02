@@ -1,5 +1,7 @@
 "use client";
 
+import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
+
 import { filterGridClass } from "@/components/ui/filter-toolbar";
 import { useState, type FormEvent } from "react";
 import { Plus, UserRound, Users } from "lucide-react";
@@ -80,7 +82,8 @@ export function PersonnelManager() {
           <>
             <ul className="divide-y divide-zinc-200 overflow-hidden rounded-lg border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
               {data.items.map((item) => (
-                <li key={item.staff_id} className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4">
+                <li key={item.staff_id} className={`flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4 ${recordRowClass}`}
+                  onClick={openRecordFromRow}>
                   <div className="flex min-w-0 items-start gap-3">
                     <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-zinc-500 dark:bg-zinc-800">
                       <UserRound className="size-4" aria-hidden />
@@ -104,8 +107,8 @@ export function PersonnelManager() {
                       )}
                     </div>
                   </div>
-                  <div className="flex gap-2 sm:shrink-0">
-                    <Button type="button" variant="outline" size="sm" onClick={() => setEditing(item)}>Sửa</Button>
+                  <div className="flex gap-2 sm:shrink-0" data-record-actions>
+                    <Button type="button" variant="outline" size="sm" data-record onClick={() => setEditing(item)}>Sửa</Button>
                     {item.status === "Active" && (
                       <Button type="button" variant="outline" size="sm" className="text-red-600 hover:text-red-700"
                         isLoading={busyId === item.staff_id} onClick={() => deactivate(item)}>Ngừng hoạt động</Button>

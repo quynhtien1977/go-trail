@@ -1,7 +1,8 @@
 "use client";
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useEffect, useState, type FormEvent, type MouseEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
 import {
@@ -45,14 +46,7 @@ import {
 } from "./invoice-detail-dialog";
 
 const controlClass = filterControlClass;
-const recordRowClass = "cursor-pointer hover:bg-neutral-50 focus-within:bg-neutral-50 has-[button[data-record]:focus-visible]:outline-2 has-[button[data-record]:focus-visible]:-outline-offset-2";
 const recordButtonClass = "text-left font-semibold text-[#186734] underline-offset-4 hover:underline focus-visible:underline";
-
-function selectRecord(event: MouseEvent<HTMLTableRowElement>, select: () => void) {
-  if (!(event.target instanceof Element) || event.target.closest("button, a") || window.getSelection()?.toString()) return;
-  event.currentTarget.querySelector<HTMLButtonElement>("[data-record]")?.focus({ preventScroll: true });
-  select();
-}
 
 const secondaryButtonClass =
   "inline-flex min-h-11 items-center justify-center gap-2 rounded-[5px] border border-[#6B7280] bg-white px-4 text-sm font-semibold text-[#212529] hover:bg-neutral-50 disabled:bg-neutral-100 disabled:text-[#5C636A]";
@@ -745,7 +739,7 @@ function InvoiceManagementWorkspaceInner({
                                   ).length;
                                   return (
                                     <tr key={invoice.invoiceId} className={recordRowClass}
-                                      onClick={event => selectRecord(event, () => openInvoiceDetail(invoice.invoiceId, invoice))}>
+                                      onClick={openRecordFromRow}>
                                       <th
                                         scope="row"
                                         className="px-3 py-3 text-left font-normal"
@@ -887,7 +881,7 @@ function InvoiceManagementWorkspaceInner({
                                   const open = () => openInvoiceDetail(ticket.invoiceId, parentInvoice ?? null);
                                   return (
                                     <tr key={ticket.detailId} className={canOpen ? recordRowClass : undefined}
-                                      onClick={canOpen ? event => selectRecord(event, open) : undefined}>
+                                      onClick={canOpen ? openRecordFromRow : undefined}>
                                       <th
                                         scope="row"
                                         className="px-3 py-3 text-left font-normal"
@@ -1078,7 +1072,7 @@ function InvoiceManagementWorkspaceInner({
                           <tbody className="divide-y divide-[#E0E0E0]">
                             {customerPageState.data.items.map((cust) => (
                               <tr key={cust.user_id} className={recordRowClass}
-                                onClick={event => selectRecord(event, () => setSelectedCustomerId(cust.user_id))}>
+                                onClick={openRecordFromRow}>
                                 <th scope="row" className="px-3 py-3 text-left font-semibold">
                                   <button type="button" data-record onClick={() => setSelectedCustomerId(cust.user_id)}
                                     className={recordButtonClass} aria-label={`Xem lịch sử của ${cust.full_name}`}>
@@ -1187,7 +1181,7 @@ function InvoiceManagementWorkspaceInner({
                                         const snap = formatResponsibleStaffSnapshot(inv);
                                         return (
                                           <tr key={inv.invoiceId} className={recordRowClass}
-                                            onClick={event => selectRecord(event, () => openInvoiceDetail(inv.invoiceId, inv))}>
+                                            onClick={openRecordFromRow}>
                                             <th
                                               scope="row"
                                               className="px-3 py-3 text-left font-mono font-bold"

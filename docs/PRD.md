@@ -213,6 +213,8 @@ Hợp đồng L01 (`SCRUM-37`, 16/11/2026):
 
 ## 6. Mô hình dữ liệu (ERD)
 
+`departure_staff.agreed_fee` lưu thù lao VND theo lần phân công. Giá trị trống nghĩa là chưa chốt.
+
 ERD giữ các bảng/trạng thái baseline, kể cả refund/review deferred. `DEPARTURES.invoice_owner_user_id` đã merge qua O03/O04. Snapshot trách nhiệm và idempotency trên INVOICES đã có trong nhánh tích hợp K02 ngày 28/10, được kiểm định local; chưa áp dụng Supabase trong đợt này. Xem 6.2 và 7.8; có migration trong repo không đồng nghĩa đã áp dụng vào DB của từng thành viên.
 
 `USERS.role` bên dưới có năm giá trị theo A02 đã merge. Migration chuyển dữ liệu Accountant cũ trước khi thay kiểu enum; không xóa tài khoản hoặc FK. Đã kiểm thử local và áp dụng/xác minh trên Supabase development của người dùng ngày 21/10; không suy ra đã áp dụng trên DB riêng của thành viên khác.
@@ -576,6 +578,8 @@ erDiagram
 - Migration `20261130000100_internal_account_soft_delete` thêm `USERS.deleted_at` nullable. Ràng buộc DB yêu cầu tài khoản có ngày xóa ở trạng thái `Locked`. Khóa chính, email duy nhất và các liên kết đến nhân sự, hóa đơn, kho, audit tiếp tục được giữ.
 
 ## 7. Quy tắc dữ liệu và đồng thời
+
+HRMgr hoặc Admin chốt thù lao khi phân công nhân sự. Khi kết thúc chuyến, trong cùng giao dịch hệ thống ghi phần thù lao còn thiếu cho người thực hiện sau khi trừ khoản Staff đã ghi cho người đó ở chuyến này. Thao tác kết thúc lặp lại chỉ đọc kết quả cũ.
 
 ### 7.1. Khóa ghế nguyên tử
 ```sql

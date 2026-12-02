@@ -17,7 +17,7 @@ export const quarterlyRevenueQuery = z.strictObject({
 });
 export const financeReportQuery = z.strictObject({
   year: reportYear.optional(),
-  group_by: z.enum(["departure", "staff", "customer"]).default("departure"),
+  group_by: z.enum(["trip", "departure", "staff", "customer"]).default("departure"),
   period: z.enum(["year", "quarter", "month"]).default("quarter"),
   start_month: z.enum(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"]).default("1").transform(Number),
   months: z.enum(["3", "6", "9", "12"]).default("3").transform(Number),

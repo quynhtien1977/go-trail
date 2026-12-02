@@ -7,7 +7,9 @@ export async function GET(request: Request) {
   try {
     const actor = await getCurrentActor();
     requireRole(actor, ["Admin"]);
-    return json(await expenseService.readDepartureExpenses(actor, readQuery(request)));
+    const query = readQuery(request);
+    if ("year" in query) return json(await expenseService.readStaffFees(actor, query));
+    return json(await expenseService.readDepartureExpenses(actor, query));
   } catch (error) { return errorResponse(error); }
 }
 

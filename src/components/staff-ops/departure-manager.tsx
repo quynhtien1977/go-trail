@@ -1,5 +1,7 @@
 "use client";
 
+import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
+
 import { filterGridClass } from "@/components/ui/filter-toolbar";
 import { useState, type FormEvent } from "react";
 import { CalendarDays, CheckCircle2, Circle, Plus, Search } from "lucide-react";
@@ -164,7 +166,8 @@ function DepartureCard({ departure, actorRole, onDetail, onEdit }: {
   departure: ManagedDepartureDto; actorRole: Role; onDetail: () => void; onEdit: () => void;
 }) {
   return (
-    <li className="space-y-3 rounded-lg border border-zinc-200 p-3 sm:p-4 dark:border-zinc-800">
+    <li className={cn("space-y-3 rounded-lg border border-zinc-200 p-3 sm:p-4 dark:border-zinc-800", recordRowClass)}
+      onClick={openRecordFromRow}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -192,7 +195,7 @@ function DepartureCard({ departure, actorRole, onDetail, onEdit }: {
             {departure.status === "Draft" ? "Sửa nháp" : "Đổi người phụ trách"}
           </Button>
         )}
-        <Button type="button" variant="outline" size="sm" onClick={onDetail}>Chi tiết, phân công & trạng thái</Button>
+        <Button type="button" variant="outline" size="sm" data-record onClick={onDetail}>Chi tiết, phân công & trạng thái</Button>
       </div>
     </li>
   );

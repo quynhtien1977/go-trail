@@ -3,11 +3,11 @@
 import Link from "next/link";
 import { signOut, useSession } from "next-auth/react";
 import { useState, type ReactNode } from "react";
-import { Boxes, Bus, ChartNoAxesColumn, ClipboardCheck, Compass, History, IdCard, LayoutDashboard, LogOut, Menu, ReceiptText, Settings, Users, X } from "lucide-react";
+import { Boxes, Bus, ChartNoAxesColumn, ClipboardCheck, Compass, History, IdCard, LayoutDashboard, LogOut, Menu, ReceiptText, Wallet, Settings, Users, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { initials, roleLabel } from "@/lib/customer-account-ui";
 
-export type BackOfficeSection = "overview" | "statistics" | "operations" | "customers" | "accounts" | "invoices" | "reconciliation" | "supplies" | "suppliers" | "receipts" | "audit" | "settings";
+export type BackOfficeSection = "overview" | "statistics" | "expenses" | "operations" | "customers" | "accounts" | "invoices" | "reconciliation" | "supplies" | "suppliers" | "receipts" | "audit" | "settings";
 
 // Visibility mirrors the route groups and API roles (PRD 3.2); the server still re-checks every request.
 export function backOfficeNavigation(role: string | null | undefined) {
@@ -17,6 +17,7 @@ export function backOfficeNavigation(role: string | null | undefined) {
     { key: "overview", href: isAdmin ? "/admin" : "/staff", label: isAdmin ? "Tổng quan" : "Vận hành chuyến", icon: isAdmin ? LayoutDashboard : Bus, show: true },
     { key: "statistics", href: "/admin/statistics", label: "Thống kê", icon: ChartNoAxesColumn, show: isAdmin },
     { key: "operations", href: "/staff", label: "Vận hành chuyến", icon: Bus, show: isAdmin },
+    { key: "expenses", href: "/admin/expenses", label: "Chi phí vận hành", icon: Wallet, show: isAdmin },
     { key: "customers", href: "/staff/customers", label: "Khách hàng", icon: Users, show: isAdmin || isRouteMgr },
     { key: "accounts", href: "/admin/accounts", label: "Tài khoản", icon: IdCard, show: isAdmin },
     { key: "invoices", href: "/staff/invoices", label: "Hóa đơn & vé", icon: ReceiptText, show: isAdmin || isRouteMgr },

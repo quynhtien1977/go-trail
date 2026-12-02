@@ -127,7 +127,7 @@ function ReceiptView({ role, initialSupplierId }: { role: ReceiptRole; initialSu
             {records.source === "current" && <ul className="divide-y divide-neutral-200">
               {records.page.items.map(row => <li key={row.receipt_id}>
                 <button type="button" aria-pressed={selected === row.receipt_id} onClick={() => setSelected(row.receipt_id)}
-                  className="flex w-full flex-wrap justify-between gap-2 rounded px-2 py-3 text-left hover:bg-neutral-50 aria-pressed:bg-green-50">
+                  className="flex w-full cursor-pointer flex-wrap justify-between gap-2 rounded px-2 py-3 text-left hover:bg-neutral-50 aria-pressed:bg-green-50">
                   <span className="min-w-0">
                     <span className="block wrap-anywhere text-sm font-semibold">PN-{row.receipt_id}{row.supplier_name ? ` · ${row.supplier_name}` : ""}</span>
                     {row.invoice_number && <span className="block wrap-anywhere text-xs text-neutral-600">{row.invoice_number}{row.invoice_date ? ` · ${formatDate(row.invoice_date)}` : ""}</span>}

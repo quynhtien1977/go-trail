@@ -6,7 +6,6 @@ import { useRef, useState, type FormEvent } from "react";
 import { buttonOutline, Notice } from "@/components/accounts/ui-parts";
 import { StaffDepartureSelect } from "@/components/staff-ops/departure-select";
 import { Pager, SelectField } from "@/components/staff-ops/shared";
-import { BackLink } from "@/components/ui/back-link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useLoad } from "@/components/accounts/use-load";
@@ -15,6 +14,7 @@ import { formatMoney } from "@/lib/admin-insights-ui";
 import { generateSupplyIdempotencyKey } from "@/lib/supply-ui";
 import { createExpenseSchema, expenseTypes, type DepartureExpenseDto, type DepartureExpensesDto } from "@/schemas/expense";
 import type { DepartureOptionDto } from "@/schemas/departure";
+import type { StaffFeeTotal } from "@/schemas/expense";
 
 const labels = { Staff: "Thù lao nhân sự", Fuel: "Nhiên liệu", Toll: "Phí cầu đường", Other: "Chi phí chuyến khác" } as const;
 const endpoint = "/api/admin/departure-costs";
@@ -39,7 +39,6 @@ function ExpenseView() {
   if (revoked) return <ExpenseSignIn />;
   return (
     <div className="space-y-5">
-      <BackLink href="/admin/statistics">Về thống kê</BackLink>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold">Chi phí vận hành</h1>
         <div className="flex flex-wrap gap-2">
@@ -48,13 +47,44 @@ function ExpenseView() {
         </div>
       </div>
       <section className="space-y-4 rounded-[5px] border border-[#E0E0E0] bg-white p-4 sm:p-5" aria-labelledby="expense-trip-title">
-        <h2 id="expense-trip-title" className="text-base font-bold">Phí chuyến và nhân sự</h2>
+        <h2 id="expense-trip-title" className="text-base font-bold">Chi phí theo chuyến</h2>
         <StaffDepartureSelect id="expense-departure" value={departure} onSelect={setDeparture} />
         {departure && <TripExpenses key={departure.departure_id} departureId={departure.departure_id}
           onUnauthorized={() => setRevoked(true)} />}
       </section>
+      <StaffFeeSummary onUnauthorized={() => setRevoked(true)} />
     </div>
   );
+}
+
+function StaffFeeSummary({ onUnauthorized }: { onUnauthorized: () => void }) {
+  const current = Number(new Intl.DateTimeFormat("en", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric" }).format(new Date()));
+  const [year, setYear] = useState(String(current));
+  const [month, setMonth] = useState("");
+  const url = `${endpoint}?year=${year}${month ? "&month=" + month : ""}`;
+  const { state, reload } = useLoad<StaffFeeTotal[]>(url, async signal => {
+    try { return await request<StaffFeeTotal[]>(url, signal); }
+    catch (error) {
+      if (!signal.aborted && error instanceof AccountClientError && error.status === 401) onUnauthorized();
+      throw error;
+    }
+  });
+  return <section className="space-y-4 rounded-[5px] border bg-white p-4 sm:p-5">
+    <h2 className="font-bold">Thù lao nhân sự theo kỳ</h2>
+    <div className="flex flex-wrap gap-3">
+      <SelectField id="fee-year" label="Năm khởi hành" value={year} onChange={setYear}
+        options={[0,1,2].map(n => ({value:String(current-n),label:String(current-n)}))}/>
+      <SelectField id="fee-month" label="Tháng" value={month} onChange={setMonth}
+        options={[{value:"",label:"Cả năm"}, ...Array.from({length:12}, (_,i) => ({value:String(i+1),label:`Tháng ${i+1}`}))]}/>
+    </div>
+    {state.phase === "loading" && <p role="status">Đang tải thù lao…</p>}
+    {state.phase === "error" && <Notice tone="danger" title="Không tải được thù lao" action={<button className={buttonOutline} onClick={reload}>Thử lại</button>} />}
+    {state.phase === "ready" && (state.data.length ? <table className="w-full text-left text-sm">
+      <thead><tr><th scope="col">Nhân sự</th><th scope="col">Số chuyến</th><th scope="col" className="text-right">Thù lao</th></tr></thead>
+      <tbody>{state.data.map(row => <tr key={row.staff_id} className="border-t"><th scope="row" className="py-2">{row.full_name}</th>
+        <td>{row.departures}</td><td className="text-right tabular-nums">{formatMoney(row.amount)}</td></tr>)}</tbody>
+    </table> : <p>Chưa ghi nhận thù lao trong kỳ này.</p>)}
+  </section>;
 }
 
 function TripExpenses({ departureId, onUnauthorized }: { departureId: number; onUnauthorized: () => void }) {
@@ -125,7 +155,20 @@ function TripExpenses({ departureId, onUnauthorized }: { departureId: number; on
         {load.state.phase === "error" && <Notice tone="danger" title="Không tải được chi phí"
           action={<button type="button" className={buttonOutline} onClick={load.reload}>Thử lại</button>} />}
         {data && <>
-          <p className="text-sm font-semibold">Tổng chi phí chuyến <span className="tabular-nums">{formatMoney(data.total)}</span></p>
+          <dl className="grid grid-cols-2 gap-3 rounded-lg border p-3 text-sm">
+            {([["Thù lao theo chuyến", data.breakdown.staff], ["Nhiên liệu và cầu đường", data.breakdown.vehicle],
+              ["Chi khác", data.breakdown.other], ["Vật tư đã cấp trừ hoàn", data.breakdown.supplies],
+              ["Tổng chi phí phân bổ", data.breakdown.allocated_total]] as const).map(([label, amount]) =>
+              <div key={label}><dt>{label}</dt><dd className="font-bold tabular-nums">{amount === null ? "Thiếu giá nhập" : formatMoney(amount)}</dd></div>)}
+          </dl>
+          {data.supplies.length > 0 && <section className="space-y-2 text-sm">
+            <h3 className="font-bold">Vật tư theo chuyến</h3>
+            {data.supplies.map(row => <div key={row.item_id} className="border-b pb-2">
+              <strong>{row.name}</strong> · {row.amount === null ? "Thiếu giá nhập" : formatMoney(row.amount)}
+              <p>Cấp {row.issued} · Hoàn {row.returned} · Còn lại {row.used} {row.unit}</p>
+            </div>)}
+            <p className="text-xs text-neutral-600">Tạm tính theo giá lần nhập gần nhất trước mỗi lần cấp. Hàng hoàn trừ vào lần cấp sớm nhất của từng người nhận.</p>
+          </section>}
           {data.items.length ? <div role="region" aria-label="Danh sách khoản chi" tabIndex={0}
             className="overflow-x-auto rounded-[5px] border border-[#E0E0E0] focus-visible:outline-2">
             <table className="w-full text-left text-sm sm:min-w-[480px]">

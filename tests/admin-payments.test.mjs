@@ -121,6 +121,9 @@ describe("P03 Admin payment reconciliation (SCRUM-33)", () => {
       { txn_type: "Return", quantity: 1, departure_id: expenseTrip.departure_id, idempotency_key: "finance-stock-supply-return" },
     ].map(entry => ({ ...entry, item_id: supply.item_id, created_by_user_id: adminUser.user_id,
       created_at: new Date("2035-05-14T09:00:00Z") })) });
+    const issue = { item_id: supply.item_id, txn_type: "Issue", departure_id: expenseTrip.departure_id,
+      quantity: 2, created_by_user_id: adminUser.user_id, idempotency_key: "finance-stock-extra-issue" };
+    await db.supplyTransaction.create({ data: issue });
     const receive = { item_id: supply.item_id, quantity: 2, unit_cost: "75000", idempotency_key: "finance-stock-retry-test" };
     await assert.rejects(receiveSupply(db, adminUser, { ...receive, unit_cost: "abc" }), { code: "INVALID_INPUT" });
     await assert.rejects(receiveSupply(db, adminUser, { ...receive, quantity: 2, unit_cost: "99999999999999" }), { code: "INVALID_INPUT" });
@@ -130,6 +133,21 @@ describe("P03 Admin payment reconciliation (SCRUM-33)", () => {
     await assert.rejects(receiveSupply(db, adminUser, { ...receive, unit_cost: "80000" }), { code: "RESOURCE_CONFLICT" });
     const stockAudit = await db.auditLog.findFirstOrThrow({ where: { action: "MoneyRecorded", table_name: "supply_transactions" } });
     assert.equal(JSON.parse(stockAudit.description).amount, "150000");
+
+    const allocation = await readDepartureExpenses(db, adminUser, { departure_id: String(expenseTrip.departure_id) });
+    assert.deepEqual(allocation.breakdown, { staff: "250000", vehicle: "120000", other: "0", supplies: "100000", allocated_total: "470000" });
+    assert.deepEqual(allocation.supplies[0], { item_id: supply.item_id, name: supply.name, unit: "bộ",
+      issued: "3", returned: "1", used: "2", amount: "100000" });
+
+    await db.supplyTransaction.create({ data: { ...issue, quantity: 1, idempotency_key: "finance-next-price-issue" } });
+    await db.supplyTransaction.create({ data: { ...issue, txn_type: "Return", quantity: 1, idempotency_key: "finance-first-price-return" } });
+    const partial = await readDepartureExpenses(db, adminUser, { departure_id: String(expenseTrip.departure_id) });
+    assert.equal(partial.breakdown.supplies, "125000");
+    const unknown = await db.supplyItem.create({ data: { name: "Vật tư cũ chưa có giá", unit: "cái", category: "Gear" } });
+    await db.supplyTransaction.create({ data: { ...issue, item_id: unknown.item_id, idempotency_key: "finance-unknown-cost-issue" } });
+    const incomplete = await readDepartureExpenses(db, adminUser, { departure_id: String(expenseTrip.departure_id) });
+    assert.equal(incomplete.breakdown.allocated_total, null);
+    assert.equal(incomplete.supplies.find(row => row.item_id === unknown.item_id).amount, null);
 
     const now = new Date("2034-12-31T17:00:00Z"); // It is already 2035 in Vietnam.
     const finance = (query = {}, actor = adminUser) => reports.readFinanceReport(db, actor, query, now);
@@ -161,6 +179,15 @@ describe("P03 Admin payment reconciliation (SCRUM-33)", () => {
     assert.equal(customers.items[0].id, customerUser.user_id);
     assert.equal(customers.items[0].total, "3500000");
     assert.deepEqual(customers.columns, []);
+    await sale(expenseTrip.departure_id, "2035-07-01T00:00:00Z", "250000");
+    const byRoute = await finance({ group_by: "trip" });
+    assert.deepEqual(byRoute.items.map(item => item.id), [trip.trip_id, ...rivals.slice(0, 9)]);
+    assert.deepEqual(byRoute.items[0], { id: trip.trip_id, label: trip.name, departure_at: null,
+      amounts: ["900000", "700000", "750000", "300000"], total: "2650000" });
+    assert.deepEqual(byRoute.period_amounts, ["900000", "1800000", "750000", "300000"]);
+    assert.equal(byRoute.period_total, "3750000");
+    assert.equal(byRoute.has_more, false);
+    await assert.rejects(finance({ group_by: "trip", page: "2" }), { code: "INVALID_INPUT" });
   });
   test("Q02 dashboard matches Q01 for expired Pending invoices and rejects invalid dates", async () => {
     const period = { from_date: "2000-01-01", to_date: "2099-12-31", trip_id: String(trip.trip_id) };
