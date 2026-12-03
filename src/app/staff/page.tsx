@@ -21,7 +21,7 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
   return (
     <BackOfficeShell active={actor.role === "Admin" ? "operations" : "overview"} title="Vận hành chuyến">
       <div className="space-y-5">
-        <h1 className="text-2xl font-bold sm:text-3xl">Vận hành chuyến</h1>
+        <h1 className="text-2xl font-bold">Vận hành chuyến</h1>
         <StaffOperations key={tab === "fleet" ? "fleet" : "default"} actorRole={actor.role} initialTab={tab === "fleet" ? "fleet" : undefined} />
       </div>
     </BackOfficeShell>

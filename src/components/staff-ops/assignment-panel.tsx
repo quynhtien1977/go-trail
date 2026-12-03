@@ -4,6 +4,7 @@ import { useEffect, useEffectEvent, useState, type FormEvent } from "react";
 import { Bus, Plus, Trash2 } from "lucide-react";
 import type { AssignmentDto } from "@/schemas/assignment";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { AssetSelectField } from "./asset-select-field";
 import { assignmentApi, errorMessage, fleetApi, personnelApi, type CrewRole, type DepartureStatus } from "@/lib/staff-ops-client";
 import {
@@ -53,7 +54,7 @@ export function AssignmentPanel({ departureId, canEdit, onChanged }: {
 
   return (
     <section className="space-y-3" aria-labelledby={`assignments-${departureId}`}>
-      <h4 id={`assignments-${departureId}`} className="text-sm font-black text-zinc-900 dark:text-white">Phân công xe & tổ lái</h4>
+      <h4 id={`assignments-${departureId}`} className="text-sm font-bold text-zinc-900 dark:text-white">Phân công xe & tổ lái</h4>
       <Notice notice={notice} onClose={() => setNotice(null)} />
       <ResourceView resource={assignments} loadingLabel="Đang tải phân công..." errorTitle="Không thể tải phân công"
         isEmpty={() => false} empty={null}>
@@ -84,10 +85,10 @@ export function AssignmentPanel({ departureId, canEdit, onChanged }: {
               ) : (
                 <ul className="space-y-3">
                   {data.vehicles.map((vehicle) => (
-                    <li key={vehicle.dep_vehicle_id} className="space-y-3 rounded-2xl border border-zinc-200 p-3 dark:border-zinc-800">
+                    <li key={vehicle.dep_vehicle_id} className="space-y-3 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="font-mono text-sm font-black text-zinc-950 dark:text-white">{vehicle.plate_number}</p>
+                          <p className="font-mono text-sm font-bold text-zinc-950 dark:text-white">{vehicle.plate_number}</p>
                           <p className="text-xs text-zinc-500">{vehicle.generated_seats}/{vehicle.seat_count} ghế đã sinh cho chuyến</p>
                         </div>
                         {vehicleEditable && (
@@ -146,14 +147,16 @@ function CrewList({ vehicle, editable, busy, onRemove }: { vehicle: Vehicle; edi
         return (
           <div key={role} className="space-y-1.5 rounded-xl bg-zinc-50 p-2.5 dark:bg-zinc-900">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold uppercase text-zinc-500">{crewRoleLabel[role]}</span>
+              <span className="text-[11px] font-bold text-zinc-500">{crewRoleLabel[role]}</span>
               {required && items.length === 0 && <Pill color="amber">Thiếu</Pill>}
             </div>
             {items.length === 0 ? <p className="text-xs text-zinc-400">—</p> : (
               <ul className="space-y-1">
                 {items.map((item) => (
                   <li key={item.dep_staff_id} className="flex items-center justify-between gap-2 text-xs font-semibold text-zinc-800 dark:text-zinc-200">
-                    <span className="min-w-0 truncate">{item.full_name}</span>
+                    <span className="min-w-0">{item.full_name}
+                      {item.agreed_fee !== undefined && <span className="block text-xs font-normal">Thù lao {Number(item.agreed_fee).toLocaleString("vi-VN")} ₫</span>}
+                    </span>
                     {editable && (
                       <Button type="button" variant="ghost" size="icon-xs" aria-label={`Gỡ ${item.full_name}`}
                         isLoading={busy === `staff:${item.dep_staff_id}`} onClick={() => onRemove(item)}>
@@ -172,11 +175,12 @@ function CrewList({ vehicle, editable, busy, onRemove }: { vehicle: Vehicle; edi
 }
 
 function AddCrewForm({ vehicle, busy, onSubmit }: {
-  vehicle: Vehicle; busy: boolean; onSubmit: (input: { staff_id: number; role_in_trip: CrewRole; replace_dep_staff_id?: number }) => void;
+  vehicle: Vehicle; busy: boolean; onSubmit: (input: { staff_id: number; role_in_trip: CrewRole; replace_dep_staff_id?: number; agreed_fee?: string }) => void;
 }) {
   const [role, setRole] = useState<CrewRole>("Driver");
   const [staffId, setStaffId] = useState("");
   const [replaceId, setReplaceId] = useState("");
+  const [fee, setFee] = useState("");
   const [page, setPage] = useState(1);
   const candidates = useResource(`crew-candidates:${role}:${page}`,
     () => personnelApi.list({ staff_type: role, status: "Active", page, pageSize: 50 }));
@@ -187,7 +191,8 @@ function AddCrewForm({ vehicle, busy, onSubmit }: {
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!staffId) return;
-    onSubmit({ staff_id: Number(staffId), role_in_trip: role, ...(replaceId ? { replace_dep_staff_id: Number(replaceId) } : {}) });
+    onSubmit({ staff_id: Number(staffId), role_in_trip: role, ...(fee ? { agreed_fee: fee } : {}), ...(replaceId ? { replace_dep_staff_id: Number(replaceId) } : {}) });
+    setFee("");
     setStaffId("");
     setReplaceId("");
   }
@@ -206,6 +211,8 @@ function AddCrewForm({ vehicle, busy, onSubmit }: {
           disabled={sameRole.length === 0}
           options={[{ value: "", label: "Không thay" }, ...sameRole.map((item) => ({ value: String(item.dep_staff_id), label: item.full_name }))]} />
       </div>
+      <Input id={`crew-fee-${vehicle.dep_vehicle_id}`} label="Thù lao chuyến (đồng)" inputMode="numeric"
+        pattern="0|[1-9][0-9]{0,13}" maxLength={14} value={fee} onChange={event => setFee(event.target.value)} placeholder="Chưa chốt" />
       {candidates.data && <Pager label={`Phân trang nhân sự xe ${vehicle.dep_vehicle_id}`} page={candidates.data.pagination.page}
         totalPages={candidates.data.pagination.totalPages} totalItems={candidates.data.pagination.totalItems} disabled={candidates.loading}
         onChange={(next) => { setPage(next); setStaffId(""); }} />}
@@ -226,7 +233,7 @@ function AddVehicleForm({ assigned, busy, onSubmit }: { assigned: number[]; busy
   const vehicles = useResource(`assignable-vehicles:${page}`, () => fleetApi.list({ status: "Ready", page, pageSize: 50 }));
   const options = (vehicles.data?.items ?? []).filter((item) => !assigned.includes(item.vehicle_id));
   return (
-    <form className="flex flex-col gap-3 rounded-2xl border border-dashed border-zinc-300 p-3 sm:flex-row sm:items-end dark:border-zinc-700"
+    <form className="flex flex-col gap-3 rounded-lg border border-dashed border-zinc-300 p-3 sm:flex-row sm:items-end dark:border-zinc-700"
       onSubmit={(event) => { event.preventDefault(); if (vehicleId) { onSubmit(Number(vehicleId)); setVehicleId(""); } }}>
       <div className="min-w-0 flex-1">
         <AssetSelectField id="assign-vehicle" label="Gán thêm xe" value={vehicleId} onChange={setVehicleId} icon={Bus}

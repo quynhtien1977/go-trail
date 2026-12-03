@@ -135,7 +135,7 @@ export const assignmentApi = {
     post<AssignmentDto>(`/api/staff/departures/${departureId}/vehicles`, { vehicle_id: vehicleId }),
   unassignVehicle: (departureId: number, vehicleId: number) =>
     del<AssignmentDto>(`/api/staff/departures/${departureId}/vehicles/${vehicleId}`),
-  assignStaff: (departureId: number, input: { staff_id: number; vehicle_id: number; role_in_trip: CrewRole; replace_dep_staff_id?: number }) =>
+  assignStaff: (departureId: number, input: { staff_id: number; vehicle_id: number; role_in_trip: CrewRole; replace_dep_staff_id?: number; agreed_fee?: string }) =>
     post<AssignmentDto>(`/api/staff/departures/${departureId}/staff`, input),
   unassignStaff: (departureId: number, assignmentId: number) =>
     del<AssignmentDto>(`/api/staff/departures/${departureId}/staff/${assignmentId}`),

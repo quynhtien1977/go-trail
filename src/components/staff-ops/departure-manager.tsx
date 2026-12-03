@@ -1,5 +1,8 @@
 "use client";
 
+import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
+
+import { filterGridClass } from "@/components/ui/filter-toolbar";
 import { useState, type FormEvent } from "react";
 import { CalendarDays, CheckCircle2, Circle, Plus, Search } from "lucide-react";
 import type { Role } from "@/schemas/auth";
@@ -94,7 +97,7 @@ function TripDepartures({ actorRole, canAssign }: { actorRole: Role; canAssign: 
         {(tripResult) => (
           <div className="space-y-4">
             {tripResult.items.length > 0 ? <>
-            <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
+            <div className={filterGridClass}>
               <SelectField id="departure-trip" label="Tuyến" value={String(selectedTripId ?? "")}
                 onChange={(value) => { setTripId(Number(value)); setPage(1); }}
                 options={tripResult.items.map((trip) => ({ value: String(trip.trip_id), label: `#${trip.trip_id} · ${trip.name}${trip.is_active ? "" : " (tạm ẩn)"}` }))} />
@@ -163,17 +166,18 @@ function DepartureCard({ departure, actorRole, onDetail, onEdit }: {
   departure: ManagedDepartureDto; actorRole: Role; onDetail: () => void; onEdit: () => void;
 }) {
   return (
-    <li className="space-y-3 rounded-2xl border border-zinc-200 p-3 sm:p-4 dark:border-zinc-800">
+    <li className={cn("space-y-3 rounded-lg border border-zinc-200 p-3 sm:p-4 dark:border-zinc-800", recordRowClass)}
+      onClick={openRecordFromRow}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-black text-zinc-950 dark:text-white">Chuyến #{departure.departure_id}</span>
+            <span className="text-sm font-bold text-zinc-950 dark:text-white">Chuyến #{departure.departure_id}</span>
             <DepartureStatusPill status={departure.status} />
             {departure.is_demo && <span className="text-[11px] font-bold text-zinc-400">DEMO</span>}
           </div>
           <p className="text-xs text-zinc-600 dark:text-zinc-400">Khởi hành {formatVietnamDate(departure.departure_date)} · hạn đặt {formatVietnamDate(departure.booking_deadline)}</p>
         </div>
-        <span className="text-sm font-black text-zinc-950 dark:text-white">{formatVnd(departure.price)}</span>
+        <span className="text-sm font-bold text-zinc-950 dark:text-white">{formatVnd(departure.price)}</span>
       </div>
       <dl className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-3">
         <div><dt className="text-zinc-500">Khách tối thiểu</dt><dd className="font-semibold">{departure.min_passengers}</dd></div>
@@ -191,7 +195,7 @@ function DepartureCard({ departure, actorRole, onDetail, onEdit }: {
             {departure.status === "Draft" ? "Sửa nháp" : departure.status === "Open" ? "Giá riêng và phụ trách" : "Đổi người phụ trách"}
           </Button>
         )}
-        <Button type="button" variant="outline" size="sm" onClick={onDetail}>Chi tiết, phân công & trạng thái</Button>
+        <Button type="button" variant="outline" size="sm" data-record onClick={onDetail}>Chi tiết, phân công & trạng thái</Button>
       </div>
     </li>
   );
@@ -239,7 +243,7 @@ function DepartureDetailDrawer({ departureId, actorRole, canAssign, onClose, onC
             <div className="space-y-6">
               <div className="space-y-2 text-xs">
                 <div className="flex flex-wrap items-center gap-2"><DepartureStatusPill status={data.status} />
-                  <span className="font-black text-zinc-950 dark:text-white">{formatVnd(data.price)}</span></div>
+                  <span className="font-bold text-zinc-950 dark:text-white">{formatVnd(data.price)}</span></div>
                 <p>Khởi hành <b>{formatVietnamDate(data.departure_date)}</b> · hạn đặt vé <b>{formatVietnamDate(data.booking_deadline)}</b></p>
                 <p>Nhân viên phụ trách hóa đơn: <b className={cn(!data.invoice_owner && "text-red-600")}>{data.invoice_owner?.full_name ?? "Chưa phân công"}</b></p>
                 {data.pickups.length > 0 && (
@@ -299,7 +303,7 @@ function DepartureDetailDrawer({ departureId, actorRole, canAssign, onClose, onC
 
 function Checklist({ items }: { items: { ok: boolean | null; label: string }[] }) {
   return (
-    <ul className="space-y-1.5 rounded-2xl border border-zinc-200 p-3 text-xs dark:border-zinc-800">
+    <ul className="space-y-1.5 rounded-lg border border-zinc-200 p-3 text-xs dark:border-zinc-800">
       {items.map((item) => (
         <li key={item.label} className="flex items-center gap-2">
           {item.ok ? <CheckCircle2 className="size-4 text-emerald-600" aria-hidden /> : <Circle className={cn("size-4", item.ok === false ? "text-red-500" : "text-zinc-300")} aria-hidden />}
@@ -403,7 +407,7 @@ function DepartureFormDrawer({ tripId, actorRole, departure, onClose, onSaved }:
               <Input id="dep-price" label="Giá riêng của chuyến (VNĐ)" inputMode="numeric" pattern="0|[1-9][0-9]{0,13}" value={priceOverride ?? ""}
                 onChange={(event) => setPriceOverride(event.target.value)} helperText="Để trống để dùng giá gốc của tuyến." />
             </div>
-            <fieldset className="space-y-2 rounded-2xl border border-zinc-200 p-3 dark:border-zinc-800">
+            <fieldset className="space-y-2 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
               <legend className="px-1 text-xs font-bold text-zinc-700 dark:text-zinc-300">Lịch điểm đón</legend>
               <ResourceView resource={pickups} loadingLabel="Đang tải điểm đón..." errorTitle="Không thể tải điểm đón"
                 isEmpty={() => activePickups.length === 0}
@@ -445,7 +449,7 @@ function DepartureFormDrawer({ tripId, actorRole, departure, onClose, onSaved }:
           </>
         )}
 
-        <fieldset className="space-y-2 rounded-2xl border border-zinc-200 p-3 dark:border-zinc-800">
+        <fieldset className="space-y-2 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
           <legend className="px-1 text-xs font-bold text-zinc-700 dark:text-zinc-300">Nhân viên phụ trách hóa đơn</legend>
           {isAdmin ? (
             <>

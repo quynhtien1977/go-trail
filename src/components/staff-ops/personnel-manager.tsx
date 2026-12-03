@@ -1,5 +1,8 @@
 "use client";
 
+import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
+
+import { filterGridClass } from "@/components/ui/filter-toolbar";
 import { useState, type FormEvent } from "react";
 import { Plus, UserRound, Users } from "lucide-react";
 import type { StaffDto } from "@/schemas/staff";
@@ -62,7 +65,7 @@ export function PersonnelManager() {
         </>}
       />
       <Notice notice={notice} onClose={() => setNotice(null)} />
-      <div className="grid gap-3 sm:max-w-lg sm:grid-cols-2">
+      <div className={filterGridClass}>
         <SelectField id="staff-type-filter" label="Loại nhân sự" value={type} options={typeOptions}
           onChange={(value) => { setType(value as "" | StaffType); setPage(1); }} />
         <SelectField id="staff-status-filter" label="Trạng thái" value={status} options={statusOptions}
@@ -77,16 +80,17 @@ export function PersonnelManager() {
           action={!type && !status && <Button type="button" variant="brand" size="sm" onClick={() => setCreating(true)}><Plus /> Thêm nhân sự</Button>} />}>
         {(data) => (
           <>
-            <ul className="divide-y divide-zinc-200 overflow-hidden rounded-2xl border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+            <ul className="divide-y divide-zinc-200 overflow-hidden rounded-lg border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
               {data.items.map((item) => (
-                <li key={item.staff_id} className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4">
+                <li key={item.staff_id} className={`flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4 ${recordRowClass}`}
+                  onClick={openRecordFromRow}>
                   <div className="flex min-w-0 items-start gap-3">
                     <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-zinc-500 dark:bg-zinc-800">
                       <UserRound className="size-4" aria-hidden />
                     </div>
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-black text-zinc-950 dark:text-white">{item.full_name}</span>
+                        <span className="text-sm font-bold text-zinc-950 dark:text-white">{item.full_name}</span>
                         <Pill color="blue">{crewRoleLabel[item.staff_type]}</Pill>
                         <Pill color={staffStatusLabel[item.status].color}>{staffStatusLabel[item.status].label}</Pill>
                       </div>
@@ -103,8 +107,8 @@ export function PersonnelManager() {
                       )}
                     </div>
                   </div>
-                  <div className="flex gap-2 sm:shrink-0">
-                    <Button type="button" variant="outline" size="sm" onClick={() => setEditing(item)}>Sửa</Button>
+                  <div className="flex gap-2 sm:shrink-0" data-record-actions>
+                    <Button type="button" variant="outline" size="sm" data-record onClick={() => setEditing(item)}>Sửa</Button>
                     {item.status === "Active" && (
                       <Button type="button" variant="outline" size="sm" className="text-red-600 hover:text-red-700"
                         isLoading={busyId === item.staff_id} onClick={() => deactivate(item)}>Ngừng hoạt động</Button>
@@ -138,7 +142,7 @@ function LicenseFields({ number, setNumber, licenseClass, setLicenseClass, expir
   expiry: string; setExpiry: (value: string) => void; prefix: string;
 }) {
   return (
-    <fieldset className="space-y-3 rounded-2xl border border-zinc-200 p-3 dark:border-zinc-800">
+    <fieldset className="space-y-3 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
       <legend className="px-1 text-xs font-bold text-zinc-700 dark:text-zinc-300">Giấy phép lái xe (bắt buộc với tài xế)</legend>
       <Input id={`${prefix}-license-number`} label="Số GPLX" required maxLength={50} value={number} onChange={(event) => setNumber(event.target.value)} />
       <div className="grid grid-cols-2 gap-3">
@@ -203,7 +207,7 @@ function CreateStaffDrawer({ open, onClose, onCreated }: { open: boolean; onClos
             setLicenseClass={setLicenseClass} expiry={licenseExpiry} setExpiry={setLicenseExpiry} />
         )}
         {type === "Leader" && (
-          <fieldset className="space-y-3 rounded-2xl border border-zinc-200 p-3 dark:border-zinc-800">
+          <fieldset className="space-y-3 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
             <legend className="px-1 text-xs font-bold text-zinc-700 dark:text-zinc-300">Tài khoản đăng nhập Leader</legend>
             <Input id="new-staff-email" label="Email" type="email" required autoComplete="off" value={email} onChange={(event) => setEmail(event.target.value)} />
             <Input id="new-staff-password" label="Mật khẩu ban đầu" type="password" required minLength={12} maxLength={72} autoComplete="new-password"

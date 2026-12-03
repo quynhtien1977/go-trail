@@ -1,12 +1,15 @@
 "use client";
 
+import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
+
 import { useState, type FormEvent } from "react";
 import Image from "next/image";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { filterToolbarClass } from "@/components/ui/filter-toolbar";
+import { filterGridClass } from "@/components/ui/filter-toolbar";
 import { SUPPLY_CATEGORY_LABELS, SUPPLY_UNIT_SUGGESTIONS } from "@/lib/supply-ui";
+import { formatMoney } from "@/lib/admin-insights-ui";
 import { ApiError, errorMessage, supplyApi } from "@/lib/staff-ops-client";
 import { createSupplyItemSchema, supplyCategories, type SupplyCategory, type SupplyItemDto } from "@/schemas/inventory";
 import { EmptyState, Pager, Pill, ResourceView, SelectField, TableShell, useResource } from "@/components/staff-ops/shared";
@@ -26,28 +29,53 @@ export function InventoryCatalog() {
   if (page > lastPage) setPage(lastPage);
 
   return <div className="space-y-4">
-    <div className={`${filterToolbarClass} flex flex-col gap-3 sm:flex-row sm:items-end`}>
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <p className="max-w-xl text-sm text-neutral-600">Thêm vật tư vào danh mục trước khi lập phiếu nhập. Tồn kho tăng khi phiếu được duyệt.</p>
+      <Button type="button" variant="brand" className="min-h-11 shrink-0" onClick={() => setForm({})}><Plus aria-hidden="true" /> Thêm vật tư</Button>
+    </div>
+    <div className={filterGridClass}>
       <SelectField id="stock-category" label="Nhóm vật tư" value={category}
         onChange={value => { setCategory(value as SupplyCategory | ""); setPage(1); }}
         options={[{ value: "", label: "Tất cả nhóm" }, ...categoryOptions]} />
       <SelectField id="stock-status" label="Trạng thái" value={status}
         onChange={value => { setStatus(value as typeof status); setPage(1); }}
         options={[{ value: "", label: "Tất cả trạng thái" }, { value: "true", label: "Đang dùng" }, { value: "false", label: "Ngừng sử dụng" }]} />
-      <Button type="button" variant="brand" className="min-h-11 shrink-0" onClick={() => setForm({})}><Plus aria-hidden="true" /> Thêm vật tư</Button>
     </div>
     {notice && <p role="status" className="text-sm font-semibold text-[#186734]">{notice}</p>}
     <ResourceView resource={items} loadingLabel="Đang tải danh mục vật tư…" errorTitle="Không tải được danh mục vật tư"
       isEmpty={data => data.items.length === 0} empty={<EmptyState title="Không có vật tư trong danh sách" message="Thử đổi bộ lọc hoặc thêm vật tư." />}>
       {data => <>
-        <TableShell tableClassName="min-w-[620px] text-sm">
+        <ul className="space-y-3 lg:hidden" aria-label="Danh mục và tồn kho vật tư">
+          {data.items.map(item => <li key={item.item_id} className={`rounded-[5px] border border-neutral-200 bg-white p-3 ${recordRowClass}`}
+            onClick={openRecordFromRow}>
+            <div className="flex items-center gap-3">
+              {item.image_url && <Image src={item.image_url} alt="" width={56} height={56} unoptimized
+                className="size-14 shrink-0 rounded-[5px] bg-white object-contain" />}
+              <div className="min-w-0"><p className="wrap-anywhere font-semibold">{item.name}</p>
+                <p className="mt-1 text-xs text-neutral-600">{SUPPLY_CATEGORY_LABELS[item.category]}</p></div>
+            </div>
+            <dl className="mt-3 grid grid-cols-2 gap-3 text-sm">
+              <div><dt className="text-xs text-neutral-600">Đơn giá</dt>
+                <dd className="mt-1 font-semibold tabular-nums">{item.unit_price === null ? "Chưa có giá" : `${formatMoney(item.unit_price)} / ${item.unit}`}</dd></div>
+              <div><dt className="text-xs text-neutral-600">Tồn kho</dt>
+                <dd className="mt-1 font-semibold tabular-nums">{item.on_hand} {item.unit}</dd></div>
+            </dl>
+            <div className="mt-3 flex items-center justify-between gap-2">
+              <InventoryStatus item={item} />
+              <Button type="button" size="sm" variant="outline" data-record aria-label={`Sửa ${item.name}`} onClick={() => setForm({ item })}>Sửa</Button>
+            </div>
+          </li>)}
+        </ul>
+        <div className="hidden lg:block"><TableShell tableClassName="min-w-[660px] text-sm">
             <caption className="sr-only">Danh mục và tồn kho vật tư</caption>
             <thead className="border-b border-neutral-200 bg-neutral-50"><tr>
               <th scope="col" className="p-3 font-semibold">Vật tư</th><th scope="col" className="p-3 font-semibold">Nhóm</th>
+              <th scope="col" className="p-3 text-right font-semibold">Đơn giá</th>
               <th scope="col" className="p-3 text-right font-semibold">Tồn kho</th><th scope="col" className="p-3 font-semibold">Trạng thái</th>
               <th scope="col" className="p-3 text-right font-semibold">Thao tác</th>
             </tr></thead>
             <tbody className="divide-y divide-neutral-200">{data.items.map(item => (
-              <tr key={item.item_id}>
+              <tr key={item.item_id} className={recordRowClass} onClick={openRecordFromRow}>
                 <th scope="row" className="p-3 font-semibold">
                   <div className="flex items-center gap-3">
                     {item.image_url && <Image src={item.image_url} alt="" width={56} height={56} unoptimized
@@ -56,17 +84,15 @@ export function InventoryCatalog() {
                   </div>
                 </th>
                 <td className="p-3">{SUPPLY_CATEGORY_LABELS[item.category]}</td>
+                <td className="p-3 text-right tabular-nums">{item.unit_price === null ? "Chưa có giá" : `${formatMoney(item.unit_price)} / ${item.unit}`}</td>
                 <td className="p-3 text-right tabular-nums">{item.on_hand} {item.unit}</td>
-                <td className="p-3">{!item.is_active ? <Pill color="gray">Ngừng sử dụng</Pill>
-                  : item.on_hand <= 0 ? <Pill color="red">Hết hàng</Pill>
-                  : item.low_stock_threshold !== null && item.on_hand <= item.low_stock_threshold ? <Pill color="amber">Sắp hết</Pill>
-                  : <Pill color="green">Còn hàng</Pill>}</td>
+                <td className="p-3"><InventoryStatus item={item} /></td>
                 <td className="p-3"><div className="flex justify-end gap-2">
-                  <Button type="button" size="sm" variant="outline" aria-label={`Sửa ${item.name}`} onClick={() => setForm({ item })}>Sửa</Button>
+                  <Button type="button" size="sm" variant="outline" data-record aria-label={`Sửa ${item.name}`} onClick={() => setForm({ item })}>Sửa</Button>
                 </div></td>
               </tr>
             ))}</tbody>
-        </TableShell>
+        </TableShell></div>
         <Pager label="Phân trang vật tư" {...data.pagination} onChange={setPage} disabled={items.loading} />
       </>}
     </ResourceView>
@@ -74,7 +100,14 @@ export function InventoryCatalog() {
   </div>;
 }
 
-function InventoryForm({ mode, onClose, onSaved }: { mode: FormMode; onClose: () => void; onSaved: (message: string) => void }) {
+function InventoryStatus({ item }: { item: SupplyItemDto }) {
+  return !item.is_active ? <Pill color="gray">Ngừng sử dụng</Pill>
+    : item.on_hand <= 0 ? <Pill color="red">Hết hàng</Pill>
+    : item.low_stock_threshold !== null && item.on_hand <= item.low_stock_threshold ? <Pill color="amber">Sắp hết</Pill>
+    : <Pill color="green">Còn hàng</Pill>;
+}
+
+export function InventoryForm({ mode, onClose, onSaved }: { mode: FormMode; onClose: () => void; onSaved: (message: string, item: SupplyItemDto) => void }) {
   const item = mode.item;
   const [category, setCategory] = useState<SupplyCategory>(item?.category ?? "Drink");
   const [active, setActive] = useState(item?.is_active ?? true);
@@ -90,11 +123,12 @@ function InventoryForm({ mode, onClose, onSaved }: { mode: FormMode; onClose: ()
     try {
       const threshold = String(data.get("threshold") ?? "").trim();
       const imageUrl = String(data.get("image_url") ?? "").trim();
+      const unitPrice = String(data.get("unit_price") ?? "").trim();
       const parsed = createSupplyItemSchema.safeParse({ name: data.get("name"), category, unit: data.get("unit"),
-        image_url: imageUrl || null, low_stock_threshold: threshold ? Number(threshold) : null });
-      if (!parsed.success) { setError("Kiểm tra tên, đơn vị tính, URL ảnh và ngưỡng cảnh báo."); return; }
-      await supplyApi.save(item?.item_id ?? null, item ? { ...parsed.data, is_active: active } : parsed.data);
-      onSaved(item ? "Đã cập nhật vật tư." : "Đã thêm vật tư.");
+        image_url: imageUrl || null, unit_price: unitPrice || null, low_stock_threshold: threshold ? Number(threshold) : null });
+      if (!parsed.success) { setError("Kiểm tra tên, đơn vị, đơn giá, URL ảnh và ngưỡng cảnh báo."); return; }
+      const saved = await supplyApi.save(item?.item_id ?? null, item ? { ...parsed.data, is_active: active } : parsed.data);
+      onSaved(item ? "Đã cập nhật vật tư." : "Đã thêm vật tư.", saved);
     } catch (cause) {
       setError(cause instanceof ApiError && cause.status === 409
         ? "Tên vật tư có thể đã được sử dụng hoặc đơn vị tính đã có lịch sử giao dịch. Kiểm tra lại rồi thử lại."
@@ -107,6 +141,8 @@ function InventoryForm({ mode, onClose, onSaved }: { mode: FormMode; onClose: ()
         <Input id="stock-name" name="name" label="Tên vật tư" defaultValue={item?.name} maxLength={100} required />
         <SelectField id="stock-item-category" label="Nhóm vật tư" value={category} onChange={value => setCategory(value as SupplyCategory)} options={categoryOptions} />
         <Input id="stock-unit" name="unit" label="Đơn vị tính" list="stock-units" defaultValue={item?.unit} maxLength={50} required />
+        <Input id="stock-price" name="unit_price" label="Đơn giá vật tư (₫)" inputMode="numeric" maxLength={14}
+          defaultValue={item?.unit_price ?? ""} helperText="Giá cho một đơn vị tính; để trống nếu chưa có giá." />
         <Input id="stock-image" name="image_url" type="url" label="URL ảnh vật tư" defaultValue={item?.image_url ?? ""} maxLength={2048}
           helperText="Đường dẫn ảnh công khai trong thư mục supplies của kho ảnh dự án." />
         <datalist id="stock-units">{SUPPLY_UNIT_SUGGESTIONS.map(unit => <option key={unit} value={unit} />)}</datalist>

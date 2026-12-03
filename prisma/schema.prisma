@@ -380,6 +380,7 @@ model DepartureSeat {
 }
 
 model DepartureStaff {
+  agreed_fee     Decimal?         @db.Decimal(14, 0)
   dep_staff_id   Int              @id @default(autoincrement())
   departure_id   Int
   staff_id       Int
@@ -581,6 +582,7 @@ model SupplyItem {
   category     SupplyCategory
   // One counted unit, e.g. "chai 500ml"; ledger quantities are whole numbers of it.
   unit         String
+  unit_price   Decimal?            @db.Decimal(14, 0)
   image_url    String?
   is_active    Boolean             @default(true)
   created_at   DateTime            @default(now()) @db.Timestamptz(6)
@@ -617,17 +619,29 @@ model SupplyTransaction {
   @@map("supply_transactions")
 }
 
+model Supplier {
+  supplier_id Int            @id @default(autoincrement())
+  name        String         @unique
+  website_url String?
+  is_active   Boolean        @default(true)
+  created_at  DateTime       @default(now()) @db.Timestamptz(6)
+  receipts    StockReceipt[]
+
+  @@map("suppliers")
+}
+
 model StockReceipt {
   receipt_id       Int                @id @default(autoincrement())
   status           StockReceiptStatus @default(Draft)
   version          Int                @default(0)
   idempotency_key  String             @unique
-  supplier_name    String
+  supplier_id      Int?
+  supplier_name    String?
   supplier_tax_id  String?
-  supplier_key     String
-  invoice_number   String
-  invoice_key      String
-  invoice_date     DateTime           @db.Date
+  supplier_key     String?
+  invoice_number   String?
+  invoice_key      String?
+  invoice_date     DateTime?          @db.Date
   adjustment       Decimal            @db.Decimal(14, 0)
   invoice_total    Decimal            @db.Decimal(14, 0)
   note             String?
@@ -636,13 +650,16 @@ model StockReceipt {
   review_note      String?
   created_at       DateTime           @default(now()) @db.Timestamptz(6)
   posted_at        DateTime?          @db.Timestamptz(6)
+  simulated_paid_at DateTime?         @db.Timestamptz(6)
   author           User               @relation("StockReceiptAuthor", fields: [author_id], references: [user_id], onDelete: Restrict)
   reviewer         User?              @relation("StockReceiptReviewer", fields: [reviewer_id], references: [user_id], onDelete: Restrict)
+  supplier         Supplier?          @relation(fields: [supplier_id], references: [supplier_id], onDelete: Restrict)
   lines            StockReceiptLine[]
 
   @@unique([supplier_key, invoice_key])
   @@index([author_id, receipt_id])
   @@index([status, receipt_id])
+  @@index([supplier_id, receipt_id])
   @@map("stock_receipts")
 }
 

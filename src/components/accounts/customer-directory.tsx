@@ -1,5 +1,7 @@
 "use client";
 
+import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
+
 import Link from "next/link";
 import { useRef, useState, type FormEvent } from "react";
 import { useSession } from "next-auth/react";
@@ -155,7 +157,7 @@ function CustomerTable({ items, onOpen }: { items: CustomerSummaryDto[]; onOpen:
         </thead>
         <tbody className="divide-y divide-[#E0E0E0]">
           {items.map((customer) => (
-            <tr key={customer.user_id} className="hover:bg-[#F8F9FA]">
+            <tr key={customer.user_id} className={recordRowClass} onClick={openRecordFromRow}>
               <td className="px-4 py-3">
                 <div className="flex items-center gap-3">
                   <Avatar name={customer.full_name} />
@@ -171,7 +173,7 @@ function CustomerTable({ items, onOpen }: { items: CustomerSummaryDto[]; onOpen:
               <td className={cn("whitespace-nowrap px-4 py-3", !customer.last_booking_at && "text-[#5C636A]")}>{formatDate(customer.last_booking_at)}</td>
               <td className="whitespace-nowrap px-4 py-3 text-[#5C636A]">{formatDate(customer.created_at)}</td>
               <td className="px-4 py-3 text-right">
-                <button type="button" onClick={() => onOpen(customer.user_id)}
+                <button type="button" data-record onClick={() => onOpen(customer.user_id)}
                   className="inline-flex min-h-9 items-center gap-1 whitespace-nowrap font-semibold text-[#186734] hover:underline">
                   Xem chi tiết <ChevronRight aria-hidden="true" className="size-4" />
                 </button>

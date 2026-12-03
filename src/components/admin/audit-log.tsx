@@ -1,5 +1,7 @@
 "use client";
 
+import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
+
 import Link from "next/link";
 import { filterControlClass, filterToolbarClass } from "@/components/ui/filter-toolbar";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
@@ -7,6 +9,7 @@ import { useSession } from "next-auth/react";
 import { ArrowRight, History, RefreshCw, Search } from "lucide-react";
 import {
   Avatar, Drawer, EmptyBlock, Notice, Pagination, SkeletonRows, Tag, buttonOutline, smallButton,
+  StatTile,
 } from "@/components/accounts/ui-parts";
 import { useLoad } from "@/components/accounts/use-load";
 import { cn } from "@/lib/utils";
@@ -283,14 +286,15 @@ function AuditLogView({ actorKey, onUnauthorized }: { actorKey: string; onUnauth
                 </thead>
                 <tbody className="divide-y divide-[#E0E0E0]">
                   {state.data.items.map((item) => (
-                    <tr key={item.log_id} className={cn("hover:bg-[#F8F9FA]", selected?.log_id === item.log_id && "bg-[#E8F5E9]/40")}>
+                    <tr key={item.log_id} className={cn(recordRowClass, selected?.log_id === item.log_id && "bg-[#E8F5E9]/40")}
+                      onClick={openRecordFromRow}>
                       <td className="whitespace-nowrap px-4 py-3 text-[#5C636A]">{auditTime(item.created_at)}</td>
                       <td className="px-4 py-3"><ActorText item={item} /></td>
                       <td className="px-4 py-3 font-medium">{auditActionLabel(item.action)}</td>
                       <td className="whitespace-nowrap px-4 py-3 text-[#5C636A]">{auditObjectLabel(item)}</td>
                       <td className="px-4 py-3"><ChangeText item={item} /></td>
                       <td className="px-4 py-3 text-right">
-                        <button type="button" onClick={() => setSelected(item)} className={cn(buttonOutline, smallButton, "text-[#186734]")}
+                        <button type="button" data-record onClick={() => setSelected(item)} className={cn(buttonOutline, smallButton, "text-[#186734]")}
                           aria-label={`Xem chi tiết bản ghi #${item.log_id}`}>Xem</button>
                       </td>
                     </tr>
@@ -419,17 +423,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 }
 
 function Summary({ label, value, status, hint }: { label: string; value: number | null; status: "loading" | "ready" | "error"; hint?: string }) {
-  return (
-    <div className="rounded-[5px] border border-[#E0E0E0] bg-white p-4">
-      <p className="text-sm text-[#5C636A]">{label}</p>
-      <p className="mt-1 text-2xl font-bold tabular-nums">
-        {value !== null ? formatCount(value) : status === "loading"
-          ? <span role="status" aria-label="Đang tải" className="inline-block h-7 w-16 animate-pulse rounded-[5px] bg-neutral-200" />
-          : <span aria-label="Không tải được">—</span>}
-      </p>
-      {hint && <p className="mt-1 text-xs text-[#5C636A]">{hint}</p>}
-    </div>
-  );
+  return <StatTile label={label} value={value} hint={hint} loading={status === "loading"} />;
 }
 
 function Select({ label, value, onChange, options, className }: {

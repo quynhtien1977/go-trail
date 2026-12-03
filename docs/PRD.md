@@ -222,6 +222,8 @@ Hợp đồng L01 (`SCRUM-37`, 16/11/2026):
 
 ## 6. Mô hình dữ liệu (ERD)
 
+`departure_staff.agreed_fee` lưu thù lao VND theo lần phân công. Giá trị trống nghĩa là chưa chốt.
+
 ERD giữ các bảng/trạng thái baseline, kể cả refund/review deferred. `DEPARTURES.invoice_owner_user_id` đã merge qua O03/O04. Snapshot trách nhiệm và idempotency trên INVOICES đã có trong nhánh tích hợp K02 ngày 28/10, được kiểm định local; chưa áp dụng Supabase trong đợt này. Xem 6.2 và 7.8; có migration trong repo không đồng nghĩa đã áp dụng vào DB của từng thành viên.
 
 `USERS.role` bên dưới có năm giá trị theo A02 đã merge. Migration chuyển dữ liệu Accountant cũ trước khi thay kiểu enum; không xóa tài khoản hoặc FK. Đã kiểm thử local và áp dụng/xác minh trên Supabase development của người dùng ngày 21/10; không suy ra đã áp dụng trên DB riêng của thành viên khác.
@@ -594,6 +596,7 @@ erDiagram
 - Q02 bổ sung migration `20261124000200_supply_threshold`: thêm `low_stock_threshold` nullable, CHECK không âm; vật tư cũ giữ `NULL`, không tự gán ngưỡng hoặc sửa sổ vật tư. Supabase development của Tiến An đã áp dụng ngày 27/11/2026 theo ủy quyền; các thành viên khác áp dụng trên DB riêng sau khi PR #55 được merge và trước khi dùng Prisma Client mới.
 - Migration `20261130000200_record_operating_expenses` thêm `SUPPLY_TRANSACTIONS.unit_cost` tùy chọn chỉ cho phiếu nhập, cùng `DEPARTURE_COSTS.staff_id`, `idempotency_key` duy nhất và `created_at`. Cột mới trên bản ghi cũ giữ `NULL`. Chi phí nhân sự mới liên kết hồ sơ đã phân công. Đã áp dụng migration trên Supabase dev của Tiến An theo ủy quyền ngày 30/11/2026.
 - Migration `20261130000300_stock_receipts` thêm `STOCK_RECEIPTS` và `STOCK_RECEIPT_LINES`, RLS và FK RESTRICT. `SUPPLY_TRANSACTIONS.receipt_line_id` nullable và duy nhất, liên kết mỗi dòng phiếu đã duyệt với một bản ghi nhập kho. Phiếu lịch sử giữ nguyên và hiển thị trong sổ **Nhập kho trước đây**. Đã áp dụng và đối chiếu dữ liệu cũ trên Supabase dev của Tiến An ngày 30/11/2026.
+- Migration `20261201010000_supply_item_unit_price` thêm một `SUPPLY_ITEMS.unit_price` tùy chọn, số nguyên VND không âm; các vật tư cũ giữ giá chưa xác định cho đến khi được cập nhật. Danh sách `SUPPLIERS` liên kết tùy chọn vào phiếu và được bảo vệ RLS/grants; thông tin hóa đơn tham chiếu cũ được giữ nguyên. `STOCK_RECEIPTS.simulated_paid_at` chỉ được ghi khi Admin xác nhận thanh toán mô phỏng. Chứng từ và sổ kho cũ không bị thay đổi. Đã áp dụng và kiểm tra trên Supabase dev của Tiến An theo yêu cầu.
 - Seed development thêm 4 vật tư mẫu, mỗi vật tư một phiếu nhập và 3 phiếu cấp cho chuyến demo Closed, do HRMgr demo ghi; khóa idempotency cố định nên chạy lại không thêm dòng. Chưa áp dụng lên Supabase/DB riêng của thành viên.
 
 ### 6.4. Audit hệ thống Q03
@@ -622,6 +625,8 @@ erDiagram
 - Migration `20261201000200_remove_payment_review_reason` bỏ cột lý do riêng của voucher. Migration dừng nếu cột có dữ liệu tại thời điểm chạy. Trạng thái thanh toán, số tiền thực nhận, payload webhook và liên kết hóa đơn tiếp tục được lưu.
 
 ## 7. Quy tắc dữ liệu và đồng thời
+
+HRMgr hoặc Admin chốt thù lao khi phân công nhân sự. Khi kết thúc chuyến, trong cùng giao dịch hệ thống ghi phần thù lao còn thiếu cho người thực hiện sau khi trừ khoản Staff đã ghi cho người đó ở chuyến này. Thao tác kết thúc lặp lại chỉ đọc kết quả cũ.
 
 ### 7.1. Khóa ghế nguyên tử
 ```sql
@@ -766,8 +771,8 @@ Theo quyết định B04 (10/11/2026), một payment `Success` có thể lớn h
 - I03 (`SCRUM-69`, quyết định 27/11/2026): chỉ Issue mới cho chuyến `Draft`, `Open`, `Closed`, `Confirmed` hoặc `Running`; không cấp mới cho `Ended` và trạng thái legacy `Cancelled`/`Rescheduled`. Return được phép sau khi kết thúc hoặc với chuyến legacy nếu vẫn còn số dư đã cấp. Issue yêu cầu nhân sự Active được phân công vào chuyến; Return chấp nhận người vẫn được phân công hoặc đã từng nhận đúng vật tư đó của chuyến theo ledger, kể cả khi hồ sơ đã Inactive hoặc đã thay phân công. Khóa chuyến trước vật tư để việc kết thúc chuyến và cấp mới không vượt qua nhau. Retry của phiếu đã ghi vẫn trả kết quả cũ khi trạng thái chuyến, vật tư hoặc nhân sự đã thay đổi.
 - Quyền theo ma trận 3.2: HRMgr/Admin ghi; RouteMgr chỉ đọc vật tư chuyến mình phụ trách; Leader chỉ đọc chuyến được phân công với hồ sơ Leader Active, trong `Confirmed`, `Running` hoặc `Ended`. I03 hiện trả tổng cấp/hoàn/tồn của từng vật tư theo chuyến, chưa cung cấp API/UI xem từng phiếu lịch sử; không coi khả năng tra cứu lịch sử là đã hoàn tất chỉ vì ledger đã lưu dữ liệu.
 - I02 (`SCRUM-68`): `GET/POST /api/staff/supplies`, `GET/PATCH /api/staff/supplies/:id` dành cho HRMgr/Admin. Tồn = tổng sổ kho. Vật tư ngừng dùng bằng `is_active=false`. Luồng nhập mới dùng phiếu nhiều dòng thay cho endpoint nhập trực tiếp.
-- HRMgr lập/sửa phiếu của mình ở trạng thái Nháp hoặc Cần bổ sung và gửi Admin duyệt. Phiếu ghi nhà cung cấp, mã số thuế nếu có, ký hiệu/số, ngày và tổng tiền hóa đơn, cùng 1–30 dòng vật tư. Tổng tiền phải khớp số lượng × đơn giá cộng điều chỉnh (số âm cho chiết khấu). Chống trùng theo mã số thuế hoặc tên chuẩn hóa và ký hiệu/số hóa đơn.
-- Admin xem mọi phiếu và duyệt hoặc trả phiếu Chờ duyệt về bổ sung kèm lý do. Ghi tồn và chi phí chỉ khi duyệt, trong cùng giao dịch với audit. Khóa phiếu và khóa các vật tư theo ID tăng dần; khóa tạo phiếu, phiên bản phiếu và liên kết dòng sổ kho ngăn ghi trùng. Người lập và người duyệt là hai tài khoản khác nhau. Phiếu đã nhập dùng để in chứng từ kho nội bộ và tham chiếu hóa đơn nhà cung cấp.
+- HRMgr/Admin quản lý một đơn giá hiện hành theo đơn vị tính của từng vật tư và danh sách nhà cung cấp. HRMgr lập/sửa phiếu của mình ở trạng thái Nháp hoặc Cần bổ sung, chọn vật tư, số lượng, nhà cung cấp nếu có rồi gửi Admin duyệt. Giá nhập lấy sẵn từ danh mục và được phép thay đổi; tổng tiền tính theo số lượng × giá nhập. Giá mới cập nhật giá vật tư chỉ khi Admin duyệt. Các thông tin nhà cung cấp, hóa đơn và điều chỉnh đã có trên phiếu cũ vẫn được bảo toàn. Giá của từng dòng đã lập được lưu cùng chứng từ để việc thay đổi giá hiện hành không sửa lịch sử.
+- Admin xem mọi phiếu và duyệt kèm thanh toán mô phỏng hoặc trả phiếu Chờ duyệt về bổ sung kèm lý do. Khi duyệt, sổ kho, khoản chi, thời điểm thanh toán mô phỏng và audit được ghi một lần trong cùng giao dịch; in phiếu đã duyệt như chứng từ nội bộ, không phải hóa đơn điện tử thật. Phiếu đã duyệt từ trước migration không tự nhận là đã thanh toán mô phỏng. Khóa phiếu và khóa các vật tư theo ID tăng dần; khóa tạo phiếu, phiên bản phiếu và liên kết dòng sổ kho ngăn ghi trùng. Người lập và người duyệt là hai tài khoản khác nhau.
 - RouteMgr xem số lượng vật tư thuộc chuyến mình phụ trách. Leader xem số lượng của chuyến được phân công trong các trạng thái I03. API khách giữ phạm vi ảnh, tên, đơn vị và số lượng vật tư dành cho chuyến.
 - Q02 dùng ngưỡng `low_stock_threshold` tùy chọn theo từng vật tư; HRMgr/Admin có thể tạo hoặc cập nhật qua I02 bằng số nguyên không âm hoặc `null`. Vật tư Active chưa có ngưỡng (`NULL`) vẫn được cảnh báo khi tồn bằng hoặc dưới 0; có ngưỡng riêng thì cảnh báo khi tồn bằng hoặc dưới ngưỡng đó. Dashboard trả ngưỡng đã lưu (`null` nếu chưa cấu hình), không ghi giá trị mặc định vào DB. UI danh mục hiện chưa có trường chỉnh ngưỡng; không giả định người dùng đã cấu hình các vật tư cũ.
 

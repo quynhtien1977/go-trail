@@ -72,6 +72,26 @@ describe("I02 supply catalog and stock receipt (SCRUM-68)", () => {
     assert.equal(audit?.user_id, hrUser.user_id);
   });
 
+  test("each supply item has one editable unit price and historical receipts retain their original price", async () => {
+    const item = await createSupplyItem(db, hrUser, {
+      name: "Bộ băng gạc", category: "Medical", unit: "bộ 10 món", unit_price: "119000",
+    });
+    assert.equal(item.unit_price, "119000");
+    assert.equal((await readSupplyItem(db, hrUser, item.item_id)).unit_price, "119000");
+
+    const receipt = await receiveSupply(db, hrUser, {
+      item_id: item.item_id, quantity: 2, unit_cost: item.unit_price, idempotency_key: testKey(710),
+    });
+    assert.equal(receipt.unit_cost, "119000");
+    const changed = await updateSupplyItem(db, hrUser, item.item_id, { unit_price: "125000" });
+    assert.equal(changed.unit_price, "125000");
+    assert.equal((await listSupplyItems(db, hrUser)).items[0].unit_price, "125000");
+    assert.equal((await db.supplyTransaction.findUnique({ where: { txn_id: receipt.txn_id } })).unit_cost.toFixed(0), "119000");
+
+    await assert.rejects(updateSupplyItem(db, hrUser, item.item_id, { unit_price: "-1" }), { code: "INVALID_INPUT" });
+    await assert.rejects(updateSupplyItem(db, routeMgrUser, item.item_id, { unit_price: "1" }), { code: "FORBIDDEN" });
+  });
+
   test("Duplicate item name is rejected with 409 RESOURCE_CONFLICT", async () => {
     await createSupplyItem(db, hrUser, { name: "Bánh quy năng lượng", category: "Food", unit: "gói 100g" });
     await assert.rejects(

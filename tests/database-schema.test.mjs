@@ -22,14 +22,13 @@ before(async () => {
 });
 after(async () => { await db?.close(); });
 
-test("creates 28 business tables including vouchers and trip scopes with RLS; rate counters stay outside PostgreSQL", async () => {
+test("creates 27 business tables including suppliers, the supply ledger and stock receipts with RLS; rate counters stay outside PostgreSQL", async () => {
   const { rows } = await db.query("SELECT relname, relrowsecurity FROM pg_class JOIN pg_namespace n ON n.oid = relnamespace WHERE n.nspname = 'public' AND relkind = 'r' AND relname <> '_prisma_migrations'");
-  assert.equal(rows.length, 28);
-  assert.ok(rows.some(row => row.relname === "vouchers"));
-  assert.ok(rows.some(row => row.relname === "voucher_trips"));
+  assert.equal(rows.length, 27);
   assert.ok(rows.some(row => row.relname === "trip_media"));
   assert.ok(rows.some(row => row.relname === "stock_receipts"));
   assert.ok(rows.some(row => row.relname === "stock_receipt_lines"));
+  assert.ok(rows.some(row => row.relname === "suppliers"));
   assert.ok(!rows.some((row) => row.relname === "auth_rate_limits"));
   assert.ok(rows.every((row) => row.relrowsecurity));
 });
@@ -77,11 +76,11 @@ test("Supabase API roles cannot read user accounts or insert invoices", async ()
 
 test("Supabase API roles cannot read or change stock receipt or voucher tables and sequences", async () => {
   for (const role of ["anon", "authenticated", "service_role"]) {
-    for (const table of ["stock_receipts", "stock_receipt_lines", "vouchers", "voucher_trips"]) {
+    for (const table of ["stock_receipts", "stock_receipt_lines", "suppliers"]) {
       const { rows: [grants] } = await db.query("SELECT has_table_privilege($1, $2, 'SELECT,INSERT,UPDATE,DELETE') AS accessible", [role, `public.${table}`]);
       assert.equal(grants.accessible, false);
     }
-    for (const sequence of ["stock_receipts_receipt_id_seq", "stock_receipt_lines_line_id_seq", "vouchers_voucher_id_seq"]) {
+    for (const sequence of ["stock_receipts_receipt_id_seq", "stock_receipt_lines_line_id_seq", "suppliers_supplier_id_seq"]) {
       const { rows: [grants] } = await db.query("SELECT has_sequence_privilege($1, $2, 'USAGE,SELECT,UPDATE') AS accessible", [role, `public.${sequence}`]);
       assert.equal(grants.accessible, false);
     }

@@ -1,5 +1,9 @@
 "use client";
 
+import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
+import { cn } from "@/lib/utils";
+
+import { filterGridClass } from "@/components/ui/filter-toolbar";
 import { useId, useState, type ReactNode } from "react";
 import { Notice, buttonOutline } from "@/components/accounts/ui-parts";
 import { useLoad } from "@/components/accounts/use-load";
@@ -8,14 +12,15 @@ import { dashboardClient, formatMoney, isUnauthorizedLoad, parseVnd, ratioPercen
 import { formatDate } from "@/lib/customer-account-ui";
 import type { FinanceGroup, FinancePeriod, FinanceReport, FinanceYear } from "@/schemas/report";
 
-const groupLabels = { departure: "Chuyến khởi hành", staff: "Nhân viên phụ trách", customer: "Khách hàng" } satisfies Record<FinanceGroup, string>;
+const groupLabels = { trip: "Tuyến trekking", departure: "Chuyến khởi hành", staff: "Nhân viên phụ trách", customer: "Khách hàng" } satisfies Record<FinanceGroup, string>;
+const tableLabels = { ...groupLabels, trip: "Top 10 tuyến", departure: "Top 10 chuyến" };
 const moneyCell = "whitespace-nowrap px-3 py-2.5 text-right tabular-nums";
 const headingRow = "border-b border-[#E0E0E0] bg-[#F8F9FA] text-sm";
 
 export function FinanceReportView({ onUnauthorized }: { onUnauthorized: () => void }) {
   const [latestYear] = useState(() => Number(vietnamDate(new Date()).slice(0, 4)));
   const [query, setQuery] = useState({
-    year: latestYear, group: "departure" as FinanceGroup, period: "quarter" as FinancePeriod,
+    year: latestYear, group: "trip" as FinanceGroup, period: "quarter" as FinancePeriod,
     startMonth: 1, months: 3, page: 1,
   });
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -38,7 +43,7 @@ export function FinanceReportView({ onUnauthorized }: { onUnauthorized: () => vo
           <h2 id="fare-heading" className="text-base font-bold">Tiền vé theo kỳ</h2>
           <p className="mt-1 text-sm text-[#5C636A]">Tính theo lần thanh toán thành công đầu tiên, giờ Việt Nam.</p>
         </div>
-        <div className="flex flex-wrap gap-3">
+        <div className={filterGridClass}>
           <ReportSelect label="Năm" value={query.year} onChange={value => apply({ year: Number(value) })}>
             {[latestYear, latestYear - 1, latestYear - 2].map(year => <option key={year} value={year}>{year}</option>)}
           </ReportSelect>
@@ -167,11 +172,11 @@ function FareTable({ report, selectedId, onSelect, onPage }: {
           <div role="region" aria-label="Bảng tiền vé theo kỳ" tabIndex={0}
             className="min-w-0 overflow-x-auto rounded-[5px] border border-[#E0E0E0] focus-visible:outline-2 focus-visible:outline-[#186734]">
             <table className="w-full text-sm">
-              <caption className="sr-only">{report.group_by === "departure" ? "Top 10 chuyến " : groupLabels[report.group_by] + " "}năm {report.year}, đơn vị đồng</caption>
+              <caption className="sr-only">{tableLabels[report.group_by]} năm {report.year}, đơn vị đồng</caption>
               <thead className={headingRow}>
                 <tr>
                   <th scope="col" rowSpan={2} className="min-w-36 px-3 py-2.5 text-left">
-                    {report.group_by === "departure" ? "Top 10 chuyến" : groupLabels[report.group_by]}
+                    {tableLabels[report.group_by]}
                   </th>
                   <th scope="colgroup" colSpan={report.columns.length + 1} className="border-b border-[#E0E0E0] px-3 py-2 text-center">Năm {report.year}</th>
                 </tr>
@@ -182,17 +187,19 @@ function FareTable({ report, selectedId, onSelect, onPage }: {
               </thead>
               <tbody className="divide-y divide-[#E0E0E0]">
                 {report.items.map(item => (
-                  <tr key={item.id} className={selected?.id === item.id ? "bg-[#E8F5E9]" : "hover:bg-[#F8F9FA]"}>
+                  <tr key={item.id} className={cn(hasChart && recordRowClass, selected?.id === item.id && "bg-[#E8F5E9]")}
+                    onClick={hasChart ? openRecordFromRow : undefined}>
                     <th scope="row" className="px-3 py-2.5 text-left font-semibold">
                       {hasChart
-                        ? <button type="button" aria-pressed={selected?.id === item.id}
+                        ? <button type="button" data-record aria-pressed={selected?.id === item.id}
                           className="text-left text-[#186734] hover:underline focus-visible:underline"
                           onClick={() => onSelect(selected?.id === item.id ? null : item.id)}>
                           {item.departure_at ? `#${item.id} · ` : ""}{item.label}
                         </button>
                         : <>{item.departure_at ? `#${item.id} · ` : ""}{item.label}</>}
                       {item.departure_at && <p className="mt-0.5 text-xs font-normal text-[#5C636A]">{formatDate(item.departure_at)}</p>}
-                      {!item.departure_at && item.id > 0 && <p className="mt-0.5 text-xs font-normal text-[#5C636A]">#{item.id}</p>}
+                      {!item.departure_at && report.group_by !== "trip" && item.id > 0 &&
+                        <p className="mt-0.5 text-xs font-normal text-[#5C636A]">#{item.id}</p>}
                     </th>
                     {item.amounts.map((amount, index) => (
                       <td key={report.columns[index].label} className={moneyCell}>{parseVnd(amount).toLocaleString("vi-VN")}</td>

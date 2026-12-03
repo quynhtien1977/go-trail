@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useState, type FormEvent, type MouseEvent } from "react";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useEffect, useState, type FormEvent } from "react";
+import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
 import {
@@ -44,14 +46,7 @@ import {
 } from "./invoice-detail-dialog";
 
 const controlClass = filterControlClass;
-const recordRowClass = "cursor-pointer hover:bg-neutral-50 focus-within:bg-neutral-50 has-[button[data-record]:focus-visible]:outline-2 has-[button[data-record]:focus-visible]:-outline-offset-2";
 const recordButtonClass = "text-left font-semibold text-[#186734] underline-offset-4 hover:underline focus-visible:underline";
-
-function selectRecord(event: MouseEvent<HTMLTableRowElement>, select: () => void) {
-  if (!(event.target instanceof Element) || event.target.closest("button, a") || window.getSelection()?.toString()) return;
-  event.currentTarget.querySelector<HTMLButtonElement>("[data-record]")?.focus({ preventScroll: true });
-  select();
-}
 
 const secondaryButtonClass =
   "inline-flex min-h-11 items-center justify-center gap-2 rounded-[5px] border border-[#6B7280] bg-white px-4 text-sm font-semibold text-[#212529] hover:bg-neutral-50 disabled:bg-neutral-100 disabled:text-[#5C636A]";
@@ -446,7 +441,7 @@ function InvoiceManagementWorkspaceInner({
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4 print:hidden">
         <div>
-          <h1 className="text-2xl font-bold sm:text-3xl">Hóa đơn và vé</h1>
+          <h1 className="text-2xl font-bold">Hóa đơn và vé</h1>
         </div>
 
         <button
@@ -486,45 +481,16 @@ function InvoiceManagementWorkspaceInner({
         read.phase !== "auth-loading" &&
         read.phase !== "sign-in" &&
         read.phase !== "forbidden" && (
-          <>
-            {/* Navigation Tabs */}
-            <div
-              role="tablist"
-              aria-label="Chế độ tra cứu hóa đơn và vé"
-              className="flex flex-wrap gap-2 border-b border-neutral-300 pb-3 print:hidden"
-            >
-              {(
-                [
-                  ["invoices", "Danh sách hóa đơn", FileSpreadsheet],
-                  ["tickets", "Tra cứu vé theo chuyến & khách", Ticket],
-                  ["customers", "Hóa đơn & vé theo khách hàng", Users],
-                ] as const
-              ).map(([tabKey, label, Icon]) => {
-                const selected = activeTab === tabKey;
-                return (
-                  <button
-                    key={tabKey}
-                    type="button"
-                    role="tab"
-                    aria-selected={selected}
-                    onClick={() => {
-                      if (tabKey === activeTab) return;
-                      setActiveTab(tabKey);
-                      setQuery(prev => ({ ...prev, page: 1 }));
-                    }}
-                    className={`inline-flex min-h-11 items-center gap-2 rounded-[5px] px-4 text-sm font-semibold ${
-                      selected
-                        ? "bg-[#186734] text-white"
-                        : "border border-[#6B7280] bg-white text-[#212529] hover:bg-neutral-50"
-                    }`}
-                  >
-                    <Icon aria-hidden="true" className="size-4" />
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
-
+          <Tabs value={activeTab} onValueChange={value => {
+            setActiveTab(value as WorkspaceTab);
+            setQuery(prev => ({ ...prev, page: 1 }));
+          }}>
+            <TabsList aria-label="Chế độ tra cứu hóa đơn và vé" className="print:hidden">
+              <TabsTrigger value="invoices"><FileSpreadsheet aria-hidden />Hóa đơn</TabsTrigger>
+              <TabsTrigger value="tickets"><Ticket aria-hidden />Tra cứu vé</TabsTrigger>
+              <TabsTrigger value="customers"><Users aria-hidden />Theo khách hàng</TabsTrigger>
+            </TabsList>
+            <TabsContent key={activeTab} value={activeTab} className="space-y-4">
             {/* M01 TABS: INVOICES & TICKETS */}
             {(activeTab === "invoices" || activeTab === "tickets") && (
               <>
@@ -773,7 +739,7 @@ function InvoiceManagementWorkspaceInner({
                                   ).length;
                                   return (
                                     <tr key={invoice.invoiceId} className={recordRowClass}
-                                      onClick={event => selectRecord(event, () => openInvoiceDetail(invoice.invoiceId, invoice))}>
+                                      onClick={openRecordFromRow}>
                                       <th
                                         scope="row"
                                         className="px-3 py-3 text-left font-normal"
@@ -915,7 +881,7 @@ function InvoiceManagementWorkspaceInner({
                                   const open = () => openInvoiceDetail(ticket.invoiceId, parentInvoice ?? null);
                                   return (
                                     <tr key={ticket.detailId} className={canOpen ? recordRowClass : undefined}
-                                      onClick={canOpen ? event => selectRecord(event, open) : undefined}>
+                                      onClick={canOpen ? openRecordFromRow : undefined}>
                                       <th
                                         scope="row"
                                         className="px-3 py-3 text-left font-normal"
@@ -1021,7 +987,7 @@ function InvoiceManagementWorkspaceInner({
               <section aria-label="Tra cứu hóa đơn và vé theo khách hàng" className="space-y-6">
                 <form
                   onSubmit={handleCustomerFilterSubmit}
-                  className="grid items-stretch gap-4 rounded-[6px] border border-[#E0E0E0] bg-white p-4 sm:grid-cols-[minmax(0,1fr)_auto] print:hidden"
+                  className={filterToolbarClass + " grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_auto] print:hidden"}
                 >
                   <div className="flex min-w-0 flex-col justify-between gap-1.5">
                     <label htmlFor="customer-lookup-q" className="text-sm font-semibold">
@@ -1106,7 +1072,7 @@ function InvoiceManagementWorkspaceInner({
                           <tbody className="divide-y divide-[#E0E0E0]">
                             {customerPageState.data.items.map((cust) => (
                               <tr key={cust.user_id} className={recordRowClass}
-                                onClick={event => selectRecord(event, () => setSelectedCustomerId(cust.user_id))}>
+                                onClick={openRecordFromRow}>
                                 <th scope="row" className="px-3 py-3 text-left font-semibold">
                                   <button type="button" data-record onClick={() => setSelectedCustomerId(cust.user_id)}
                                     className={recordButtonClass} aria-label={`Xem lịch sử của ${cust.full_name}`}>
@@ -1215,7 +1181,7 @@ function InvoiceManagementWorkspaceInner({
                                         const snap = formatResponsibleStaffSnapshot(inv);
                                         return (
                                           <tr key={inv.invoiceId} className={recordRowClass}
-                                            onClick={event => selectRecord(event, () => openInvoiceDetail(inv.invoiceId, inv))}>
+                                            onClick={openRecordFromRow}>
                                             <th
                                               scope="row"
                                               className="px-3 py-3 text-left font-mono font-bold"
@@ -1268,7 +1234,8 @@ function InvoiceManagementWorkspaceInner({
                 )}
               </section>
             )}
-          </>
+            </TabsContent>
+          </Tabs>
         )}
 
       {/* Invoice Detail & Print Dialog */}

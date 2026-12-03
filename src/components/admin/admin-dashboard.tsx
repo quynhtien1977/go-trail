@@ -1,10 +1,12 @@
 "use client";
 
+import { selectionClass } from "@/components/ui/tabs";
+import { filterToolbarClass } from "@/components/ui/filter-toolbar";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 import { AlertTriangle, CalendarDays, CircleAlert, PackageX, RefreshCw } from "lucide-react";
-import { Notice, SkeletonRows, Tag, buttonOutline, smallButton } from "@/components/accounts/ui-parts";
+import { StatTile, Notice, SkeletonRows, Tag, buttonOutline, smallButton } from "@/components/accounts/ui-parts";
 import { useLoad } from "@/components/accounts/use-load";
 import { cn } from "@/lib/utils";
 import { describeFailure, formatCount } from "@/lib/customer-account-ui";
@@ -54,7 +56,6 @@ export function AdminDashboard({ section = "overview" }: { section?: "overview" 
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-2xl font-bold">Thống kê</h1>
-          <Link href="/admin/expenses" className={buttonOutline}>Ghi chi phí</Link>
         </div>
         <FinanceReportView key={actorKey} onUnauthorized={reportUnauthorized} />
       </div>
@@ -107,12 +108,11 @@ function AdminDashboardView({ actorKey, reportUnauthorized }: { actorKey: string
         </button>
       </div>
 
-      <div className="flex flex-col gap-3 rounded-[5px] border border-[#E0E0E0] bg-white p-2.5 sm:flex-row sm:items-center sm:justify-between">
-        <div role="group" aria-label="Khoảng thời gian" className="flex gap-1 overflow-x-auto">
+      <div className={cn(filterToolbarClass, "flex flex-wrap items-center justify-between gap-2")}>
+        <div role="group" aria-label="Khoảng thời gian" className="flex flex-wrap gap-1">
           {DASHBOARD_PERIODS.map((item) => (
             <button key={item.value} type="button" onClick={() => setPeriod(item.value)} aria-pressed={period === item.value}
-              className={cn("min-h-9 shrink-0 rounded-[5px] border px-3 text-xs font-medium transition-colors",
-                period === item.value ? "border-[#186734] bg-[#186734] font-semibold text-white" : "border-transparent text-[#5C636A] hover:bg-neutral-100")}>
+              className={selectionClass}>
               {item.label}
             </button>
           ))}
@@ -168,7 +168,7 @@ function AdminDashboardView({ actorKey, reportUnauthorized }: { actorKey: string
       <section aria-labelledby="routes-heading" className="rounded-[5px] border border-[#E0E0E0] bg-white p-4">
         <div className="mb-4 flex items-center justify-between border-b border-[#E0E0E0] pb-3">
           <h2 id="routes-heading" className="text-sm font-bold">Doanh thu theo tuyến</h2>
-          <span className="text-xs text-[#5C636A]">Top tuyến trong kỳ</span>
+          <Link href="/admin/statistics" className="inline-flex min-h-11 items-center text-sm font-semibold text-green-800 underline underline-offset-4">Xem thống kê</Link>
         </div>
         {isError ? (
           <SectionUnavailable compact onRetry={refresh} />
@@ -253,9 +253,12 @@ function Kpis({ data, isError }: { data?: Loaded; isError: boolean }) {
         helper={`${formatCount(data.operations.passengers?.checked_in ?? 0)} đã check-in · chuyến khởi hành trong kỳ`} />
       <Kpi label="Chuyến khởi hành" value={`${formatCount(ops.departures)} chuyến`} helper={`${formatCount(ops.vehicles)} xe · ${formatCount(ops.staff)} nhân sự`} />
       <Kpi label="Tỷ lệ lấp đầy" value={percent(ops.seats_sold, ops.seats)} helper={`${formatCount(ops.seats_sold)}/${formatCount(ops.seats)} ghế đã bán`} accent={ops.seats_sold > 0} />
-      <p className="text-xs text-[#5C636A] sm:col-span-2 xl:col-span-4">
-        Doanh thu vé và thực nhận tính theo ngày ghi nhận thanh toán. Số hóa đơn đã thanh toán tính theo ngày tạo hóa đơn. Thực nhận {formatMoney(totals.received)} · chuyển thừa {formatMoney(totals.surplus)}.
-      </p>
+      <details className="text-xs text-[#5C636A] sm:col-span-2 xl:col-span-4">
+        <summary className="w-fit cursor-pointer py-2 font-semibold text-green-800">Cách tính doanh thu</summary>
+        <p className="pb-2">
+        Doanh thu vé và thực nhận tính theo ngày ghi nhận thanh toán; số hóa đơn đã thanh toán tính theo ngày tạo hóa đơn. Thực nhận {formatMoney(totals.received)} · chuyển thừa {formatMoney(totals.surplus)} (theo dõi ở đối soát, không cộng vào doanh thu vé).
+        </p>
+      </details>
     </section>
   );
 }
@@ -325,15 +328,7 @@ function RevenueChart({ data, range, isError, onRetry }: { data?: Loaded; range:
 }
 
 function Kpi({ label, value, helper, accent }: { label: string; value: string; helper: string; accent?: boolean }) {
-  return (
-    <div className="flex flex-col justify-between rounded-[5px] border border-[#E0E0E0] bg-white p-4">
-      <div>
-        <p className="text-xs font-semibold text-[#5C636A]">{label}</p>
-        <p className={cn("mt-1.5 text-2xl font-bold tabular-nums", accent ? "text-[#186734]" : "text-[#111111]")}>{value}</p>
-      </div>
-      <p className="mt-3 border-t border-[#E0E0E0] pt-2.5 text-xs text-[#5C636A]">{helper}</p>
-    </div>
-  );
+  return <StatTile label={label} value={value} hint={helper} loading={false} tone={accent ? "success" : undefined} />;
 }
 
 function AlertCard({ tone, icon, title, text, href, action }: {

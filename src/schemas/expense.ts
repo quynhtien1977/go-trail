@@ -6,6 +6,9 @@ export const vndAmount = z.string().trim().regex(/^(0|[1-9]\d{0,13})$/);
 const inputId = z.number().int().min(1).max(2147483647);
 const queryId = z.string().regex(/^[1-9]\d{0,9}$/).transform(Number).pipe(inputId);
 
+export const staffFeesQuery = z.strictObject({ year: z.string().regex(/^20\d{2}$/), month: z.string().regex(/^(?:[1-9]|1[0-2])$/).optional() });
+export type StaffFeeTotal = { staff_id: number; full_name: string; departures: number; amount: string };
+
 export const expenseQuerySchema = z.strictObject({
   departure_id: queryId,
   page: z.string().regex(/^[1-9]\d{0,3}$/).default("1").transform(Number),
@@ -27,5 +30,7 @@ export type DepartureExpenseDto = {
 };
 export type DepartureExpensesDto = Page<DepartureExpenseDto> & {
   total: string;
+  breakdown: { staff: string; vehicle: string; other: string; supplies: string | null; allocated_total: string | null };
+  supplies: { item_id: number; name: string; unit: string; issued: string; returned: string; used: string; amount: string | null }[];
   staff: { staff_id: number; full_name: string }[];
 };

@@ -64,15 +64,16 @@ export const buttonDanger = cn(buttonBase, "bg-[#C62828] font-bold text-white ho
 export const buttonGreen = cn(buttonBase, "bg-[#186734] font-bold text-white hover:bg-[#125228]");
 export const smallButton = "min-h-9 px-3 text-xs";
 
-export function StatTile({ label, value, tone, loading }: { label: string; value: number | null; tone?: "success" | "danger"; loading: boolean }) {
+export function StatTile({ label, value, tone, loading, hint }: { label: string; value: number | string | null; tone?: "success" | "danger"; loading: boolean; hint?: string }) {
   return (
-    <div className="rounded-[5px] border border-[#E0E0E0] bg-white p-4">
+    <div className="min-w-0 rounded-lg border border-neutral-200 bg-white p-4">
       <p className="text-sm font-medium text-[#5C636A]">{label}</p>
       <p className={cn("mt-1 text-2xl font-bold tabular-nums", tone === "success" ? "text-[#186734]" : tone === "danger" ? "text-[#C62828]" : "text-[#212529]")}>
-        {value !== null ? formatCount(value) : loading
+        {value !== null ? (typeof value === "number" ? formatCount(value) : value) : loading
           ? <span aria-label="Đang tải" className="inline-block h-7 w-16 animate-pulse rounded-[5px] bg-neutral-200" />
           : <span aria-label="Không có dữ liệu">—</span>}
       </p>
+      {hint && <p className="mt-2 text-xs text-neutral-600">{hint}</p>}
     </div>
   );
 }
