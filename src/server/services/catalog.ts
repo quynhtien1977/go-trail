@@ -2,13 +2,17 @@ import "server-only";
 import type { z } from "zod";
 import { inTransaction, type Database, type Transaction } from "@/server/repositories/database";
 import * as catalog from "@/server/repositories/catalog";
-import { catalogQuerySchema, pageQuerySchema, createTripSchema, updateTripSchema,
+import { catalogQuerySchema, pageQuerySchema, createTripSchema, tripPatchFieldsSchema, updateTripSchema,
   createPickupSchema, updatePickupSchema, tripDifficultyLevelSchema, type TripDto, type TripSummaryDto,
   type DepartureDto, type DepartureEquipmentDto, type Page } from "@/schemas/catalog";
 import { storageImageUrl } from "@/schemas/storage-image";
 import { requireActor, requireRole, type Actor, type AuthDatabase } from "@/server/auth/authorization";
 import { writeAudit } from "@/server/audit";
 import { AppError } from "@/server/errors";
+import { storeTripCover } from "@/server/trip-cover";
+import { activeSalePrice, readTripFarePolicy } from "./fare-pricing";
+import { routeSalePrice } from "@/lib/route-sale-price";
+import type { FarePolicy } from "@/schemas/fare";
 import { bindDb } from "./bind-db";
 
 const fleetPhoto = storageImageUrl("fleet");
@@ -23,14 +27,17 @@ function assertId(id: number) {
   if (!Number.isInteger(id) || id < 1 || id > 2147483647) throw new AppError("INVALID_INPUT", 422);
 }
 function summary(row: catalog.TripSummaryRow): TripSummaryDto {
-  const { media, difficulty_level, ...fields } = row;
-  return { ...fields, difficulty_level: tripDifficultyLevelSchema.safeParse(difficulty_level).data ?? null,
+  return { trip_id: row.trip_id, name: row.name, city: row.city, district: row.district, location_name: row.location_name,
+    difficulty_level: tripDifficultyLevelSchema.safeParse(row.difficulty_level).data ?? null, tags: row.tags,
+    peak_height_m: row.peak_height_m, source_url: row.source_url, is_active: row.is_active,
     base_price: row.base_price.toFixed(0), length_km: row.length_km.toFixed(2),
-    cover_image_url: media.find(item => item.placement === "Cover")?.storage_url ?? null };
+    cover_image_url: row.media.findLast(item => item.placement === "Cover")?.storage_url ?? null };
 }
 function tripDto(row: catalog.TripRow): TripDto {
+  const cover = row.media.findLast(item => item.placement === "Cover");
   return { ...summary(row), description: row.description, schedule_content: row.schedule_content,
-    media: row.media.map(({ storage_url, ...item }) => ({ ...item, url: storage_url })) };
+    media: row.media.filter(item => item.placement !== "Cover" || item === cover)
+      .map(({ storage_url, ...item }) => ({ ...item, url: storage_url })) };
 }
 function page<T>(items: T[], totalItems: number, query: { page: number; pageSize: number }): Page<T> {
   return { items, pagination: { ...query, totalItems, totalPages: Math.ceil(totalItems / query.pageSize) } };
@@ -50,15 +57,35 @@ async function lockTrip(tx: Transaction, id: number) {
   if (!trip) throw new AppError("NOT_FOUND", 404);
   return trip;
 }
-async function listTrips(db: Database, input: unknown, identity?: Actor) {
+async function listTrips(db: Database, input: unknown, identity?: Actor, now = new Date()) {
   const query = parse(catalogQuerySchema, input);
   return inTransaction(db, async (tx) => {
     if (identity !== undefined) await manager(tx, identity);
     const result = await catalog.findTripsPage(tx, query, identity === undefined);
-    return page(result.items.map(summary), result.totalItems, { page: query.page, pageSize: query.pageSize });
+    const salePrices = new Map<number, string>();
+    if (identity === undefined) {
+      const activeSales = new Map<number, { policy: FarePolicy; price: string; base: string }>();
+      for (const trip of result.items) {
+        const base = trip.base_price.toFixed(0);
+        const policy = readTripFarePolicy(trip.fare_policy, base);
+        const price = activeSalePrice(base, policy, now);
+        if (policy && price !== base) activeSales.set(trip.trip_id, { policy, price, base });
+      }
+      const openDepartures = activeSales.size ? await catalog.findPublicTripSaleDepartures(tx, [...activeSales.keys()], now) : [];
+      for (const dep of openDepartures) {
+        const sale = activeSales.get(dep.trip_id);
+        const regular = dep.price_override?.toFixed(0) ?? sale?.base;
+        if (sale && regular && activeSalePrice(regular, sale.policy, now) !== regular) salePrices.set(dep.trip_id, sale.price);
+      }
+    }
+    const items = result.items.map(row => {
+      const sale_price = salePrices.get(row.trip_id);
+      return sale_price ? { ...summary(row), sale_price } : summary(row);
+    });
+    return page(items, result.totalItems, { page: query.page, pageSize: query.pageSize });
   }, { isolationLevel: "RepeatableRead" });
 }
-export async function listPublicTrips(db: Database, input: unknown = {}) { return listTrips(db, input); }
+export async function listPublicTrips(db: Database, input: unknown = {}, now = new Date()) { return listTrips(db, input, undefined, now); }
 export async function listManagedTrips(db: Database, identity: Actor, input: unknown = {}) {
   // Explicitly verify null/missing identities rather than accidentally using the public path.
   await manager(db, identity);
@@ -104,30 +131,44 @@ export async function listPublicDepartures(db: Database, tripId: number, input: 
         supplies.set(departure_id, items);
       }
     }
-    const items: DepartureDto[] = result.items.map(({ price_override, vehicles, ...row }) => ({ ...row, status: "Open",
+    const policy = readTripFarePolicy(trip.fare_policy, trip.base_price.toFixed(0));
+    const items: DepartureDto[] = result.items.map(({ price_override, vehicles, ...row }) => {
+      const regular = (price_override ?? trip.base_price).toFixed(0);
+      const price = activeSalePrice(regular, policy, now);
+      const sale = policy?.sale;
+      const scheduledPrice = sale && routeSalePrice(regular, sale);
+      return { ...row, status: "Open",
       departure_date: row.departure_date.toISOString(), booking_deadline: row.booking_deadline.toISOString(),
-      price: (price_override ?? trip.base_price).toFixed(0),
+      price, ...(price === regular ? {} : { original_price: regular }),
+      ...(sale && scheduledPrice && Date.parse(sale.ends_at) > +now
+        ? { sale: { price: scheduledPrice, starts_at: sale.starts_at, ends_at: sale.ends_at } } : {}),
+      ...(policy?.tiers.length ? { group_tiers: policy.tiers } : {}),
       equipment: {
         vehicles: vehicles.map(({ vehicle }) => ({ ...vehicle, image_url: fleetPhoto.safeParse(vehicle.image_url).data ?? null })),
         supplies: supplies.get(row.departure_id) ?? [],
       },
-    }));
+      };
+    });
     return page(items, result.totalItems, query);
   }, { isolationLevel: "RepeatableRead" });
 }
 
-export async function createTrip(db: Database, identity: Actor, input: unknown) {
+export async function createTrip(db: Database, identity: Actor, input: unknown, cover?: File) {
   const data = parse(createTripSchema, input);
+  const image = cover ? await manager(db, identity).then(() => storeTripCover(cover)) : undefined;
   return inTransaction(db, async (tx) => {
     const actor = await manager(tx, identity);
     const trip = await catalog.insertTrip(tx, data);
     await writeAudit(tx, actor.user_id, { action: "TripCreated", record_id: trip.trip_id, base_price: trip.base_price.toFixed(0) });
-    return tripDto(trip);
+    if (!image) return tripDto(trip);
+    await catalog.saveTripCover(tx, trip.trip_id, trip.name, image);
+    return tripDto(await findTrip(tx, trip.trip_id));
   });
 }
-export async function updateTrip(db: Database, identity: Actor, tripId: number, input: unknown) {
+export async function updateTrip(db: Database, identity: Actor, tripId: number, input: unknown, cover?: File) {
   assertId(tripId);
-  const data = parse(updateTripSchema, input);
+  const data = parse(cover ? tripPatchFieldsSchema : updateTripSchema, input);
+  const image = cover ? await readManagedTrip(db, identity, tripId).then(() => storeTripCover(cover)) : undefined;
   return inTransaction(db, async (tx) => {
     const actor = await manager(tx, identity);
     const current = await lockTrip(tx, tripId);
@@ -136,7 +177,9 @@ export async function updateTrip(db: Database, identity: Actor, tripId: number, 
       { action: "TripPriceChanged", record_id: tripId, from: current.base_price.toFixed(0), to: updated.base_price.toFixed(0) });
     if (current.is_active !== updated.is_active) await writeAudit(tx, actor.user_id,
       { action: "TripAvailabilityChanged", record_id: tripId, from: current.is_active, to: updated.is_active });
-    return tripDto(updated);
+    if (!image) return tripDto(updated);
+    await catalog.saveTripCover(tx, tripId, updated.name, image);
+    return tripDto(await findTrip(tx, tripId));
   });
 }
 export async function createPickup(db: Database, identity: Actor, tripId: number, input: unknown) {

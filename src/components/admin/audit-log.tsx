@@ -34,6 +34,8 @@ function auditTime(iso: string, seconds = false) {
 const OBJECT_LINKS: Record<string, { href: string; label: string }> = {
   users: { href: "/admin/accounts", label: "Mở tài khoản" },
   payments: { href: "/admin/reconciliation", label: "Mở đối soát" },
+  vouchers: { href: "/admin/promotions", label: "Mở khuyến mãi" },
+  voucher_trips: { href: "/admin/promotions", label: "Mở khuyến mãi" },
   supply_items: { href: "/staff/supplies", label: "Mở kho vật tư" },
   supply_transactions: { href: "/staff/supplies", label: "Mở kho vật tư" },
   system_settings: { href: "/admin/settings", label: "Mở cấu hình" },
@@ -165,7 +167,7 @@ function AuditLogView({ actorKey, onUnauthorized }: { actorKey: string; onUnauth
         <div>
           <h1 className="text-2xl font-bold text-[#263449]">Nhật ký hoạt động</h1>
           <p className="mt-1 max-w-3xl text-sm text-[#3D4E66]">
-            Theo dõi thay đổi tài khoản, chuyến và vật tư. Xem giao dịch chuyển khoản ở{" "}
+            Theo dõi thay đổi tài khoản, chuyến, vật tư và khuyến mãi. Xem giao dịch chuyển khoản ở{" "}
             <Link href="/admin/reconciliation" className="font-semibold text-[#2458A6] underline underline-offset-2 hover:text-[#1A4280]">Đối soát thanh toán</Link>.
           </p>
         </div>

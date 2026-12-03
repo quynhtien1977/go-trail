@@ -35,10 +35,11 @@ async function adminOnly(db: AuthDatabase, identity: Actor) {
   return actor;
 }
 
-// Replays settle() in payments.ts, check by check and in the same order, against the current rows. The payment's
-// created_at stands in for the moment P02 decided. Keep this list in step with settle() when P02 changes.
+// Voucher capacity is recorded at settlement because it can change later. Other reasons replay settle()
+// against the current rows, using the payment's created_at as the time of the decision.
 function reviewReason(row: PaymentRow): ReviewReason {
   if (row.status === "Success") return "confirmed_success";
+  if (row.voucher_unavailable) return "voucher_unavailable";
   const invoice = row.invoice;
   if (!invoice) return "unmatched_payment_code";
   if (BigInt(row.amount.toFixed(0)) < BigInt(invoice.total_amount.toFixed(0))) return "underpaid";

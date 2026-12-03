@@ -125,6 +125,7 @@ export function DetailPaneShell({
   statusBadge,
   actions,
   onClose,
+  closeDisabled = false,
   children,
   ariaLabel,
   className,
@@ -136,6 +137,7 @@ export function DetailPaneShell({
   statusBadge?: ReactNode;
   actions?: ReactNode;
   onClose: () => void;
+  closeDisabled?: boolean;
   children: ReactNode;
   ariaLabel?: string;
   className?: string;
@@ -153,8 +155,9 @@ export function DetailPaneShell({
         <button
           type="button"
           onClick={onClose}
+          disabled={closeDisabled}
           className={cn(
-            "inline-flex min-h-10 w-full cursor-pointer items-center gap-2 rounded-[5px] text-left text-sm font-semibold text-[#2458A6] hover:text-[#1A4280] xl:hidden print:hidden",
+            "inline-flex min-h-10 w-full cursor-pointer items-center gap-2 rounded-[5px] text-left text-sm font-semibold text-[#2458A6] hover:text-[#1A4280] disabled:cursor-not-allowed disabled:opacity-50 xl:hidden print:hidden",
             focusBlue,
           )}
         >
@@ -184,9 +187,10 @@ export function DetailPaneShell({
           <button
             type="button"
             onClick={onClose}
+            disabled={closeDisabled}
             aria-label="Đóng chi tiết"
             className={cn(
-              "hidden size-10 cursor-pointer items-center justify-center rounded-[6px] text-[#3D4E66] transition-colors hover:bg-white/80 hover:text-[#263449] xl:inline-flex",
+              "hidden size-10 cursor-pointer items-center justify-center rounded-[6px] text-[#3D4E66] transition-colors hover:bg-white/80 hover:text-[#263449] disabled:cursor-not-allowed disabled:opacity-50 xl:inline-flex",
               focusBlue,
             )}
           >

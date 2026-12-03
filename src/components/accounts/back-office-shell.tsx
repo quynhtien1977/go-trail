@@ -5,7 +5,7 @@ import { signOut, useSession } from "next-auth/react";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   Boxes, Building2, Bus, ChartNoAxesColumn, ClipboardCheck, ClipboardList, Compass,
-  History, IdCard, LayoutDashboard, LogOut, Menu, ReceiptText, Settings, Users, Wallet, X,
+  History, IdCard, LayoutDashboard, LogOut, Menu, ReceiptText, Settings, TicketPercent, Users, Wallet, X,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -20,6 +20,7 @@ export type BackOfficeSection =
   | "accounts"
   | "invoices"
   | "reconciliation"
+  | "promotions"
   | "supplies"
   | "suppliers"
   | "receipts"
@@ -97,6 +98,7 @@ export function backOfficeNavGroups(role: string | null | undefined): BackOffice
         { key: "invoices", href: "/staff/invoices", label: "Hóa đơn & vé", icon: ReceiptText, show: isAdmin || isRouteMgr },
         { key: "customers", href: "/staff/customers", label: "Khách hàng", icon: Users, show: isAdmin || isRouteMgr },
         { key: "reconciliation", href: "/admin/reconciliation", label: "Đối soát", icon: ClipboardCheck, show: isAdmin },
+        { key: "promotions", href: "/admin/promotions", label: "Khuyến mãi", icon: TicketPercent, show: isAdmin },
         { key: "expenses", href: "/admin/expenses", label: "Chi phí vận hành", icon: Wallet, show: isAdmin },
       ],
     },

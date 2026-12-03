@@ -8,6 +8,7 @@ import { useState, useEffect, useTransition, useRef } from "react";
 import Link from "next/link";
 import type { Role } from "@/schemas/auth";
 import { tripDifficultyLevels, tripDifficultyLevelSchema, tripTagLimits, tripTagsSchema } from "@/schemas/catalog";
+import { TripCoverField } from "./trip-cover-field";
 import type {
   TripSummaryDto,
   PickupDto,
@@ -39,6 +40,7 @@ import {
   X,
   ShieldAlert,
   Check,
+  TicketPercent,
 } from "lucide-react";
 
 interface StaffCatalogManagerProps {
@@ -674,6 +676,12 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
                           <Edit aria-hidden="true" className="size-3.5" /> Sửa
                         </button>
 
+                        {actorRole === "Admin" && <Link href={`/admin/promotions?edit=sale&id=${trip.trip_id}`}
+                          className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-[5px] border border-neutral-200 px-2 text-xs font-semibold text-neutral-700 transition-colors hover:bg-neutral-100"
+                          aria-label={`Giá và ưu đãi tuyến ${trip.name}`}>
+                          <TicketPercent aria-hidden="true" className="size-3.5" /> Giá &amp; ưu đãi
+                        </Link>}
+
                         <button
                           type="button"
                           onClick={() => handleToggleTripActive(trip)}
@@ -1050,6 +1058,7 @@ function tagsFromDraft(draft: string): string[] {
 }
 
 function CreateTripModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
+  const [cover, setCover] = useState<File>();
   const [form, setForm] = useState<TripInput>({
     name: "",
     city: "",
@@ -1137,7 +1146,7 @@ function CreateTripModal({ onClose, onSuccess }: { onClose: () => void; onSucces
         schedule_content: form.schedule_content.trim(),
       };
 
-      await createStaffTrip(payload);
+      await createStaffTrip(payload, cover);
       onSuccess();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Không thể tạo tuyến trekking");
@@ -1300,6 +1309,7 @@ function CreateTripModal({ onClose, onSuccess }: { onClose: () => void; onSucces
           </div>
 
           <TripTagsField id="create-tags" value={tagDraft} onChange={setTagDraft} />
+          <TripCoverField id="create-trip-cover" file={cover} onChange={setCover} disabled={submitting} />
           <div className="space-y-1">
             <label htmlFor="create-description" className="font-bold text-[#263449]">
               Mô tả cung đường dã ngoại *
@@ -1362,6 +1372,7 @@ function EditTripModal({
   onSuccess: () => void;
 }) {
   const [name, setName] = useState(trip.name);
+  const [cover, setCover] = useState<File>();
   const [city, setCity] = useState(trip.city);
   const [district, setDistrict] = useState(trip.district || "");
   const [locationName, setLocationName] = useState(trip.location_name);
@@ -1444,12 +1455,12 @@ function EditTripModal({
       const newHeight = peakHeight === "" ? null : Number(peakHeight);
       if (newHeight !== trip.peak_height_m) patch.peak_height_m = newHeight;
 
-      if (Object.keys(patch).length === 0) {
+      if (!cover && Object.keys(patch).length === 0) {
         onClose();
         return;
       }
 
-      await updateStaffTrip(trip.trip_id, patch);
+      await updateStaffTrip(trip.trip_id, patch, cover);
       onSuccess();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Không thể cập nhật tuyến");
@@ -1598,6 +1609,7 @@ function EditTripModal({
           </div>
 
           <TripTagsField id="edit-tags" value={tagDraft} onChange={setTagDraft} />
+          <TripCoverField id="edit-trip-cover" currentUrl={trip.cover_image_url} file={cover} onChange={setCover} disabled={submitting} />
           <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#D8E2EF]">
             <button
               type="button"

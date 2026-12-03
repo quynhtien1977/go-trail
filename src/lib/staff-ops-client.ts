@@ -3,6 +3,7 @@ import type { MaintenanceDto, SeatDto, VehicleDto, VehicleSummaryDto, vehicleSta
 import type { StaffDto, staffStatuses, staffTypes } from "@/schemas/staff";
 import type { DepartureOptionDto, ManagedDepartureDto, departureStatuses } from "@/schemas/departure";
 import type { AssignmentDto } from "@/schemas/assignment";
+import type { BulkTripPromotionInput, TripPromotionDto, TripPromotionPatch } from "@/schemas/promotions";
 import type { CreateSupplyItemInput, DepartureSupplySummaryDto, MovementInput, SupplyCategory, SupplyItemDto, SupplyTransactionDto, UpdateSupplyItemInput } from "@/schemas/inventory";
 
 // Client for the Staff operations portal (O01-O05). Every rule is enforced on the server;
@@ -149,6 +150,12 @@ export const supplyApi = {
   forDeparture: (id: number) => get<DepartureSupplySummaryDto>(`/api/staff/departures/${id}/supplies`),
   move: (id: number, operation: "issue" | "return", input: MovementInput) =>
     post<SupplyTransactionDto>(`/api/staff/departures/${id}/supplies/${operation}`, input),
+};
+
+export const farePromotionApi = {
+  apply: (input: BulkTripPromotionInput) => post<{ applied: number }>("/api/admin/promotions/trips", input),
+  read: (tripId: number) => get<TripPromotionDto>(`/api/admin/promotions/trips/${tripId}`),
+  update: (tripId: number, input: TripPromotionPatch) => patch<TripPromotionDto>(`/api/admin/promotions/trips/${tripId}`, input),
 };
 
 // ---------------------------------------------------------------------------

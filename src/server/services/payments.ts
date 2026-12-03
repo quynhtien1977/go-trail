@@ -1,4 +1,5 @@
 import "server-only";
+import * as vouchers from "@/server/repositories/vouchers";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { AppError } from "@/server/errors";
 import { inTransaction, type Database, type Transaction } from "@/server/repositories/database";
@@ -47,10 +48,12 @@ function newTicketCode(): string {
  */
 async function settle(tx: Transaction, paymentCode: string, received: bigint, base: PaymentBase, now?: Date) {
   const found = paymentCode ? await payments.findInvoiceByPaymentCode(tx, paymentCode) : null;
-  const review = (invoice_id: number | null) => payments.insertPayment(tx, { ...base, invoice_id, status: "NeedsReview" });
+  const review = (invoice_id: number | null, voucherUnavailable = false) =>
+    payments.insertPayment(tx, { ...base, invoice_id, status: "NeedsReview", voucher_unavailable: voucherUnavailable });
   if (!found) return review(null);
 
   const departure = await payments.lockPaymentDeparture(tx, found.departure_id);
+  const voucher = found.voucher_id === null ? null : await vouchers.lockVoucher(tx, { id: found.voucher_id });
   const invoice = await payments.lockPaymentInvoice(tx, found.invoice_id);
   if (!departure || !invoice) return review(found.invoice_id);
   // B04: an overpayment is a valid payment; only an underpayment is held back.
@@ -65,12 +68,17 @@ async function settle(tx: Transaction, paymentCode: string, received: bigint, ba
   const seats = await payments.lockPaymentSeats(tx, seatIds);
   // Time is read only after every lock wait, as holdSeats does: a delivery that waited across
   // departure_date must not sell a seat on a trip that has already left.
-  if (departure.departure_date <= (now ?? new Date())) return review(found.invoice_id);
+  const at = now ?? new Date();
+  if (departure.departure_date <= at) return review(found.invoice_id);
   // 5.2.1: every seat still free or still held by this invoice. A seat anyone else holds or bought means
   // review, whatever was paid, and the confirmation is all-or-nothing across the invoice's seats.
   const free = seats.length === seatIds.length && seats.every(seat => seat.status === "Available"
     || (seat.status === "Locked" && seat.invoice_id === found.invoice_id));
   if (!free) return review(found.invoice_id);
+  if (found.voucher_id !== null && (!voucher || ((invoice.status === "Expired" || invoice.expires_at <= at)
+    && await vouchers.countVoucherUses(tx, voucher.voucher_id, at) >= voucher.usage_limit))) {
+    return review(found.invoice_id, true);
+  }
 
   // Under the locks above these cannot fall short; if they ever do, abort rather than half-confirm.
   if (await payments.sellInvoiceSeats(tx, found.invoice_id, seatIds) !== seatIds.length) throw new Error("SEAT_SALE_SHORT");

@@ -1,6 +1,7 @@
 "use client";
 
 import { Printer } from "lucide-react";
+import { FareLines } from "@/components/booking/fare-lines";
 import { DetailPaneShell } from "@/components/ui/master-detail-split";
 import { useEffect, useId, useRef } from "react";
 import { formatVnd } from "@/lib/catalog-client";
@@ -286,6 +287,7 @@ function InvoiceSummary({ invoice, onSelectCustomer, onSelectDeparture }: {
           <InvoiceStatusBadge status={invoice.status} />
         </div>
         <dl className="space-y-1.5 text-sm">
+          {invoice.fareBreakdown && <FareLines fare={invoice.fareBreakdown} />}
           <div className="flex flex-wrap items-baseline justify-between gap-x-3">
             <dt className={labelClass}>Tổng tiền vé</dt>
             <dd className="text-base font-bold tabular-nums text-[#263449]">{formatVnd(paymentSummary.ticketAmount)}</dd>

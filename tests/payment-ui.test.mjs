@@ -63,7 +63,7 @@ test("P03 payments map to review rows with a readable reason and the invoice sna
   assert.equal(paymentReviewViewFromDto({ ...paymentDto, status: "Success", review_reason: "confirmed_success" }).reason, null);
   assert.equal(paymentReviewViewFromDto({ ...paymentDto, review_reason: "unmatched_payment_code", invoice: null }).invoice, null);
   for (const reason of ["unmatched_payment_code", "underpaid", "invoice_already_paid", "invoice_not_payable", "departure_not_selling",
-    "no_tickets", "departure_already_started", "seats_taken", "unexplained"]) {
+    "no_tickets", "departure_already_started", "seats_taken", "voucher_unavailable", "unexplained"]) {
     assert.ok(paymentReviewViewFromDto({ ...paymentDto, review_reason: reason }).reason, reason);
   }
 });

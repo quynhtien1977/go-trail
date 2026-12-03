@@ -3,7 +3,7 @@ import { writeFile, rename } from "node:fs/promises";
 import pg from "pg";
 import { assertCatalogTarget } from "../../prisma/catalog";
 import { importMediaRows, readMediaSource, readResolvedMedia, mediaDigest, validateResolvedMedia } from "../../prisma/trip-media";
-import { createMediaStorage } from "./media-storage";
+import { createMediaStorage } from "../../src/server/storage/media-storage";
 
 loadEnvConfig(process.cwd());
 function project(value: string) {

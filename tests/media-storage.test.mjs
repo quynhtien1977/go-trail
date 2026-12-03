@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readImage, createMediaStorage } from "../scripts/catalog/media-storage.ts";
+import { readImage, createMediaStorage } from "../src/server/storage/media-storage.ts";
 
 const jpeg=Buffer.from([0xff,0xd8,0xff,0xe0,1,2,3,4]);
 test("image reads reject HTML masquerading as JPEG and oversized responses",async()=>{

@@ -24,7 +24,7 @@ export const ROLE_DESCRIPTIONS: Record<Role, string> = {
   Leader: "Dẫn đoàn, xem danh sách khách và check-in",
   RouteMgr: "Quản lý tuyến, chuyến và hóa đơn phụ trách",
   HRMgr: "Quản lý nhân sự, xe và phân công",
-  Admin: "Toàn quyền quản trị và đối soát",
+  Admin: "Toàn quyền quản trị hệ thống",
 };
 
 export function roleLabel(role: string | null | undefined): string {

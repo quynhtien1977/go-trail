@@ -1,5 +1,5 @@
 import "server-only";
-import type { DepartureStatus, Prisma } from "@/generated/prisma/client";
+import type { Prisma, DepartureStatus } from "@/generated/prisma/client";
 import type { DataClient, Transaction } from "./database";
 
 const departureSelect = { departure_id: true, trip_id: true, departure_date: true, booking_deadline: true,
@@ -25,7 +25,8 @@ export async function lockLeaderRatioChange(tx: Transaction) {
   await tx.$queryRaw`SELECT pg_advisory_xact_lock(717049)::text`;
 }
 export async function lockTrip(tx: Transaction, tripId: number) {
-  const rows = await tx.$queryRaw<{ is_active: boolean }[]>`SELECT is_active FROM trips WHERE trip_id = ${tripId} FOR SHARE`;
+  const rows = await tx.$queryRaw<{ is_active: boolean; base_price: string }[]>`
+    SELECT is_active, base_price::text AS base_price FROM trips WHERE trip_id = ${tripId} FOR SHARE`;
   return rows[0] ?? null;
 }
 // Account access updates take a conflicting row lock, so eligibility remains stable until commit.

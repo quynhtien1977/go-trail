@@ -10,9 +10,12 @@ import { formatVnd } from "@/lib/catalog-client";
 import { SeatMap } from "./seat-map";
 import { PassengerCheckout } from "./passenger-checkout";
 import type { DeparturePickupSource } from "@/lib/booking-checkout";
+import { groupFare } from "@/lib/group-fare";
+import type { FareTier } from "@/schemas/fare";
 
-export function DepartureSeatPicker({ tripId, tripName, departureId, departureDate, price, departurePickups, onBookingLockChange }: {
+export function DepartureSeatPicker({ tripId, tripName, departureId, departureDate, price, tiers, departurePickups, onBookingLockChange }: {
   tripId: number; tripName: string; departureId: number; departureDate: string; price: string; departurePickups?: DeparturePickupSource;
+  tiers: FareTier[];
   onBookingLockChange?: (locked: boolean) => void;
 }) {
   const { status: sessionStatus, data: session } = useSession();
@@ -73,6 +76,10 @@ export function DepartureSeatPicker({ tripId, tripName, departureId, departureDa
     .map(seat => seat.seat_name)) ?? [];
   const passengerSeats = map?.vehicles.flatMap((vehicle, index) => vehicle.seats.filter(seat => currentSelection.includes(seat.dep_seat_id))
     .map(seat => ({ id: seat.dep_seat_id, label: seat.seat_name, vehicle: `Xe ${index + 1}` }))) ?? [];
+  const group = groupFare(price, currentSelection.length, tiers);
+  const availableCount = map?.vehicles.reduce((count, vehicle) => count + vehicle.seats.filter(seat => seat.status === "Available").length, 0) ?? 0;
+  const canAddSecondSeat = currentSelection.length === 1 && tiers[0]?.min_seats === 2 && availableCount >= 2
+    && (map?.booking_seat_limit ?? 0) >= 2;
 
   return (
     <div id="seat-selection" className="scroll-mt-[118px] space-y-4 text-[#212529]" aria-busy={loading}>
@@ -119,9 +126,14 @@ export function DepartureSeatPicker({ tripId, tripName, departureId, departureDa
         </div>
       )}
       <dl className="divide-y divide-neutral-200 border-y border-neutral-200 text-sm">
-        <div className="flex justify-between gap-3 py-3"><dt>Ghế đang chọn</dt><dd className="text-right font-semibold">{labels.length ? labels.join(", ") : "Chưa chọn ghế"}</dd></div>
+        <div className="flex justify-between gap-3 py-3"><dt>Ghế đang chọn</dt><dd className="text-right font-semibold">{labels.length ? `${labels.length} ghế · ${labels.join(", ")}` : "Chưa chọn ghế"}</dd></div>
         <div className="flex justify-between gap-3 py-3"><dt>Đơn giá mỗi ghế</dt><dd className="text-right font-bold text-[#186734]">{formatVnd(price)}</dd></div>
+        {group.tier && <>
+          <div className="flex justify-between gap-3 py-3"><dt>Giảm nhóm ({group.tier.percent}%)</dt><dd className="font-semibold text-forest-dark">−{formatVnd(String(group.discount))}</dd></div>
+          <div className="flex justify-between gap-3 py-3 font-bold"><dt>Tạm tính trước mã giảm giá</dt><dd>{formatVnd(String(group.total))}</dd></div>
+        </>}
       </dl>
+      {canAddSecondSeat && <p className="text-sm font-semibold text-forest-dark">Thêm 1 ghế để được giảm {tiers[0].percent}% theo nhóm.</p>}
       <p className="text-xs text-[#5C636A]">Ghế đang chọn chưa được giữ chỗ. Giá trị đơn hàng sẽ được xác nhận khi tạo hóa đơn.</p>
       <p className="text-sm">Vé đã mua không hủy, không hoàn và không chuyển chuyến.</p>
       <PassengerCheckout tripId={tripId} tripName={tripName} departureId={departureId} departureDate={departureDate} price={price}

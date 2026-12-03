@@ -20,6 +20,7 @@ const paymentSelect = {
   payment_method: true,
   amount: true,
   status: true,
+  voucher_unavailable: true,
   raw_payload: true,
   created_at: true,
   invoice: {

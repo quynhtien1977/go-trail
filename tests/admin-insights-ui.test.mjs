@@ -16,8 +16,10 @@ import { AccountClientError } from "../src/lib/customer-account-ui.ts";
 
 const realFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = realFetch; });
-const metrics = (ticket_revenue) => ({ ticket_revenue, received: ticket_revenue, surplus: "0", needs_review_amount: "0",
-  needs_review_count: 0, pending: 0, paid: 0, expired: 0 });
+const metrics = (ticket_revenue) => ({
+  ticket_revenue, received: ticket_revenue, surplus: "0", needs_review_amount: "0",
+  needs_review_count: 0, pending: 0, paid: 0, expired: 0
+});
 
 test("statistics removes known route prefixes while preserving the destination", () => {
   assert.equal(formatStatisticsTripName("Trekking Núi Bà Đen"), "Núi Bà Đen");
@@ -39,10 +41,12 @@ test("report periods use Vietnam dates and a same-length previous window", () =>
 test("daily series fills missing days and route breakdown adds up without losing VND BigInt precision", () => {
   const report = { group_by: "day", totals: metrics("300"), groups: [{ bucket: "2026-10-02", ...metrics("300") }] };
   assert.deepEqual(dailySeries({ from: "2026-10-01", to: "2026-10-03" }, report).map((day) => day.amount), ["0", "300", "0"]);
-  const byTrip = { group_by: "trip", totals: metrics("1000"), groups: [
-    { bucket: "1", ...metrics("400") }, { bucket: "2", ...metrics("300") }, { bucket: "3", ...metrics("150") },
-    { bucket: "4", ...metrics("100") }, { bucket: "5", ...metrics("50") }, { bucket: "6", ...metrics("0") },
-  ] };
+  const byTrip = {
+    group_by: "trip", totals: metrics("1000"), groups: [
+      { bucket: "1", ...metrics("400") }, { bucket: "2", ...metrics("300") }, { bucket: "3", ...metrics("150") },
+      { bucket: "4", ...metrics("100") }, { bucket: "5", ...metrics("50") }, { bucket: "6", ...metrics("0") },
+    ]
+  };
   const rows = routeBreakdown(byTrip, new Map([[1, "Tà Năng"]]));
   assert.deepEqual(rows.map((row) => row.label), ["Tà Năng", "Tuyến #2", "Tuyến #3", "Tuyến #4", "Các tuyến khác"]);
   assert.equal(sumVnd(rows.map((row) => row.amount)), "1000");
@@ -51,22 +55,26 @@ test("daily series fills missing days and route breakdown adds up without losing
   assert.equal(growth(10, 0), null);
 
   // Exceeds Number.MAX_SAFE_INTEGER (9007199254740991) without rounding to 9007199254740992.
-  const largeReport = { group_by: "day", totals: metrics("9007199254740995"), groups: [
-    { bucket: "2026-10-01", ...metrics("9007199254740993") },
-    { bucket: "2026-10-02", ...metrics("2") },
-  ] };
+  const largeReport = {
+    group_by: "day", totals: metrics("9007199254740995"), groups: [
+      { bucket: "2026-10-01", ...metrics("9007199254740993") },
+      { bucket: "2026-10-02", ...metrics("2") },
+    ]
+  };
   const largeDays = dailySeries({ from: "2026-10-01", to: "2026-10-02" }, largeReport);
   assert.deepEqual(largeDays.map((day) => day.amount), ["9007199254740993", "2"]);
   assert.equal(sumVnd(largeDays.map((day) => day.amount)), "9007199254740995");
   assert.equal(formatMoney(largeDays[0].amount), "9.007.199.254.740.993 ₫");
 
-  const largeByTrip = { group_by: "trip", totals: metrics("9007199254740999"), groups: [
-    { bucket: "1", ...metrics("9007199254740993") },
-    { bucket: "2", ...metrics("2") },
-    { bucket: "3", ...metrics("2") },
-    { bucket: "4", ...metrics("1") },
-    { bucket: "5", ...metrics("1") },
-  ] };
+  const largeByTrip = {
+    group_by: "trip", totals: metrics("9007199254740999"), groups: [
+      { bucket: "1", ...metrics("9007199254740993") },
+      { bucket: "2", ...metrics("2") },
+      { bucket: "3", ...metrics("2") },
+      { bucket: "4", ...metrics("1") },
+      { bucket: "5", ...metrics("1") },
+    ]
+  };
   const largeRoutes = routeBreakdown(largeByTrip, new Map([[1, "Siêu tuyến"]]));
   assert.equal(largeRoutes[0].amount, "9007199254740993");
   assert.equal(sumVnd(largeRoutes.map((row) => row.amount)), "9007199254740999");
@@ -98,17 +106,19 @@ test("settings use the server ranges and send only a normalized value", async ()
 
 test("audit labels cover the server allowlist and changes render from the event", () => {
   assert.deepEqual([...AUDIT_ACTIONS].sort(), [
-    "AccountStatusChanged", "DepartureOwnerChanged", "DepartureStatusChanged", "InternalAccountCreated", "InternalAccountDeleted",
+    "AccountStatusChanged", "DepartureOwnerChanged", "DeparturePriceChanged", "DepartureStatusChanged", "FarePolicyChanged", "InternalAccountCreated", "InternalAccountDeleted",
     "InternalAccountUpdated", "LeaderAccountCreated", "MoneyRecorded", "RoleChanged",
     "SettingChanged", "StockReceiptChanged", "SupplierCreated", "SupplyIssued", "SupplyItemCreated", "SupplyItemUpdated", "SupplyReceived", "SupplyReturned",
-    "TripAvailabilityChanged", "TripCreated", "TripPriceChanged", "VehicleStatusChanged",
+    "TripAvailabilityChanged", "TripCreated", "TripPriceChanged", "TripPromotionChanged", "VehicleStatusChanged", "VoucherChanged",
   ]);
   assert.equal(describeAuditChange({ action: "RoleChanged", event: { action: "RoleChanged", from: "Customer", to: "RouteMgr" } }).summary,
     "Khách hàng → Quản lý tuyến");
   assert.equal(describeAuditChange({ action: "SettingChanged", event: { action: "SettingChanged", record_id: "SEAT_TTL_MINUTES", from: "15", to: "20" } }).after,
     "20 phút");
-  assert.match(describeAuditChange({ action: "DepartureStatusChanged",
-    event: { action: "DepartureStatusChanged", from: "Open", to: "Closed", source: "cron", reason: "deadline" } }).summary, /tự động: tới hạn chốt bán/);
+  assert.match(describeAuditChange({
+    action: "DepartureStatusChanged",
+    event: { action: "DepartureStatusChanged", from: "Open", to: "Closed", source: "cron", reason: "deadline" }
+  }).summary, /tự động: tới hạn chốt bán/);
   assert.equal(describeAuditChange({ action: "MoneyRecorded", event: { action: "MoneyRecorded", amount: "3180000" } }).before, undefined);
   assert.equal(describeAuditChange({ action: "StockReceiptChanged", event: { change: "posted" } }).summary, "Duyệt nhập kho");
   assert.equal(describeAuditChange({ action: "RoleChanged", event: null }).summary, "Không đọc được chi tiết");

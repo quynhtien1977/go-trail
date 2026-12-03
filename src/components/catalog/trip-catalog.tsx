@@ -1,15 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, MapPin, Search } from "lucide-react";
-import type { TripSummaryDto } from "@/schemas/catalog";
+import { ChevronDown, ChevronLeft, ChevronRight, MapPin, Search, SlidersHorizontal } from "lucide-react";
+import type { TripDifficultyLevel, TripSummaryDto } from "@/schemas/catalog";
 import { formatVnd, FALLBACK_TRIP_IMAGE } from "@/lib/catalog-client";
-
-function searchText(value: string) {
-  return value.toLocaleLowerCase("vi").normalize("NFD").replace(/\p{M}/gu, "").replaceAll("đ", "d");
-}
+import { emptyRanges, filterCatalogTrips, rangeError, tagKey, type Range, type RangeField } from "@/lib/trip-catalog-filters";
+import { TripCatalogFilters } from "./trip-catalog-filters";
 
 export function TripCatalog({ trips, phase, onRetry, layout }: {
   trips: TripSummaryDto[];
@@ -20,12 +18,24 @@ export function TripCatalog({ trips, phase, onRetry, layout }: {
   const carousel = layout === "carousel";
   const [city, setCity] = useState("");
   const [q, setQ] = useState("");
+  const [difficulty, setDifficulty] = useState<TripDifficultyLevel | "">("");
+  const [tag, setTag] = useState("");
+  const [ranges, setRanges] = useState(emptyRanges);
+  const [appliedRanges, setAppliedRanges] = useState(emptyRanges);
+  const [expanded, setExpanded] = useState(false);
+  const filterId = useId();
   const [edge, setEdge] = useState({ first: true, last: true });
   const carouselRef = useRef<HTMLDivElement>(null);
   const cities = [...new Set(trips.map(trip => trip.city))].sort((a, b) => a.localeCompare(b, "vi"));
-  const term = searchText(q.trim());
-  const filtered = trips.filter(trip => (!city || trip.city === city) &&
-    searchText([trip.name, trip.city, trip.location_name, ...trip.tags].join(" ")).includes(term));
+  const tags = new Map(trips.flatMap(trip => trip.tags).sort((a, b) => a.localeCompare(b, "vi")).map(value => [tagKey(value), value]));
+  const count = Number(Boolean(city)) + Number(Boolean(difficulty)) + Number(Boolean(tag)) +
+    Object.values(appliedRanges).filter(range => range.min || range.max).length;
+  const filtered = filterCatalogTrips(trips, { q, city, difficulty, tag, ranges: appliedRanges });
+
+  function updateRange(key: RangeField, range: Range) {
+    setRanges(previous => ({ ...previous, [key]: range }));
+    if (!rangeError(key, range)) setAppliedRanges(previous => ({ ...previous, [key]: range }));
+  }
 
   useEffect(() => {
     const node = carouselRef.current;
@@ -49,9 +59,10 @@ export function TripCatalog({ trips, phase, onRetry, layout }: {
     node.scrollBy({ left: direction * distance, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
   }
 
-  const clearFilters = (city || q) && (
-    <button type="button" onClick={() => { setCity(""); setQ(""); }}
-      className="min-h-9 w-fit rounded-full px-2 text-sm font-semibold text-forest-dark underline underline-offset-4">
+  const clearFilters = (city || q || count > 0 || Object.values(ranges).some(range => range.min || range.max)) && (
+    <button type="button" onClick={() => {
+      setCity(""); setQ(""); setDifficulty(""); setTag(""); setRanges(emptyRanges); setAppliedRanges(emptyRanges);
+    }} className="min-h-11 w-fit shrink-0 rounded-[5px] px-2 text-sm font-semibold text-forest-dark underline underline-offset-4">
       Xóa lọc
     </button>
   );
@@ -60,33 +71,39 @@ export function TripCatalog({ trips, phase, onRetry, layout }: {
     <div className="min-w-0 space-y-8">
       <div className={`flex flex-col rounded-2xl border border-black/10 p-4 sm:p-5 ${carousel
         ? "gap-4 bg-white/90 shadow-sm backdrop-blur-md xl:flex-row xl:items-center"
-        : "gap-3 bg-white sm:flex-row sm:items-center"}`}>
-        <label className={`relative block min-w-0 flex-1 ${carousel ? "xl:min-w-52 xl:max-w-sm" : ""}`}>
-          <span className="sr-only">Tìm tuyến</span>
-          <Search aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-neutral-500" />
-          <input type="search" value={q} onChange={event => setQ(event.target.value)} placeholder="Tìm tuyến, địa danh…" maxLength={100}
-            className="min-h-11 w-full rounded-xl border border-neutral-300 bg-white py-2.5 pl-10 pr-3 text-sm text-neutral-900 focus-visible:outline-2 focus-visible:outline-[#186734]" />
-        </label>
-        {carousel ? <div role="group" aria-label="Lọc theo tỉnh/thành" className="flex flex-wrap items-center gap-2">
-          <button type="button" aria-pressed={!city} onClick={() => setCity("")}
-            className={`min-h-9 rounded-full border px-3 py-1.5 text-xs font-bold transition-colors ${!city
-              ? "border-black bg-black text-white" : "border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-100"}`}>Tất cả</button>
-          {cities.map(option => (
-            <button key={option} type="button" aria-pressed={city === option} onClick={() => setCity(city === option ? "" : option)}
-              className={`min-h-9 rounded-full border px-3 py-1.5 text-xs font-bold transition-colors ${city === option
-                ? "border-[#186734] bg-[#186734] text-white" : "border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-100"}`}>
-              {option}
+        : "gap-4 bg-white"}`}>
+        <div className={carousel ? "contents" : "flex flex-wrap items-center gap-3"}>
+          <label className={`relative block min-w-0 ${carousel ? "flex-1 xl:min-w-52 xl:max-w-sm" : "w-full sm:w-auto sm:flex-1"}`}>
+            <span className="sr-only">Tìm tuyến</span>
+            <Search aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-neutral-500" />
+            <input type="search" value={q} onChange={event => setQ(event.target.value)} placeholder="Tìm tuyến, địa danh…" maxLength={100}
+              className="min-h-11 w-full rounded-xl border border-neutral-300 bg-white py-2.5 pl-10 pr-3 text-sm text-neutral-900 focus-visible:outline-2 focus-visible:outline-[#186734]" />
+          </label>
+          {carousel ? <div role="group" aria-label="Lọc theo tỉnh/thành" className="flex flex-wrap items-center gap-2">
+            <button type="button" aria-pressed={!city} onClick={() => setCity("")}
+              className={`min-h-9 rounded-full border px-3 py-1.5 text-xs font-bold transition-colors ${!city
+                ? "border-black bg-black text-white" : "border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-100"}`}>Tất cả</button>
+            {cities.map(option => (
+              <button key={option} type="button" aria-pressed={city === option} onClick={() => setCity(city === option ? "" : option)}
+                className={`min-h-9 rounded-full border px-3 py-1.5 text-xs font-bold transition-colors ${city === option
+                  ? "border-[#186734] bg-[#186734] text-white" : "border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-100"}`}>
+                {option}
+              </button>
+            ))}
+            {clearFilters}
+          </div> : <div className="flex w-full items-center gap-3 sm:w-auto">
+            <button type="button" aria-expanded={expanded} aria-controls={filterId} onClick={() => setExpanded(value => !value)}
+              className="group flex min-h-11 min-w-0 flex-1 items-center justify-center gap-2 rounded-xl border border-neutral-300 px-3 text-sm font-semibold text-forest-dark hover:bg-green-50 focus-visible:outline-2 focus-visible:outline-forest-dark aria-expanded:border-forest-dark/40 aria-expanded:bg-green-50">
+              <SlidersHorizontal className="size-4" aria-hidden="true" />
+              Bộ lọc nâng cao
+              {count > 0 && <span className="rounded-full bg-forest-dark px-2 text-xs leading-5 text-white">{count}</span>}
+              <ChevronDown className="size-4 transition-transform group-aria-expanded:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
             </button>
-          ))}
-          {clearFilters}
-        </div> : <>
-          <select aria-label="Lọc theo tỉnh/thành" value={city} onChange={event => setCity(event.target.value)}
-            className="min-h-11 min-w-0 rounded-xl border border-neutral-300 bg-white px-3 text-sm text-neutral-900 focus-visible:outline-2 focus-visible:outline-forest-dark sm:w-52">
-            <option value="">Tất cả tỉnh/thành</option>
-            {cities.map(option => <option key={option} value={option}>{option}</option>)}
-          </select>
-          {clearFilters}
-        </>}
+            {clearFilters}
+          </div>}
+        </div>
+        {!carousel && <TripCatalogFilters id={filterId} expanded={expanded} city={city} cities={cities} onCity={setCity}
+          difficulty={difficulty} tag={tag} tags={tags} ranges={ranges} onDifficulty={setDifficulty} onTag={setTag} onRange={updateRange} />}
       </div>
 
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -113,7 +130,7 @@ export function TripCatalog({ trips, phase, onRetry, layout }: {
       {phase === "error" && <button type="button" onClick={onRetry} className="min-h-11 rounded-[5px] border border-black bg-white px-4 text-sm font-semibold">Thử tải lại</button>}
       {phase === "loading" && <div aria-hidden="true" className="h-96 animate-pulse rounded-[5px] bg-white/65 motion-reduce:animate-none" />}
       {phase === "ready" && (filtered.length === 0
-        ? <p className="rounded-[5px] bg-white px-5 py-10 text-center">Chưa tìm thấy tuyến phù hợp. Hãy đổi từ khóa hoặc chọn tỉnh/thành khác.</p>
+        ? <p className="rounded-[5px] bg-white px-5 py-10 text-center">Chưa tìm thấy tuyến phù hợp. Hãy đổi từ khóa hoặc điều chỉnh bộ lọc.</p>
         : <div ref={carousel ? carouselRef : undefined}
             className={carousel ? "flex snap-x snap-mandatory gap-[30px] overflow-x-auto pb-6 [scrollbar-width:thin]" : "grid gap-6 sm:grid-cols-2 xl:grid-cols-3"}
             aria-label="Danh sách tuyến trekking">
@@ -164,7 +181,15 @@ function TripCard({ trip, carousel }: { trip: TripSummaryDto; carousel: boolean 
           </li>
         </ul>
         <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-[#ccc] pt-4">
-          <span className="text-xl font-bold tabular-nums sm:text-2xl"><span className="text-base">Giá vé:</span> {formatVnd(trip.base_price)}</span>
+          {trip.sale_price ? (
+            <span className="flex flex-wrap items-baseline gap-x-2 text-xl font-bold tabular-nums sm:text-2xl">
+              <span className="text-base">Giá vé:</span>
+              <del className="text-sm font-medium text-neutral-500">{formatVnd(trip.base_price)}</del>
+              <span className="text-[#186734]">{formatVnd(trip.sale_price)}</span>
+            </span>
+          ) : (
+            <span className="text-xl font-bold tabular-nums sm:text-2xl"><span className="text-base">Giá vé:</span> {formatVnd(trip.base_price)}</span>
+          )}
           <Link href={href} className="inline-flex min-h-11 items-center gap-1 rounded-full bg-[#FEBB02] px-4 text-xs font-extrabold uppercase tracking-wider text-black shadow-sm hover:bg-[#E5A800]">
             Chi tiết <span aria-hidden="true">→</span>
           </Link>

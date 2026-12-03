@@ -43,7 +43,7 @@ export function buildHoldInput(passengers: { seat_id: number; draft: PassengerDr
 }
 
 export function holdAttempt(previous: HoldAttempt | null, input: HoldSeatsInput, createKey: () => string): HoldAttempt {
-  const fingerprint = JSON.stringify(input.seats);
+  const fingerprint = JSON.stringify([input.seats, input.quote_key ?? null, input.voucher_code ?? null]);
   return previous?.fingerprint === fingerprint ? previous : {
     fingerprint, input: { ...input, idempotency_key: createKey() },
   };

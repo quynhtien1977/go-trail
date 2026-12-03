@@ -130,7 +130,7 @@ test("pickups must belong to the same active trip and deadlines/pickup times mus
   assert.equal(await db.departure.count(), 0);
 });
 
-test("Draft opens only with pickups and seats on an active trip; Open departures are no longer editable", async () => {
+test("Draft opens only with pickups and seats on an active trip; Open schedules cannot be edited", async () => {
   const empty = await createDeparture(db, manager, trip.trip_id, base, now);
   await withSeats(empty.departure_id);
   await assert.rejects(updateDeparture(db, manager, empty.departure_id, { status: "Open" }, now), { code: "RESOURCE_CONFLICT" });
@@ -154,6 +154,21 @@ test("Draft opens only with pickups and seats on an active trip; Open departures
   await assert.rejects(updateDeparture(db, manager, late.departure_id, { status: "Open" }, now), { code: "RESOURCE_CONFLICT" });
   await assert.rejects(createDeparture(db, manager, trip.trip_id, base, now), { code: "RESOURCE_CONFLICT" });
   assert.equal((await readManagedDeparture(db, manager, late.departure_id)).status, "Draft");
+});
+
+test("Open departure still supports an Admin regular price override and rejects promotion fields", async () => {
+  const draft = await createDeparture(db, manager, trip.trip_id, { ...base, pickups: schedule() }, now);
+  await withSeats(draft.departure_id);
+  const id = draft.departure_id;
+  await updateDeparture(db, manager, id, { status: "Open" }, now);
+  await assert.rejects(updateDeparture(db, admin, id, { fare_sale: null }, now), { code: "INVALID_INPUT" });
+  await assert.rejects(updateDeparture(db, admin, id, { fare_policy: null }, now), { code: "INVALID_INPUT" });
+  await assert.rejects(updateDeparture(db, manager, id, { price_override: "600000" }, now), { code: "FORBIDDEN" });
+  const updated = await updateDeparture(db, admin, id, { price_override: "600000" }, now);
+  assert.deepEqual([updated.price_override, updated.pickups, updated.booking_deadline], ["600000", draft.pickups, draft.booking_deadline]);
+  assert.equal((await updateDeparture(db, admin, id, { price_override: null }, now)).price, tripInput.base_price);
+  const changes = await db.auditLog.findMany({ where: { action: "DeparturePriceChanged", record_id: String(id) } });
+  assert.equal(changes.length, 2);
 });
 
 test("demo departures can open but are never listed for public sale", async () => {
