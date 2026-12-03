@@ -1,7 +1,7 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import type { DataClient } from "./database";
-import type { FinanceActivity, FinanceGroup, FinanceYear, ReportPeriod } from "@/schemas/report";
+import type { FinanceActivity, FinanceGroup, FinanceMonth, FinanceYear, ReportPeriod } from "@/schemas/report";
 
 type RevenueRow = {
   bucket: string | null; is_total: boolean;
@@ -96,54 +96,68 @@ function monthBoundary(year: number, month: number) {
   return Prisma.sql`make_timestamptz(${year}::int, ${month}::int, 1, 0, 0, 0, 'Asia/Ho_Chi_Minh')`;
 }
 
-export function financeYears(db: DataClient, latestYear: number) {
+export async function financeTotals(db: DataClient, latestYear: number) {
   const firstYear = latestYear - 2;
   const nextYear = latestYear + 1;
   const start = monthBoundary(firstYear, 1);
   const end = monthBoundary(nextYear, 1);
-  return db.$queryRaw<FinanceYear[]>`
+  const rows = await db.$queryRaw<(FinanceYear & { month: number | null })[]>`
     WITH receipts AS (
-      SELECT EXTRACT(YEAR FROM p.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::int AS year,
+      SELECT date_trunc('month', p.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS month_start,
         SUM(i.total_amount) AS revenue
       FROM payments p JOIN invoices i USING (invoice_id) JOIN departures d USING (departure_id)
       WHERE p.created_at >= ${start} AND p.created_at < ${end} AND NOT d.is_demo AND ${firstPaidFare}
       GROUP BY 1
     ), costs AS (
-      SELECT EXTRACT(YEAR FROM d.departure_date AT TIME ZONE 'Asia/Ho_Chi_Minh')::int AS year,
+      SELECT date_trunc('month', d.departure_date AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS month_start,
         c.amount AS departure_cost, CASE WHEN c.cost_type = 'Staff' THEN c.amount ELSE 0 END AS staff_cost,
         0::numeric AS maintenance_cost, 0::numeric AS supplies_cost
       FROM departure_costs c JOIN departures d USING (departure_id)
       WHERE d.departure_date >= ${start} AND d.departure_date < ${end} AND NOT d.is_demo
       UNION ALL
-      SELECT EXTRACT(YEAR FROM m.start_date)::int AS year, 0, 0, m.cost, 0
+      SELECT date_trunc('month', m.start_date::timestamp)::date, 0, 0, m.cost, 0
       FROM vehicle_maintenance m
       WHERE m.start_date >= make_date(${firstYear}::int, 1, 1)
         AND m.start_date < make_date(${nextYear}::int, 1, 1)
       UNION ALL
-      SELECT EXTRACT(YEAR FROM s.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::int AS year, 0, 0, 0, s.unit_cost * s.quantity
+      SELECT date_trunc('month', s.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 0, 0, 0, s.unit_cost * s.quantity
       FROM supply_transactions s
       WHERE s.txn_type = 'Receive' AND s.receipt_line_id IS NULL
         AND s.unit_cost IS NOT NULL AND s.created_at >= ${start} AND s.created_at < ${end}
       UNION ALL
-      SELECT EXTRACT(YEAR FROM r.posted_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::int AS year, 0, 0, 0, r.invoice_total
+      SELECT date_trunc('month', r.posted_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 0, 0, 0, r.invoice_total
       FROM stock_receipts r
       WHERE r.status = 'Posted' AND r.posted_at >= ${start} AND r.posted_at < ${end}
     ), expense_totals AS (
-      SELECT year, SUM(departure_cost) AS departure_cost, SUM(staff_cost) AS staff_cost,
+      SELECT month_start, SUM(departure_cost) AS departure_cost, SUM(staff_cost) AS staff_cost,
         SUM(maintenance_cost) AS maintenance_cost, SUM(supplies_cost) AS supplies_cost,
         COUNT(*)::int AS expense_entries
-      FROM costs GROUP BY year
-    ), yearly AS (
-      SELECT year, COALESCE(revenue, 0) AS revenue, COALESCE(departure_cost, 0) AS departure_cost,
+      FROM costs GROUP BY month_start
+    ), monthly AS (
+      SELECT EXTRACT(YEAR FROM months.start)::int AS year, EXTRACT(MONTH FROM months.start)::int AS month,
+        COALESCE(revenue, 0) AS revenue, COALESCE(departure_cost, 0) AS departure_cost,
         COALESCE(staff_cost, 0) AS staff_cost, COALESCE(supplies_cost, 0) AS supplies_cost,
         COALESCE(maintenance_cost, 0) AS maintenance_cost, COALESCE(expense_entries, 0) AS expense_entries
-      FROM generate_series(${firstYear}::int, ${latestYear}::int) AS years(year)
-      LEFT JOIN receipts USING (year) LEFT JOIN expense_totals USING (year)
+      FROM generate_series(make_date(${firstYear}::int, 1, 1)::timestamp,
+        make_date(${latestYear}::int, 12, 1)::timestamp, INTERVAL '1 month') AS months(start)
+      LEFT JOIN receipts ON receipts.month_start = months.start::date
+      LEFT JOIN expense_totals ON expense_totals.month_start = months.start::date
+    ), totals AS (
+      SELECT year, month, SUM(revenue) AS revenue, SUM(departure_cost) AS departure_cost, SUM(staff_cost) AS staff_cost,
+        SUM(maintenance_cost) AS maintenance_cost, SUM(supplies_cost) AS supplies_cost, SUM(expense_entries)::int AS expense_entries
+      FROM monthly GROUP BY year, ROLLUP(month)
     )
-    SELECT year, revenue::text, departure_cost::text, staff_cost::text, maintenance_cost::text, supplies_cost::text, expense_entries,
+    SELECT year, month, revenue::text, departure_cost::text, staff_cost::text, maintenance_cost::text, supplies_cost::text, expense_entries,
       (departure_cost + maintenance_cost + supplies_cost)::text AS expenses,
       (revenue - departure_cost - maintenance_cost - supplies_cost)::text AS balance
-    FROM yearly ORDER BY year DESC`;
+    FROM totals ORDER BY year DESC, month NULLS LAST`;
+  const annual: FinanceYear[] = [];
+  const monthly: FinanceMonth[] = [];
+  for (const { month, ...row } of rows) {
+    if (month === null) annual.push(row);
+    else monthly.push({ ...row, month });
+  }
+  return { annual, monthly };
 }
 
 type FinanceGroupRow = {

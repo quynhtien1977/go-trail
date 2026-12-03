@@ -447,6 +447,32 @@ try {
     assert.ok(tableRect && chartRect && tableRect.x < chartRect.x, `Annual table must be left of the chart at ${width}px`);
   }
 
+  const comparisonPeriod = page.getByLabel("Kỳ thu chi", { exact: true });
+  await comparisonPeriod.selectOption("quarter");
+  const comparisonYear = page.getByLabel("Năm thu chi", { exact: true });
+  const quarterlyComparison = page.getByRole("region", { name: "Bảng thu chi theo quý", exact: true });
+  const quarterlyChart = page.getByRole("region", { name: "Biểu đồ thu chi theo quý", exact: true });
+  assert.equal(await comparisonYear.inputValue(), "2026");
+  assert.equal(await quarterlyComparison.locator("tbody tr").count(), 4);
+  assert.equal(await quarterlyChart.getByRole("button").count(), 4);
+  const yearlyTotals = await quarterlyComparison.locator("tfoot td").allTextContents();
+  await quarterlyChart.getByRole("button", { name: /^Quý 4:/ }).focus();
+  assert.equal(await quarterlyChart.getByRole("button", { name: /^Quý 4:/ }).getAttribute("aria-pressed"), "true");
+  await page.getByRole("region", { name: "Thu, chi năm 2026", exact: true }).screenshot({ path: path.join(SHOTS, "stats-income-expense-quarter-1440.png") });
+
+  await comparisonPeriod.selectOption("month");
+  const monthlyComparison = page.getByRole("region", { name: "Bảng thu chi theo tháng", exact: true });
+  assert.equal(await monthlyComparison.locator("tbody tr").count(), 12);
+  assert.deepEqual(await monthlyComparison.locator("tfoot td").allTextContents(), yearlyTotals);
+  await comparisonYear.selectOption("2025");
+  await page.getByRole("heading", { name: "Thu, chi năm 2025", exact: true }).waitFor();
+  await page.setViewportSize({ width: 320, height: 900 });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Monthly comparison must fit the mobile page");
+  assert.ok(await monthlyComparison.evaluate(table => table.scrollWidth <= table.clientWidth), "All monthly amounts must fit without scrolling the table");
+  await page.getByRole("region", { name: "Thu, chi năm 2025", exact: true }).screenshot({ path: path.join(SHOTS, "stats-income-expense-month-320.png") });
+  await comparisonPeriod.selectOption("year");
+  await page.setViewportSize({ width: 1440, height: 900 });
+
   // 1. Verify annual comparison + unselected 2-column Tiền vé theo kỳ (Table left, Period chart right; Sub closed until clicked) @ 1440px
   const unselectedGuidance = page.getByText(/Bấm hoặc nhấn Enter\/Space trên một cột kỳ để mở chi tiết Top/);
   await unselectedGuidance.waitFor({ timeout: 10000 });

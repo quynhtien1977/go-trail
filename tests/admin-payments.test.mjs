@@ -163,6 +163,14 @@ describe("P03 Admin payment reconciliation (SCRUM-33)", () => {
       { year: 2034, revenue: "800000", departure_cost: "0", staff_cost: "0", maintenance_cost: "1000000", supplies_cost: "0", expenses: "1000000", balance: "-200000", expense_entries: 1 },
       { year: 2033, revenue: "0", departure_cost: "0", staff_cost: "0", maintenance_cost: "0", supplies_cost: "0", expenses: "0", balance: "0", expense_entries: 0 },
     ]);
+    assert.equal(yearly.monthly.length, 36);
+    const months = yearly.monthly.filter(row => row.year === 2035);
+    assert.deepEqual(months.map(row => row.month), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    assert.deepEqual(months.map(row => row.revenue), ["0", "0", "900000", "1800000", "0", "0", "500000", "0", "0", "300000", "0", "0"]);
+    assert.equal(months[4].supplies_cost, "150000");
+    assert.equal(months[6].expenses, "370000");
+    assert.equal(months[6].balance, "130000");
+    assert.equal(yearly.monthly.find(row => row.year === 2034 && row.month === 3).maintenance_cost, "1000000");
     assert.equal(yearly.items.length, 10);
     assert.equal(yearly.items[0].id, departure.departure_id);
     assert.deepEqual(yearly.items[0].amounts, ["900000", "700000", "500000", "300000"]);

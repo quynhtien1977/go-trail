@@ -37,6 +37,7 @@ export type FinanceYear = {
   balance: string;
   expense_entries: number;
 };
+export type FinanceMonth = FinanceYear & { month: number };
 export type FinancePeriodRanking = {
   label: string;
   total: string;
@@ -54,6 +55,7 @@ export type FinanceActivity = {
 };
 export type FinanceReport = {
   annual: FinanceYear[];
+  monthly: FinanceMonth[];
   year: number | null;
   group_by: FinanceGroup;
   period: FinancePeriod;

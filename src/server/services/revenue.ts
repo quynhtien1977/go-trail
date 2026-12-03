@@ -1,7 +1,7 @@
 import "server-only";
 import { financeReportQuery, parseReport, quarterlyRevenueQuery, type FinanceReport, type FinancePeriodRanking, type QuarterlyAmounts, type QuarterlyRevenueReport } from "@/schemas/report";
 import { requireActor, requireRole, type Actor } from "@/server/auth/authorization";
-import { financeActivity, financeGroups, financePeriodRankings, financeYears, quarterlyRevenueRows, revenueReport } from "@/server/repositories/revenue";
+import { financeActivity, financeGroups, financePeriodRankings, financeTotals, quarterlyRevenueRows, revenueReport } from "@/server/repositories/revenue";
 import { inTransaction, type Database } from "@/server/repositories/database";
 import { AppError } from "@/server/errors";
 import { bindDb } from "./bind-db";
@@ -60,7 +60,7 @@ export async function readFinanceReport(db: Database, identity: Actor, input: un
     });
   const pageSize = isTopGroup ? limit : 20;
   return inTransaction(db, async tx => {
-    const annual = await financeYears(tx, latestYear);
+    const { annual, monthly } = await financeTotals(tx, latestYear);
     const window = { year, startMonth, monthCount };
     const results = await financeGroups(tx, { ...window, group: group_by,
       limit: pageSize + 1, offset: (page - 1) * pageSize });
@@ -88,7 +88,7 @@ export async function readFinanceReport(db: Database, identity: Actor, input: un
     const activity = await financeActivity(tx, window, now);
     const hasMoreRows = rows.length > pageSize;
     const can_load_more = limit < 50 && ((isTopGroup && hasMoreRows) || period_rankings.some(entry => entry.other_amount !== "0"));
-    return { annual, year: allYears ? null : year, group_by, period, columns, items, period_amounts: periodAmounts,
+    return { annual, monthly, year: allYears ? null : year, group_by, period, columns, items, period_amounts: periodAmounts,
       period_total: results[0].period_total, limit, page,
       has_more: isTopGroup ? false : hasMoreRows, can_load_more, period_rankings, activity };
   }, { isolationLevel: "RepeatableRead" });

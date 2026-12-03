@@ -1,18 +1,20 @@
 "use client";
 
+import { Pagination } from "@/components/ui/pagination";
+
 import { useId, useState, type ReactNode } from "react";
 import { Notice, buttonOutline } from "@/components/accounts/ui-parts";
 import { useLoad } from "@/components/accounts/use-load";
 import { filterControlClass, filterGridClass } from "@/components/ui/filter-toolbar";
 import {
   FINANCE_TOP_OPTIONS, dashboardClient, financeGroupNames, financeWindowLabel, formatMoney, formatStatisticsTripName,
-  isUnauthorizedLoad, nextFinanceLimit, parseVnd, vietnamDate, watchUnauthorized,
+  isUnauthorizedLoad, nextFinanceLimit, parseVnd, sumVnd, vietnamDate, watchUnauthorized,
 } from "@/lib/admin-insights-ui";
 import { formatVietnamTimestamp } from "@/lib/vietnam-time";
 import { cn } from "@/lib/utils";
-import type { FinanceGroup, FinancePeriod, FinanceReport, FinanceYear } from "@/schemas/report";
+import type { FinanceGroup, FinanceMonth, FinancePeriod, FinanceReport, FinanceYear } from "@/schemas/report";
 import { FinanceActivitySection } from "./finance-activity";
-import { AnnualFinanceChart, FinancePeriodCharts } from "./finance-charts";
+import { FinanceComparisonChart, FinancePeriodCharts, type FinanceComparisonRow } from "./finance-charts";
 import { StaffFeeSummary } from "./staff-fee-summary";
 
 const ZERO = BigInt(0);
@@ -72,7 +74,7 @@ export function FinanceReportView({ onUnauthorized }: { onUnauthorized: () => vo
 
   return (
     <div className="space-y-6">
-      {report && <AnnualFinance rows={report.annual} />}
+      {report && <FinanceComparison rows={report.annual} monthly={report.monthly} />}
       <section aria-labelledby="fare-heading" aria-busy={isRefreshing} className="min-w-0 space-y-5 rounded-[8px] border border-[#D8E2EF] bg-white p-4 sm:p-5">
         <div>
           <h2 id="fare-heading" className="text-base font-bold text-[#263449]">Tiền vé theo kỳ</h2>
@@ -162,12 +164,40 @@ function ReportSelect({ label, value, onChange, children }: {
   );
 }
 
-function AnnualFinance({ rows }: { rows: FinanceYear[] }) {
+function FinanceComparison({ rows, monthly }: { rows: FinanceYear[]; monthly: FinanceMonth[] }) {
   const orderedYears = [...rows].sort((a, b) => a.year - b.year);
+  const [period, setPeriod] = useState<FinancePeriod>("year");
+  const [selectedYear, setSelectedYear] = useState<number | null>(null);
+  const year = rows.find(row => row.year === selectedYear)?.year ?? orderedYears.at(-1)?.year ?? 0;
   return (
     <section aria-labelledby="annual-heading" className="min-w-0 space-y-4 rounded-[8px] border border-[#D8E2EF] bg-white p-4 sm:p-5">
-      <h2 id="annual-heading" className="text-base font-bold text-[#263449]">Thu, chi trong 3 năm</h2>
-      <div className="grid min-w-0 grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,320px)] lg:items-start xl:grid-cols-[minmax(0,1fr)_minmax(0,400px)] 2xl:grid-cols-[minmax(0,1fr)_minmax(0,440px)]">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <h2 id="annual-heading" className="text-base font-bold text-[#263449]">{period === "year" ? "Thu, chi trong 3 năm" : `Thu, chi năm ${year}`}</h2>
+        <div className="grid w-full gap-2 sm:w-auto sm:grid-flow-col">
+          <ReportSelect label="Kỳ thu chi" value={period} onChange={value => setPeriod(value as FinancePeriod)}>
+            <option value="year">Theo năm</option>
+            <option value="quarter">Theo quý</option>
+            <option value="month">Theo tháng</option>
+          </ReportSelect>
+          {period !== "year" && <ReportSelect label="Năm thu chi" value={year} onChange={value => setSelectedYear(Number(value))}>
+            {rows.map(row => <option key={row.year} value={row.year}>{row.year}</option>)}
+          </ReportSelect>}
+        </div>
+      </div>
+      {period === "year" ? <AnnualFinance orderedYears={orderedYears} /> : (
+        <PeriodFinance period={period} months={monthly.filter(row => row.year === year)} year={year} />
+      )}
+      <p className="text-xs text-[#3D4E66]">Thu vé theo ngày thanh toán thành công. Chi nhân sự và chuyến theo ngày khởi hành, bảo dưỡng theo ngày bắt đầu, vật tư theo ngày nhập kho có giá. Kỳ tính theo giờ Việt Nam.</p>
+    </section>
+  );
+}
+
+const comparisonGrid = "grid min-w-0 grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,320px)] lg:items-start xl:grid-cols-[minmax(0,1fr)_minmax(0,400px)] 2xl:grid-cols-[minmax(0,1fr)_minmax(0,440px)]";
+const comparisonChartPanel = "min-w-0 border-t border-[#D8E2EF] pt-4 lg:border-l lg:border-t-0 lg:pl-5 lg:pt-0";
+
+function AnnualFinance({ orderedYears }: { orderedYears: FinanceYear[] }) {
+  return (
+      <div className={comparisonGrid}>
         <div className="min-w-0">
           <ul className="divide-y divide-[#E8EEF8] rounded-[8px] border border-[#D8E2EF] sm:hidden">
             {orderedYears.map(row => {
@@ -263,13 +293,67 @@ function AnnualFinance({ rows }: { rows: FinanceYear[] }) {
             </table>
           </div>
         </div>
-        <div className="min-w-0 border-t border-[#D8E2EF] pt-4 lg:border-l lg:border-t-0 lg:pl-5 lg:pt-0">
-          <AnnualFinanceChart rows={orderedYears} />
+        <div className={comparisonChartPanel}>
+          <FinanceComparisonChart period="năm" rows={orderedYears.map(row => ({ ...row, label: String(row.year), title: `Năm ${row.year}` }))} />
         </div>
       </div>
-      <p className="text-xs text-[#3D4E66]">Chi phí nhân sự và chuyến theo ngày khởi hành, bảo dưỡng theo ngày bắt đầu, vật tư theo ngày nhập kho có giá.</p>
-    </section>
   );
+}
+
+function PeriodFinance({ period, months, year }: { period: "quarter" | "month"; months: FinanceMonth[]; year: number }) {
+  const quarter = period === "quarter";
+  const periodName = quarter ? "quý" : "tháng";
+  const total = (rows: FinanceMonth[], key: "revenue" | "expenses" | "balance") =>
+    sumVnd(rows.map(row => row[key]));
+  const yearly = { revenue: total(months, "revenue"), expenses: total(months, "expenses"), balance: total(months, "balance") };
+  const rows: FinanceComparisonRow[] = quarter
+    ? [1, 2, 3, 4].map(index => {
+      const group = months.filter(row => Math.ceil(row.month / 3) === index);
+      return { label: `Q${index}`, title: `Quý ${index}`, revenue: total(group, "revenue"),
+        expenses: total(group, "expenses"), balance: total(group, "balance") };
+    })
+    : months.map(row => ({ ...row, label: `T${row.month}`, title: `Tháng ${row.month}` }));
+
+  return (
+    <div className={cn(comparisonGrid, !quarter && "xl:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] 2xl:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]")}>
+      <div role="region" aria-label={`Bảng thu chi theo ${periodName}`} tabIndex={0}
+        className={cn("min-w-0 overflow-x-auto rounded-[8px] border border-[#D8E2EF]", focusBlue)}>
+        <table className="block w-full border-collapse text-sm sm:table" role="table">
+          <thead className={cn(headingRow, "hidden sm:table-header-group")}><tr>
+            <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-left">Kỳ</th>
+            <th scope="col" className={moneyCell}>Thu vé</th>
+            <th scope="col" className={moneyCell}>Chi ghi nhận</th>
+            <th scope="col" className={moneyCell}>Thu − chi</th>
+          </tr></thead>
+          <tbody className="block divide-y divide-[#E8EEF8] sm:table-row-group" role="rowgroup">
+            {rows.map(row => <tr key={row.title} role="row" className="block px-3 py-2 text-[#263449] even:bg-[#F7FAFE] sm:table-row sm:p-0">
+              <th scope="row" role="rowheader" className="block whitespace-nowrap pb-1 text-left font-semibold sm:table-cell sm:px-3 sm:py-2.5">{row.title}</th>
+              <ComparisonMoneyCells row={row} />
+            </tr>)}
+          </tbody>
+          <tfoot className="block border-t-2 border-[#2458A6]/30 bg-[#E8EEF8] font-bold text-[#1A4280] sm:table-footer-group" role="rowgroup"><tr role="row" className="block px-3 py-2 sm:table-row sm:p-0">
+            <th scope="row" role="rowheader" className="block whitespace-nowrap pb-1 text-left sm:table-cell sm:px-3 sm:py-2.5">Cả năm</th>
+            <ComparisonMoneyCells row={yearly} />
+          </tr></tfoot>
+        </table>
+      </div>
+      <div className={comparisonChartPanel}>
+        <FinanceComparisonChart key={`${year}:${period}`} period={periodName} rows={rows} />
+      </div>
+    </div>
+  );
+}
+
+function ComparisonMoneyCells({ row }: { row: Pick<FinanceYear, "revenue" | "expenses" | "balance"> }) {
+  return ([
+    ["Thu vé", row.revenue, ""],
+    ["Chi ghi nhận", row.expenses, "text-[#735782]"],
+    ["Thu − chi", row.balance, cn("font-semibold", parseVnd(row.balance) < ZERO && "text-[#C62828]")],
+  ] as const).map(([label, amount, tone]) => (
+    <td key={label} role="cell" className={cn("flex items-baseline justify-between gap-2 py-0.5 text-xs tabular-nums sm:table-cell sm:px-3 sm:py-2.5 sm:text-right sm:text-sm", tone)}>
+      <span className="text-[#3D4E66] sm:hidden">{label}</span><span>{formatMoney(amount)}</span>
+    </td>
+  ));
 }
 
 function ExpenseBreakdown({ row }: { row: FinanceYear }) {
@@ -374,17 +458,7 @@ function FareTable({ report, onPage }: {
           )}
         </>
       )}
-      {(report.page > 1 || report.has_more) && (
-        <nav aria-label="Phân trang thống kê" className="flex items-center justify-end gap-2">
-          <button type="button" disabled={report.page === 1}
-            className={cn("inline-flex min-h-10 items-center justify-center rounded-[6px] border border-[#D8E2EF] bg-white px-3 text-sm font-semibold text-[#263449] hover:bg-[#E8EEF8] disabled:cursor-not-allowed disabled:opacity-50", focusBlue)}
-            onClick={() => onPage(report.page - 1)}>Trang trước</button>
-          <span className="px-1 text-sm text-[#3D4E66]">Trang {report.page}</span>
-          <button type="button" disabled={!report.has_more}
-            className={cn("inline-flex min-h-10 items-center justify-center rounded-[6px] border border-[#D8E2EF] bg-white px-3 text-sm font-semibold text-[#263449] hover:bg-[#E8EEF8] disabled:cursor-not-allowed disabled:opacity-50", focusBlue)}
-            onClick={() => onPage(report.page + 1)}>Trang sau</button>
-        </nav>
-      )}
+      <Pagination label="Phân trang thống kê" page={report.page} hasMore={report.has_more} onChange={onPage} />
     </div>
   );
 }

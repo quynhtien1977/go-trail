@@ -11,19 +11,21 @@ import type { FinanceGroup, FinancePeriodRanking, FinanceYear } from "@/schemas/
 const ZERO = BigInt(0);
 const focusBlue = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2458A6]";
 
-export function AnnualFinanceChart({ rows }: { rows: FinanceYear[] }) {
-  const ordered = [...rows].sort((a, b) => a.year - b.year);
-  const scale = buildChartScale(ordered.flatMap((row) => [row.revenue, row.expenses]));
-  const [inspectedYear, setInspectedYear] = useState<number | null>(ordered[ordered.length - 1]?.year ?? null);
-  const active = ordered.find((row) => row.year === inspectedYear) ?? ordered[ordered.length - 1];
+export type FinanceComparisonRow = Pick<FinanceYear, "revenue" | "expenses" | "balance"> & { label: string; title: string };
+
+export function FinanceComparisonChart({ rows, period }: { rows: FinanceComparisonRow[]; period: "năm" | "quý" | "tháng" }) {
+  const scale = buildChartScale(rows.flatMap((row) => [row.revenue, row.expenses]));
+  const [inspectedPeriod, setInspectedPeriod] = useState<string | null>(null);
+  const active = rows.find((row) => row.title === inspectedPeriod) ?? rows.at(-1);
   const activeNegative = active ? parseVnd(active.balance) < ZERO : false;
+  const compact = rows.length > 4;
 
   return (
     <div className="min-w-0">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-sm font-bold text-[#263449]">Thu vé và chi ghi nhận</h3>
-          <p className="text-xs text-[#3D4E66]">So sánh tổng thu vé và tổng chi theo năm · Đơn vị: VND</p>
+          <p className="text-xs text-[#3D4E66]">So sánh tổng thu vé và tổng chi theo {period} · Đơn vị VND</p>
         </div>
         <div className="flex flex-wrap items-center gap-4 text-xs font-medium text-[#3D4E66]">
           <span className="inline-flex items-center gap-1.5">
@@ -37,13 +39,14 @@ export function AnnualFinanceChart({ rows }: { rows: FinanceYear[] }) {
 
       {scale.max === ZERO ? (
         <p className="border-y border-[#E8EEF8] py-10 text-center text-sm text-[#3D4E66]">
-          Chưa ghi nhận thu vé hoặc chi phí trong 3 năm gần nhất.
+          Chưa ghi nhận thu vé hoặc chi phí trong kỳ.
         </p>
       ) : (
         <>
-          <div className="overflow-x-auto pb-1">
-            <div className="min-w-[260px] pt-3">
-              <div className="relative flex h-44 items-end gap-4 border-b border-[#D8E2EF] pl-16 sm:pl-20">
+          {compact && <p className="mb-2 text-xs text-[#3D4E66] min-[1440px]:hidden">Cuộn ngang biểu đồ để xem đủ 12 tháng.</p>}
+          <div className={cn("overflow-x-auto pb-1", focusBlue)} tabIndex={0} role="region" aria-label={`Biểu đồ thu chi theo ${period}`}>
+            <div className="pt-3" style={{ minWidth: Math.max(260, 80 + rows.length * 44) }}>
+              <div className={cn("relative flex h-44 items-end border-b border-[#D8E2EF] pl-16 sm:pl-20", compact ? "gap-2" : "gap-4")}>
                 {scale.ticks.map((tick) => (
                   <div key={tick.key} aria-hidden="true"
                     className="pointer-events-none absolute inset-x-0 border-t border-dashed border-[#D8E2EF]/90"
@@ -53,38 +56,39 @@ export function AnnualFinanceChart({ rows }: { rows: FinanceYear[] }) {
                     </span>
                   </div>
                 ))}
-                {ordered.map((row) => {
+                {rows.map((row) => {
                   const revHeight = barHeightPercent(row.revenue, scale.max);
                   const expHeight = barHeightPercent(row.expenses, scale.max);
-                  const isActive = active?.year === row.year;
+                  const isActive = active?.title === row.title;
                   return (
-                    <button key={row.year} type="button"
-                      onClick={() => setInspectedYear(row.year)}
-                      onFocus={() => setInspectedYear(row.year)}
-                      onMouseEnter={() => setInspectedYear(row.year)}
+                    <button key={row.title} type="button"
+                      onClick={() => setInspectedPeriod(row.title)}
+                      onFocus={() => setInspectedPeriod(row.title)}
+                      onMouseEnter={() => setInspectedPeriod(row.title)}
                       aria-pressed={isActive}
-                      aria-label={`Năm ${row.year}: Thu vé ${formatMoney(row.revenue)}, Chi ghi nhận ${formatMoney(row.expenses)}, Thu trừ chi ${formatMoney(row.balance)}`}
-                      title={`Năm ${row.year} · Thu vé: ${formatMoney(row.revenue)} · Chi: ${formatMoney(row.expenses)}`}
+                      aria-label={`${row.title}: Thu vé ${formatMoney(row.revenue)}, Chi ghi nhận ${formatMoney(row.expenses)}, Thu trừ chi ${formatMoney(row.balance)}`}
+                      title={`${row.title} · Thu vé ${formatMoney(row.revenue)} · Chi ${formatMoney(row.expenses)}`}
                       className={cn(
-                        "relative z-10 flex h-full flex-1 items-end justify-center gap-1.5 rounded-t-[4px] px-2 pt-2 transition-colors",
+                        "relative z-10 flex h-full min-w-0 flex-1 items-end justify-center rounded-t-[4px] pt-2 transition-colors",
+                        compact ? "gap-1 px-1" : "gap-1.5 px-2",
                         focusBlue,
                         isActive ? "bg-[#E8EEF8]/75" : "hover:bg-[#F3F6FB]",
                       )}>
                       <span aria-hidden="true"
-                        className="w-4 rounded-t-[3px] bg-[#2458A6] sm:w-5"
+                        className={cn("rounded-t-[3px] bg-[#2458A6]", compact ? "w-3" : "w-4 sm:w-5")}
                         style={{ height: revHeight > 0 ? `${revHeight}%` : "2px", opacity: revHeight > 0 ? 1 : 0.25 }} />
                       <span aria-hidden="true"
-                        className="w-4 rounded-t-[3px] bg-[#735782] sm:w-5"
+                        className={cn("rounded-t-[3px] bg-[#735782]", compact ? "w-3" : "w-4 sm:w-5")}
                         style={{ height: expHeight > 0 ? `${expHeight}%` : "2px", opacity: expHeight > 0 ? 1 : 0.25 }} />
                     </button>
                   );
                 })}
               </div>
-              <div aria-hidden="true" className="flex gap-4 pl-16 pt-2 text-xs font-semibold sm:pl-20">
-                {ordered.map((row) => (
-                  <span key={row.year} className={cn("flex-1 text-center tabular-nums",
-                    active?.year === row.year ? "text-[#2458A6]" : "text-[#3D4E66]")}>
-                    {row.year}
+              <div aria-hidden="true" className={cn("flex pl-16 pt-2 text-xs font-semibold sm:pl-20", compact ? "gap-2" : "gap-4")}>
+                {rows.map((row) => (
+                  <span key={row.title} className={cn("min-w-0 flex-1 text-center tabular-nums",
+                    active?.title === row.title ? "text-[#2458A6]" : "text-[#3D4E66]")}>
+                    {row.label}
                   </span>
                 ))}
               </div>
@@ -92,7 +96,7 @@ export function AnnualFinanceChart({ rows }: { rows: FinanceYear[] }) {
           </div>
           {active && (
             <p aria-live="polite" className="mt-3 flex flex-wrap gap-x-3 gap-y-1 border-t border-[#E8EEF8] pt-2.5 text-xs text-[#263449]">
-              <span className="font-bold">Năm {active.year}:</span>
+              <span className="font-bold">{active.title}</span>
               <span>Thu vé <strong className="tabular-nums text-[#2458A6]">{formatMoney(active.revenue)}</strong></span>
               <span>Chi ghi nhận <strong className="tabular-nums text-[#735782]">{formatMoney(active.expenses)}</strong></span>
               <span>
