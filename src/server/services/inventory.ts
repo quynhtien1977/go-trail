@@ -6,13 +6,18 @@ import {
   createSupplyItemSchema,
   updateSupplyItemSchema,
   receiveSupplySchema,
+  supplyExportSchema,
+  supplyImportSchema,
   supplyItemQuerySchema,
+  supplyNameKey,
+  type SupplyImportResult,
   type SupplyItemDto,
   type SupplyTransactionDto,
 } from "@/schemas/inventory";
 import type { Page } from "@/schemas/catalog";
+import { exportRowLimit } from "@/schemas/data-transfer";
 import { requireActor, requireRole, type Actor, type AuthDatabase } from "@/server/auth/authorization";
-import { writeAudit } from "@/server/audit";
+import { writeAudit, writeAudits } from "@/server/audit";
 import { AppError } from "@/server/errors";
 import { bindDb } from "./bind-db";
 
@@ -145,6 +150,33 @@ export async function listSupplyItems(db: Database, identity: Actor, input: unkn
   };
 }
 
+export async function exportSupplyItems(db: Database, identity: Actor, input: unknown): Promise<SupplyItemDto[]> {
+  const query = parse(supplyExportSchema, input);
+  return inTransaction(db, async (tx) => {
+    await staffReader(tx, identity);
+    const items = await inventory.selectSupplyExport(tx, query, exportRowLimit + 1);
+    if (items.length > exportRowLimit) throw new AppError("EXPORT_TOO_LARGE", 422);
+    return items.map((item) => itemDto(item, item.on_hand));
+  }, { isolationLevel: "RepeatableRead" });
+}
+
+// All-or-nothing: one invalid row rejects the file. Names already in the catalog are skipped and reported, so a repeated
+// import changes nothing. New items start at zero stock; quantities enter through an approved stock receipt.
+export async function importSupplyItems(db: Database, identity: Actor, input: unknown): Promise<SupplyImportResult> {
+  const { rows } = parse(supplyImportSchema, input);
+  if (new Set(rows.map((row) => supplyNameKey(row.name))).size !== rows.length) throw new AppError("INVALID_INPUT", 422);
+  return inTransaction(db, async (tx) => {
+    await inventory.lockSupplyImport(tx);
+    const actor = await hrOrAdmin(tx, identity);
+    const taken = new Set((await inventory.listSupplyNames(tx)).map(supplyNameKey));
+    const fresh = rows.filter((row) => !taken.has(supplyNameKey(row.name)));
+    const created = fresh.length ? await inventory.insertSupplyItems(tx, fresh) : [];
+    await writeAudits(tx, actor.user_id, created.map((item) => ({ action: "SupplyItemCreated", record_id: item.item_id })));
+    const names = new Set(created.map((item) => item.name));
+    return { created: created.length, skipped: rows.filter((row) => !names.has(row.name)).map((row) => row.name) };
+  });
+}
+
 // A retried receipt (same idempotency key and payload) returns the first transaction instead of adding stock twice.
 // The key is checked after the item lock: a concurrent retry of the same receipt waits on that lock and then sees the
 // committed row. Postgres aborts the transaction on a unique violation, so the P2002 path never queries again; it can
@@ -205,4 +237,6 @@ export const inventoryService = bindDb({
   updateSupplyItem,
   readSupplyItem,
   listSupplyItems,
+  exportSupplyItems,
+  importSupplyItems,
 });

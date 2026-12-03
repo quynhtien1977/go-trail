@@ -357,6 +357,13 @@ try {
   });
   route("staff/supplies", "/api/staff/supplies", ["HRMgr", "Admin"], { GET: undefined });
   route("staff/supplies", "/api/staff/supplies", ["HRMgr", "Admin"], { POST: () => ({ name: `Vật tư ${next()}`, category: "Gear", unit: "hộp" }) });
+  route("staff/supplies/import", "/api/staff/supplies/import", ["HRMgr", "Admin"], {
+    POST: () => ({ rows: [{ name: `Vật tư Excel ${next()}`, category: "Gear", unit: "hộp", unit_price: "15000" }] }),
+  });
+  route("staff/supplies/export", "/api/staff/supplies/export", ["HRMgr", "Admin"], {
+    POST: () => ({ ids: [fixtureItem.item_id] }),
+  });
+  endpoints.at(-1).success = 200;
   route("staff/supplies/[id]", `/api/staff/supplies/${fixtureItem.item_id}`, ["HRMgr", "Admin"], { GET: undefined });
   route("staff/supplies/[id]", `/api/staff/supplies/${fixtureItem.item_id}`, ["HRMgr", "Admin"], { PATCH: () => ({ low_stock_threshold: 3 }) });
   route("staff/supplies/suppliers", "/api/staff/supplies/suppliers", ["HRMgr", "Admin"], { GET: undefined,

@@ -64,6 +64,33 @@ export async function pageSupplyItems(
   });
   const totalItems = await db.supplyItem.count({ where });
 
+  return { items: await withStock(db, rows), totalItems };
+}
+
+// take = limit + 1 lets the service tell "exactly the limit" from "too many".
+export async function selectSupplyExport(db: DataClient, query: { ids?: number[]; category?: SupplyCategory; is_active?: boolean }, take: number) {
+  const rows = await db.supplyItem.findMany({
+    where: { item_id: query.ids ? { in: query.ids } : undefined, category: query.category, is_active: query.is_active },
+    orderBy: { item_id: "asc" }, take,
+  });
+  return withStock(db, rows);
+}
+
+export async function listSupplyNames(db: DataClient) {
+  return (await db.supplyItem.findMany({ select: { name: true } })).map((item) => item.name);
+}
+
+// Serialize bulk catalog imports so simultaneous files agree on case/whitespace-normalized names.
+export async function lockSupplyImport(tx: Transaction) {
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(717068)::text`;
+}
+
+// Returns only the rows actually inserted; a name added concurrently is skipped instead of aborting the import.
+export function insertSupplyItems(tx: Transaction, data: Prisma.SupplyItemCreateManyInput[]) {
+  return tx.supplyItem.createManyAndReturn({ data, skipDuplicates: true, select: { item_id: true, name: true } });
+}
+
+async function withStock<T extends { item_id: number }>(db: DataClient, rows: T[]) {
   const itemIds = rows.map((r) => r.item_id);
   const stockMap: Record<number, number> = {};
   if (itemIds.length > 0) {
@@ -78,11 +105,10 @@ export async function pageSupplyItems(
     }
   }
 
-  const items = rows.map((r) => ({
+  return rows.map((r) => ({
     ...r,
     on_hand: stockMap[r.item_id] ?? 0,
   }));
-  return { items, totalItems };
 }
 
 export function findSupplyTransactionByKey(db: DataClient, key: string) {

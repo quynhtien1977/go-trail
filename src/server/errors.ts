@@ -3,6 +3,7 @@ import "server-only";
 export type ErrorCode = "INVALID_INPUT" | "UNAUTHENTICATED" | "FORBIDDEN" | "NOT_FOUND"
   | "REGISTRATION_UNAVAILABLE" | "RATE_LIMITED" | "ACCESS_CONFLICT" | "AUTH_UNAVAILABLE"
   | "RESOURCE_CONFLICT" | "VEHICLE_UNAVAILABLE" | "BOOKING_UNAVAILABLE" | "CRON_UNAVAILABLE"
+  | "EXPORT_TOO_LARGE"
   | "TRIP_COVER_INVALID" | "TRIP_COVER_TOO_LARGE" | "TRIP_COVER_UNAVAILABLE"
   | "VOUCHER_INVALID" | "VOUCHER_SCOPE" | "VOUCHER_EXHAUSTED" | "VOUCHER_MINIMUM" | "VOUCHER_AMOUNT"
   | "FARE_CHANGED" | "FARE_UNPAYABLE"
@@ -21,6 +22,7 @@ const messages: Record<ErrorCode, string> = {
   VEHICLE_UNAVAILABLE: "Xe đang bảo dưỡng, ngừng hoạt động hoặc đã được phân công trong thời gian này.",
   BOOKING_UNAVAILABLE: "Dịch vụ đặt vé tạm thời không khả dụng. Vui lòng thử lại sau.",
   CRON_UNAVAILABLE: "Tác vụ nền tạm thời không khả dụng. Vui lòng thử lại sau.",
+  EXPORT_TOO_LARGE: "Danh sách vượt quá 5.000 dòng. Hãy lọc bớt rồi xuất lại.",
   TRIP_COVER_INVALID: "Ảnh bìa phải là tệp JPG, PNG hoặc WebP hợp lệ.",
   TRIP_COVER_TOO_LARGE: "Ảnh bìa phải có dung lượng tối đa 3 MB.",
   TRIP_COVER_UNAVAILABLE: "Chưa tải được ảnh bìa. Vui lòng thử lại.",
