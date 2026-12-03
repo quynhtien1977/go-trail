@@ -5,13 +5,14 @@ import Link from "next/link";
 import { useSession } from "next-auth/react";
 import type { SeatMapDto } from "@/schemas/seat-map";
 import { fetchDeparturePickups, fetchDepartureSeats, fetchFareQuote } from "@/lib/booking-client";
-import { applyVoucherSelection, availableSelection, unitPriceDisplay } from "@/lib/booking-presentation";
+import { availableSelection, unitPriceDisplay } from "@/lib/booking-presentation";
 import { formatVnd } from "@/lib/catalog-client";
 import { SeatMap } from "./seat-map";
 import { PassengerCheckout } from "./passenger-checkout";
 import type { DeparturePickupSource } from "@/lib/booking-checkout";
 import { groupFare } from "@/lib/group-fare";
 import type { FareQuote, FareTier } from "@/schemas/fare";
+import { useVoucherEntry, VoucherEntry } from "./voucher-entry";
 
 export function DepartureSeatPicker({ tripId, tripName, departureId, departureDate, price, originalPrice, tiers, departurePickups, onBookingLockChange }: {
   tripId: number; tripName: string; departureId: number; departureDate: string; price: string; originalPrice?: string;
@@ -31,10 +32,7 @@ export function DepartureSeatPicker({ tripId, tripName, departureId, departureDa
   const [revision, setRevision] = useState(0);
   const [bookingLocked, setBookingLocked] = useState(false);
   const [schedule, setSchedule] = useState<{ id: number; data: DeparturePickupSource | null } | null>(null);
-  const [voucherDraft, setVoucherDraft] = useState("");
   const [voucher, setVoucher] = useState<string>();
-  const [voucherInputError, setVoucherInputError] = useState("");
-  const [voucherQuoteRevision, setVoucherQuoteRevision] = useState(0);
   const [stepQuoteResult, setStepQuoteResult] = useState<{ key: string; quote?: FareQuote; error?: string }>();
 
   // The confirmed schedule of this departure; without it checkout stays a preview and cannot hold seats.
@@ -87,19 +85,23 @@ export function DepartureSeatPicker({ tripId, tripName, departureId, departureDa
   const availableCount = map?.vehicles.reduce((count, vehicle) => count + vehicle.seats.filter(seat => seat.status === "Available").length, 0) ?? 0;
   const canAddSecondSeat = currentSelection.length === 1 && tiers[0]?.min_seats === 2 && availableCount >= 2
     && (map?.booking_seat_limit ?? 0) >= 2;
-  const stepQuoteKey = `${departureId}:${currentSelection.length}:${price}:${voucher ?? ""}:${voucherQuoteRevision}`;
-  const currentStepQuote = voucher && currentSelection.length > 0 && canChoose && stepQuoteResult?.key === stepQuoteKey
+  const seatCount = currentSelection.length;
+  const userId = session?.user.user_id;
+  const stepQuoteScope = `${departureId}:${seatCount}:${price}:${userId ?? ""}`;
+  const stepQuoteKey = `${stepQuoteScope}:${voucher ?? ""}`;
+  const voucherEntry = useVoucherEntry({ departureId, seatCount, voucher, enabled: canChoose, userId });
+  const currentStepQuote = voucher && seatCount > 0 && canChoose && stepQuoteResult?.key === stepQuoteKey
     ? stepQuoteResult
     : undefined;
-  const checkingStepVoucher = Boolean(voucher && currentSelection.length > 0 && canChoose && !currentStepQuote);
+  const checkingStepVoucher = Boolean(voucher && seatCount > 0 && canChoose && !currentStepQuote);
   const appliedStepFare = currentStepQuote?.quote && !currentStepQuote.error && currentStepQuote.quote.fare.voucher_code === voucher
     ? currentStepQuote.quote.fare
     : undefined;
 
   useEffect(() => {
-    if (!canChoose || !currentSelection.length || !voucher) return;
+    if (!canChoose || !seatCount || !voucher || currentStepQuote) return;
     const controller = new AbortController();
-    fetchFareQuote(departureId, currentSelection.length, voucher, controller.signal)
+    fetchFareQuote(departureId, seatCount, voucher, controller.signal)
       .then(result => {
         if (!controller.signal.aborted) setStepQuoteResult({ key: stepQuoteKey, quote: result });
       })
@@ -109,14 +111,19 @@ export function DepartureSeatPicker({ tripId, tripName, departureId, departureDa
         setStepQuoteResult({ key: stepQuoteKey, error: message });
       });
     return () => controller.abort();
-  }, [canChoose, currentSelection.length, departureId, voucher, stepQuoteKey]);
+  }, [canChoose, seatCount, departureId, voucher, stepQuoteKey, currentStepQuote]);
+
+  function updateStepVoucher(next: string | undefined, quote?: FareQuote) {
+    setStepQuoteResult(quote ? { key: `${stepQuoteScope}:${next ?? ""}`, quote } : undefined);
+    setVoucher(next);
+  }
 
   return (
     <div id="seat-selection" className="scroll-mt-[118px] space-y-4 text-[#212529]" aria-busy={loading}>
       {sessionStatus === "loading" ? <p role="status" className="text-sm text-[#5C636A]">Đang kiểm tra đăng nhập…</p>
         : sessionStatus === "unauthenticated" ? (
           <div className="space-y-3 rounded-[5px] border border-neutral-200 bg-neutral-50 p-3">
-            <p className="text-sm">Đăng nhập để chọn ghế và đặt vé cho chuyến này.</p>
+            <p className="text-sm">Đăng nhập để chọn ghế và dùng mã giảm giá cho chuyến này.</p>
             <div className="flex flex-wrap items-center gap-3">
               <Link href={`/login?${loginQuery}`} className="inline-flex min-h-11 items-center rounded-[5px] bg-[#FEBB02] px-3 text-sm font-bold text-black hover:bg-[#E5A800]">Đăng nhập để đặt vé</Link>
               <Link href={`/register?${loginQuery}`} className="inline-flex min-h-11 items-center text-sm font-semibold text-[#186734] underline underline-offset-4">Tạo tài khoản</Link>
@@ -181,92 +188,15 @@ export function DepartureSeatPicker({ tripId, tripName, departureId, departureDa
           </div>
         </>}
       </dl>
-      <form className="space-y-2" onSubmit={event => {
-        event.preventDefault();
-        const next = applyVoucherSelection(voucher, voucherDraft);
-        if (next.error) {
-          setVoucherInputError(next.error);
-          return;
-        }
-        setVoucher(next.voucher);
-        setVoucherDraft(next.draft);
-        setVoucherInputError("");
-        setVoucherQuoteRevision(value => value + 1);
-      }}>
-        <label htmlFor={`seat-voucher-${departureId}`} className="block text-sm font-bold">Mã giảm giá</label>
-        <div className="flex flex-wrap gap-2">
-          <input
-            id={`seat-voucher-${departureId}`}
-            placeholder="Nhập mã giảm giá"
-            className="min-h-11 min-w-0 flex-1 rounded-[5px] border border-neutral-400 px-3 text-sm"
-            value={voucherDraft}
-            maxLength={24}
-            disabled={bookingLocked}
-            onChange={event => {
-              setVoucherDraft(event.target.value);
-              if (voucherInputError) setVoucherInputError("");
-            }}
-            aria-describedby={
-              voucherInputError ? `seat-voucher-input-error-${departureId}`
-                : currentStepQuote?.error ? `seat-voucher-quote-error-${departureId}`
-                  : undefined
-            }
-          />
-          <button
-            type="submit"
-            disabled={!voucherDraft.trim() || bookingLocked}
-            className="inline-flex min-h-11 items-center justify-center rounded-[5px] border border-[#186734] px-3.5 py-2 text-sm font-bold text-[#186734] hover:bg-emerald-50 disabled:cursor-not-allowed disabled:border-neutral-300 disabled:bg-neutral-100 disabled:text-[#5C636A]"
-          >
-            Áp dụng
-          </button>
-          {voucher && (
-            <button
-              type="button"
-              disabled={bookingLocked}
-              onClick={() => {
-                setVoucher(undefined);
-                setVoucherDraft("");
-                setVoucherInputError("");
-              }}
-              className="inline-flex min-h-11 items-center justify-center rounded-[5px] px-3 py-2 text-sm font-semibold text-[#186734] underline underline-offset-4 disabled:opacity-50"
-            >
-              Bỏ mã {voucher}
-            </button>
-          )}
-        </div>
-        {voucherInputError && (
-          <p id={`seat-voucher-input-error-${departureId}`} role="alert" className="text-xs text-[#C62828]">{voucherInputError}</p>
-        )}
-        {!voucherInputError && checkingStepVoucher && (
-          <p role="status" className="text-xs text-[#5C636A]">Đang kiểm tra mã {voucher}…</p>
-        )}
-        {!voucherInputError && currentStepQuote?.error && (
-          <p id={`seat-voucher-quote-error-${departureId}`} role="alert" className="text-xs text-[#C62828]">{currentStepQuote.error}</p>
-        )}
-        {!voucherInputError && appliedStepFare && (
-          <p role="status" className="text-xs font-semibold text-[#186734]">
-            Đã áp dụng mã {appliedStepFare.voucher_code} (−{formatVnd(appliedStepFare.voucher_discount)}).
-          </p>
-        )}
-        {!voucherInputError && voucher && (!canChoose || currentSelection.length === 0) && (
-          <p role="status" className="text-xs font-semibold text-[#186734]">
-            {canChoose
-              ? `Đã lưu mã ${voucher}. Chọn ghế để tính mức giảm.`
-              : `Đã lưu mã ${voucher}. Đăng nhập và chọn ghế để kiểm tra ưu đãi.`}
-          </p>
-        )}
-      </form>
+      {canChoose && <VoucherEntry id={`seat-voucher-${departureId}`} entry={voucherEntry} voucher={voucher} seatCount={seatCount}
+        disabled={bookingLocked} rechecking={checkingStepVoucher} applied={!!appliedStepFare} activeError={currentStepQuote?.error}
+        onApply={updateStepVoucher} onRemove={() => updateStepVoucher(undefined)} />}
       {canAddSecondSeat && <p className="text-sm font-semibold text-forest-dark">Thêm 1 ghế để được giảm {tiers[0].percent}% theo nhóm.</p>}
       <p className="text-xs text-[#5C636A]">Ghế đang chọn chưa được giữ chỗ. Giá trị đơn hàng sẽ được xác nhận khi tạo hóa đơn.</p>
       <p className="text-sm">Vé đã mua không hủy, không hoàn và không chuyển chuyến.</p>
       <PassengerCheckout tripId={tripId} tripName={tripName} departureId={departureId} departureDate={departureDate} price={price}
         seats={passengerSeats} available={!loading && !error} departurePickups={departurePickups ?? currentSchedule?.data ?? undefined}
-        voucher={voucher}
-        onVoucherChange={next => {
-          setVoucher(next);
-          setVoucherDraft(next ?? "");
-          setVoucherInputError("");
-        }}
+        callbackUrl={callbackUrl} voucher={voucher} voucherChecking={!!voucherEntry.checkingCode} onVoucherChange={updateStepVoucher}
         onLockChange={locked => { setBookingLocked(locked); onBookingLockChange?.(locked); }}
         onConflict={() => { setLoading(true); setRevision(value => value + 1); }} />
     </div>
