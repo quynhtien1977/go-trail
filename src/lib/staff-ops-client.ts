@@ -3,7 +3,7 @@ import type { MaintenanceDto, SeatDto, VehicleDto, VehicleSummaryDto, vehicleSta
 import type { StaffDto, staffStatuses, staffTypes } from "@/schemas/staff";
 import type { DepartureOptionDto, ManagedDepartureDto, departureStatuses } from "@/schemas/departure";
 import type { AssignmentDto } from "@/schemas/assignment";
-import type { CreateSupplyItemInput, DepartureSupplySummaryDto, MovementInput, SupplyCategory, SupplyItemDto, SupplyTransactionDto, UpdateSupplyItemInput } from "@/schemas/inventory";
+import type { CreateSupplyItemInput, SupplyExportInput, SupplyImportResult, SupplyImportRow, DepartureSupplySummaryDto, MovementInput, SupplyCategory, SupplyItemDto, SupplyTransactionDto, UpdateSupplyItemInput } from "@/schemas/inventory";
 
 // Client for the Staff operations portal (O01-O05). Every rule is enforced on the server;
 // the UI only mirrors it to explain failures before and after a request.
@@ -146,6 +146,8 @@ export const supplyApi = {
     get<Page<SupplyItemDto>>("/api/staff/supplies", query),
   save: (itemId: number | null, input: CreateSupplyItemInput | UpdateSupplyItemInput) => itemId !== null
     ? patch<SupplyItemDto>(`/api/staff/supplies/${itemId}`, input) : post<SupplyItemDto>("/api/staff/supplies", input),
+  export: (input: SupplyExportInput) => post<SupplyItemDto[]>("/api/staff/supplies/export", input),
+  import: (rows: SupplyImportRow[]) => post<SupplyImportResult>("/api/staff/supplies/import", { rows }),
   forDeparture: (id: number) => get<DepartureSupplySummaryDto>(`/api/staff/departures/${id}/supplies`),
   move: (id: number, operation: "issue" | "return", input: MovementInput) =>
     post<SupplyTransactionDto>(`/api/staff/departures/${id}/supplies/${operation}`, input),

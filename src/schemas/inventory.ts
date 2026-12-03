@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { exportIds, importRowLimit } from "./data-transfer";
 import { vndAmount } from "./expense";
 import { storageImageUrl } from "./storage-image";
 
@@ -59,6 +60,29 @@ export const supplyItemQuerySchema = z.strictObject({
   ]).optional(),
 });
 
+// Chosen rows (ids) or the list filters; an empty object exports the whole catalog.
+export const supplyExportSchema = z.union([
+  z.strictObject({ ids: exportIds }),
+  z.strictObject({ category: z.enum(supplyCategories).optional(), is_active: z.boolean().optional() }),
+]);
+
+// Catalog fields only: stock enters through an approved stock receipt, never through a file.
+const supplyImportText = (max: number) => z.string().normalize("NFC").trim().min(1).max(max).regex(/^[^\u0000-\u001f\u007f]+$/u);
+export const supplyImportRowSchema = z.strictObject({
+  name: supplyImportText(100).transform((value) => value.replace(/\s+/g, " ")),
+  category: z.enum(supplyCategories),
+  unit: supplyImportText(50),
+  unit_price: vndAmount.nullish(),
+  low_stock_threshold: z.number().int().min(0).max(2147483647).nullish(),
+  image_url: storageImageUrl("supplies"),
+});
+export const supplyImportSchema = z.strictObject({ rows: z.array(supplyImportRowSchema).min(1).max(importRowLimit) });
+// "Nước  Suối" and "nước suối" are the same item for duplicate checks.
+export const supplyNameKey = (name: string) => name.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
+
+export type SupplyExportInput = z.input<typeof supplyExportSchema>;
+export type SupplyImportRow = z.infer<typeof supplyImportRowSchema>;
+export type SupplyImportResult = { created: number; skipped: string[] };
 export type CreateSupplyItemInput = z.infer<typeof createSupplyItemSchema>;
 export type UpdateSupplyItemInput = z.infer<typeof updateSupplyItemSchema>;
 export type ReceiveSupplyInput = z.infer<typeof receiveSupplySchema>;

@@ -54,9 +54,7 @@ export function readAuditEvent(description: string) {
   } catch { return null; }
 }
 
-// Call with the same transaction as the business change. Do not call after commit.
-// Allowlisted structured events cannot carry passwords, banking details or request dumps.
-export async function writeAudit(tx: AuthDatabase, actorId: number, input: AuditEvent): Promise<void> {
+function auditRow(actorId: number, input: AuditEvent) {
   const event = eventSchema.safeParse(input);
   if (!event.success || !id.safeParse(actorId).success) throw new AppError("INVALID_INPUT", 422);
   const value = event.data;
@@ -69,8 +67,19 @@ export async function writeAudit(tx: AuthDatabase, actorId: number, input: Audit
         : value.action === "SupplyItemCreated" || value.action === "SupplyItemUpdated" ? "supply_items"
         : value.action === "SupplierCreated" ? "suppliers"
           : (value.action === "SupplyReceived" || value.action === "SupplyIssued" || value.action === "SupplyReturned") ? "supply_transactions" : "users";
-  await insertAudit(tx, { user_id: actorId, action: value.action, table_name,
-    record_id: String(value.record_id), description: JSON.stringify(value) });
+  return { user_id: actorId, action: value.action, table_name,
+    record_id: String(value.record_id), description: JSON.stringify(value) };
+}
+
+// Call with the same transaction as the business change. Do not call after commit.
+// Allowlisted structured events cannot carry passwords, banking details or request dumps.
+export async function writeAudit(tx: AuthDatabase, actorId: number, input: AuditEvent): Promise<void> {
+  await insertAudit(tx, auditRow(actorId, input));
+}
+
+// One statement for bulk changes, so a large import stays inside the transaction timeout.
+export async function writeAudits(tx: AuthDatabase, actorId: number, inputs: AuditEvent[]): Promise<void> {
+  if (inputs.length) await insertAudits(tx, inputs.map((input) => auditRow(actorId, input)));
 }
 
 // Only this narrowly defined event may be attributed to the scheduler, never to an invented user.

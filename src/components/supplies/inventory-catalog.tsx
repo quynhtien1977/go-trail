@@ -6,7 +6,7 @@ import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activa
 
 import { useState, type FormEvent } from "react";
 import Image from "next/image";
-import { Plus } from "lucide-react";
+import { Download, Plus, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { filterGridClass } from "@/components/ui/filter-toolbar";
@@ -15,6 +15,11 @@ import { formatMoney } from "@/lib/admin-insights-ui";
 import { ApiError, errorMessage, supplyApi } from "@/lib/staff-ops-client";
 import { createSupplyItemSchema, supplyCategories, type SupplyCategory, type SupplyItemDto } from "@/schemas/inventory";
 import { EmptyState, Pill, ResourceView, SelectField, TableShell, useResource } from "@/components/staff-ops/shared";
+import { ExportDialog, type ExportScope } from "@/components/data-transfer/export-dialog";
+import { SelectionCheckbox } from "@/components/data-transfer/selection-checkbox";
+import { SupplyImportDialog } from "@/components/data-transfer/supply-import-dialog";
+import { useSelection } from "@/components/data-transfer/use-selection";
+import { supplyColumns, toTable } from "@/lib/data-transfer";
 import { SupplyActionDialog } from "./supply-action-dialog";
 
 type FormMode = { item?: SupplyItemDto };
@@ -26,14 +31,28 @@ export function InventoryCatalog() {
   const [page, setPage] = useState(1);
   const [form, setForm] = useState<FormMode | null>(null);
   const [notice, setNotice] = useState("");
+  const [transfer, setTransfer] = useState<"import" | "export" | null>(null);
+  const selection = useSelection(`${category}:${status}`);
   const items = useResource(`inventory:${category}:${status}:${page}`, () => supplyApi.list({ page, category: category || undefined, is_active: status || undefined }));
   const lastPage = items.data ? Math.max(1, items.data.pagination.totalPages) : page;
   if (page > lastPage) setPage(lastPage);
+  const pageIds = items.data?.items.map(item => item.item_id) ?? [];
+  const selectedOnPage = pageIds.filter(id => selection.ids.has(id)).length;
+
+  async function exportTable(scope: ExportScope) {
+    const rows = await supplyApi.export(scope === "selected" ? { ids: [...selection.ids] }
+      : scope === "filter" ? { category: category || undefined, is_active: status ? status === "true" : undefined } : {});
+    return toTable(supplyColumns, rows);
+  }
 
   return <div className="space-y-4">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <p className="max-w-xl text-sm text-[#3D4E66]">Thêm vật tư vào danh mục trước khi lập phiếu nhập. Tồn kho tăng khi phiếu được duyệt.</p>
-      <Button type="button" variant="brand" className="min-h-11 shrink-0" onClick={() => setForm({})}><Plus aria-hidden="true" /> Thêm vật tư</Button>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="outline" className="min-h-11" onClick={() => setTransfer("import")}><Upload aria-hidden="true" /> Nhập dữ liệu</Button>
+        <Button type="button" variant="outline" className="min-h-11" onClick={() => setTransfer("export")}><Download aria-hidden="true" /> Xuất dữ liệu</Button>
+        <Button type="button" variant="brand" className="min-h-11 shrink-0" onClick={() => setForm({})}><Plus aria-hidden="true" /> Thêm vật tư</Button>
+      </div>
     </div>
     <div className={filterGridClass}>
       <SelectField id="stock-category" label="Nhóm vật tư" value={category}
@@ -51,6 +70,10 @@ export function InventoryCatalog() {
           {data.items.map(item => <li key={item.item_id} className={`rounded-[8px] border border-[#D8E2EF] bg-white p-3 ${recordRowClass}`}
             onClick={openRecordFromRow}>
             <div className="flex items-center gap-3">
+              <label className="-m-2 flex size-11 shrink-0 cursor-pointer items-center justify-center">
+                <SelectionCheckbox label={`Chọn ${item.name}`} checked={selection.ids.has(item.item_id)}
+                  onChange={checked => selection.toggle([item.item_id], checked)} />
+              </label>
               {item.image_url && <Image src={item.image_url} alt="" width={56} height={56} unoptimized
                 className="size-14 shrink-0 rounded-[6px] border border-[#E8EEF8] bg-white object-contain" />}
               <div className="min-w-0"><p className="wrap-anywhere font-semibold text-[#263449]">{item.name}</p>
@@ -71,6 +94,9 @@ export function InventoryCatalog() {
         <div className="hidden lg:block"><TableShell tableClassName="min-w-[660px] text-sm">
             <caption className="sr-only">Danh mục và tồn kho vật tư</caption>
             <thead className="border-b border-[#163669] bg-[#1A4280] text-xs font-semibold text-white"><tr>
+              <th scope="col" className="w-10 p-3"><SelectionCheckbox label="Chọn tất cả vật tư trên trang"
+                checked={pageIds.length > 0 && selectedOnPage === pageIds.length} indeterminate={selectedOnPage > 0 && selectedOnPage < pageIds.length}
+                onChange={checked => selection.toggle(pageIds, checked)} /></th>
               <th scope="col" className="p-3 font-semibold">Vật tư</th><th scope="col" className="p-3 font-semibold">Nhóm</th>
               <th scope="col" className="p-3 text-right font-semibold">Đơn giá</th>
               <th scope="col" className="p-3 text-right font-semibold">Tồn kho</th><th scope="col" className="p-3 font-semibold">Trạng thái</th>
@@ -78,6 +104,8 @@ export function InventoryCatalog() {
             </tr></thead>
             <tbody className="divide-y divide-[#E8EEF8]">{data.items.map(item => (
               <tr key={item.item_id} className={`bg-white even:bg-[#F7FAFE] hover:bg-[#EEF4FC] ${recordRowClass}`} onClick={openRecordFromRow}>
+                <td className="p-3" data-record-actions><SelectionCheckbox label={`Chọn ${item.name}`} checked={selection.ids.has(item.item_id)}
+                  onChange={checked => selection.toggle([item.item_id], checked)} /></td>
                 <th scope="row" className="p-3 font-semibold text-[#263449]">
                   <div className="flex items-center gap-3">
                     {item.image_url && <Image src={item.image_url} alt="" width={56} height={56} unoptimized
@@ -98,6 +126,11 @@ export function InventoryCatalog() {
         <Pagination label="Phân trang vật tư" noun="vật tư" {...data.pagination} onChange={setPage} disabled={items.loading} />
       </>}
     </ResourceView>
+    {transfer === "import" && <SupplyImportDialog onClose={() => setTransfer(null)}
+      onDone={message => { setTransfer(null); setNotice(message); items.reload(); }} />}
+    {transfer === "export" && <ExportDialog title="Xuất vật tư" noun="vật tư" filePrefix="vat-tu"
+      selectedCount={selection.ids.size} hasFilter={Boolean(category || status)} load={exportTable}
+      onClose={() => setTransfer(null)} onDone={message => { setTransfer(null); setNotice(message); }} />}
     {form && <InventoryForm mode={form} onClose={() => setForm(null)} onSaved={message => { setForm(null); setNotice(message); items.reload(); }} />}
   </div>;
 }
