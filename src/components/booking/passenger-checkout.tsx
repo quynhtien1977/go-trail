@@ -12,16 +12,18 @@ import { formatVietnamDateTime, formatVnd } from "@/lib/catalog-client";
 import { PassengerFields, type PassengerSeat } from "./passenger-fields";
 import { readCustomerContact } from "@/lib/customer-profile-client";
 import type { CustomerProfileInput } from "@/schemas/auth";
-import { voucherCodeSchema, type FareQuote } from "@/schemas/fare";
+import type { FareQuote } from "@/schemas/fare";
+import { applyVoucherSelection } from "@/lib/booking-presentation";
 import { FareLines } from "./fare-lines";
 
 type ReviewPassenger = { seat: PassengerSeat; draft: PassengerDraft; pickup: CheckoutPickup };
 const actionStyle = "inline-flex min-h-11 items-center justify-center rounded-[5px] px-4 py-2 text-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:bg-neutral-200 disabled:text-[#5C636A]";
 
 export function PassengerCheckout({ tripId, tripName, departureId, departureDate, price, seats, available,
-  departurePickups, onConflict, onLockChange }: {
+  departurePickups, voucher: controlledVoucher, onVoucherChange, onConflict, onLockChange }: {
   tripId: number; tripName: string; departureId: number; departureDate: string; price: string;
   seats: PassengerSeat[]; available: boolean; departurePickups?: DeparturePickupSource;
+  voucher?: string; onVoucherChange?: (voucher: string | undefined) => void;
   onConflict: () => void; onLockChange: (locked: boolean) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -41,8 +43,22 @@ export function PassengerCheckout({ tripId, tripName, departureId, departureDate
   const [uncertain, setUncertain] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [needsLogin, setNeedsLogin] = useState(false);
-  const [voucherDraft, setVoucherDraft] = useState("");
-  const [voucher, setVoucher] = useState<string>();
+  const [internalVoucher, setInternalVoucher] = useState<string>();
+  const isVoucherControlled = onVoucherChange !== undefined;
+  const voucher = isVoucherControlled ? controlledVoucher : internalVoucher;
+  const [voucherDraft, setVoucherDraft] = useState(voucher ?? "");
+  const [prevVoucher, setPrevVoucher] = useState(voucher);
+  if (prevVoucher !== voucher) {
+    setPrevVoucher(voucher);
+    setVoucherDraft(voucher ?? "");
+    setPolicy(false);
+    setSubmitError("");
+  }
+
+  function updateVoucher(next: string | undefined) {
+    if (!isVoucherControlled) setInternalVoucher(next);
+    onVoucherChange?.(next);
+  }
   const [quoteRevision, setQuoteRevision] = useState(0);
   const [quoteResult, setQuoteResult] = useState<{ key: string; quote?: FareQuote; error?: string }>();
   const [contact, setContact] = useState<{ userId: number; data: CustomerProfileInput | null } | null>(null);
@@ -146,6 +162,7 @@ export function PassengerCheckout({ tripId, tripName, departureId, departureDate
       return;
     }
     setReview(seats.map(seat => ({ seat, draft: { ...drafts[seat.id] }, pickup: pickups.find(item => item.key === drafts[seat.id].pickup_key)! })));
+    setVoucherDraft(voucher ?? "");
     setQuoteRevision(value => value + 1);
     setPolicy(false);
     setSubmitError("");
@@ -256,23 +273,33 @@ export function PassengerCheckout({ tripId, tripName, departureId, departureDate
                 {review.map(({ seat, draft, pickup }) => <li key={seat.id} className="space-y-1 py-4 text-sm break-words"><p className="font-bold">{seat.vehicle} · Ghế {seat.label}</p><p>{draft.passenger_name.trim()} · {draft.passenger_phone}</p><p>Liên hệ khẩn cấp: {draft.emergency_contact.trim()}</p><p>{confirmed ? "Điểm đón" : "Điểm đón dự kiến"}: {pickup.name}</p><p className="text-[#5C636A]">{pickup.address}</p><p className="text-[#5C636A]">{pickup.pickup_time ? `Giờ đón: ${formatVietnamDateTime(pickup.pickup_time, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}` : "Chưa có giờ đón theo chuyến"}</p><p className="text-[#186734]">Đã xác nhận cam kết sức khỏe</p></li>)}
               </ul>
               {quote && <dl className="divide-y divide-neutral-200 border-y border-neutral-200 text-sm">
-                <FareLines fare={quote.fare} section="automatic" />
+                <FareLines fare={quote.fare} />
               </dl>}
               <form className="space-y-2" onSubmit={event => {
                 event.preventDefault();
-                const parsed = voucherCodeSchema.safeParse(voucherDraft);
-                if (!parsed.success) { setSubmitError("Nhập mã gồm 3–24 chữ cái, chữ số hoặc dấu gạch ngang."); return; }
-                setVoucher(parsed.data); setQuoteRevision(value => value + 1); setPolicy(false); setSubmitError("");
+                const next = applyVoucherSelection(voucher, voucherDraft);
+                if (next.error) { setSubmitError(next.error); return; }
+                attempt.current = null;
+                updateVoucher(next.voucher);
+                setVoucherDraft(next.draft);
+                setQuoteRevision(value => value + 1);
+                setPolicy(false);
+                setSubmitError("");
               }}>
                 <label htmlFor={`voucher-${departureId}`} className="block text-sm font-bold">Mã giảm giá</label>
                 <div className="flex flex-wrap gap-2">
-                  <input id={`voucher-${departureId}`} className="min-h-11 min-w-0 flex-1 rounded border border-neutral-400 px-3 text-sm"
+                  <input id={`voucher-${departureId}`} placeholder="Nhập mã giảm giá" className="min-h-11 min-w-0 flex-1 rounded border border-neutral-400 px-3 text-sm"
                     value={voucherDraft} maxLength={24} onChange={event => setVoucherDraft(event.target.value)} disabled={submitting || uncertain}
                     aria-describedby={currentQuote?.error ? `quote-error-${departureId}` : undefined} />
                   <button className={`${actionStyle} border border-neutral-400`} disabled={!voucherDraft.trim() || submitting || uncertain}>Áp dụng</button>
                   {voucher && <button type="button" className={`${actionStyle} text-forest-dark`} disabled={submitting || uncertain}
-                    onClick={() => { setVoucher(undefined); setVoucherDraft(""); setPolicy(false); setSubmitError(""); }}>Bỏ mã {voucher}</button>}
+                    onClick={() => { attempt.current = null; updateVoucher(undefined); setVoucherDraft(""); setQuoteRevision(value => value + 1); setPolicy(false); setSubmitError(""); }}>Bỏ mã {voucher}</button>}
                 </div>
+                {voucher && !currentQuote?.error && (
+                  <p role="status" className="text-xs text-[#5C636A]">
+                    Đang áp dụng mã <strong className="text-[#186734]">{voucher}</strong>. Nhập mã mới và bấm Áp dụng để thay thế mã cũ.
+                  </p>
+                )}
               </form>
               {currentQuote?.error && <p id={`quote-error-${departureId}`} role="alert" className="text-sm text-red-700">{currentQuote.error}{" "}
                 <button type="button" className="min-h-11 font-semibold underline" onClick={() => { setPolicy(false); setQuoteRevision(value => value + 1); }}>Thử lại</button>
@@ -280,7 +307,6 @@ export function PassengerCheckout({ tripId, tripName, departureId, departureDate
               {quote ? <>
                 {currentQuote?.error && <p className="text-sm text-neutral-700">Tạm tính trước mã giảm giá. Bỏ mã hoặc áp dụng mã hợp lệ để tiếp tục.</p>}
                 <dl className="divide-y divide-neutral-200 border-y border-neutral-200 text-sm">
-                  <FareLines fare={quote.fare} section="voucher" />
                   <div className="flex justify-between gap-3 py-3 font-bold"><dt>Tổng thanh toán</dt><dd className="text-base text-forest-dark">{formatVnd(quote.fare.total_amount)}</dd></div>
                 </dl>
                 {quote.fare.savings_amount !== "0" && <p className="text-sm font-semibold text-forest-dark">Bạn tiết kiệm {formatVnd(quote.fare.savings_amount)}.</p>}

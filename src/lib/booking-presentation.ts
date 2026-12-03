@@ -1,8 +1,32 @@
 import type { SeatMapDto } from "@/schemas/seat-map";
 import type { InvoiceDto } from "@/schemas/invoice";
+import { voucherCodeSchema } from "@/schemas/fare";
 
 export type MapSeat = SeatMapDto["vehicles"][number]["seats"][number];
 export type SeatFloor = { level: number; columns: number; rows: number; seats: { seat: MapSeat; column: number; row: number }[] };
+
+export const VOUCHER_FORMAT_ERROR = "Nhập mã gồm 3–24 chữ cái, chữ số hoặc dấu gạch ngang.";
+
+export function unitPriceDisplay(price: string, originalPrice?: string): { discountedPrice: string; originalPrice?: string } {
+  return {
+    discountedPrice: price,
+    originalPrice: originalPrice && originalPrice !== price ? originalPrice : undefined,
+  };
+}
+
+export function applyVoucherSelection(
+  currentVoucher: string | undefined,
+  nextCode: string | undefined,
+): { voucher?: string; draft: string; error?: string } {
+  if (nextCode === undefined) {
+    return { voucher: undefined, draft: "" };
+  }
+  const parsed = voucherCodeSchema.safeParse(nextCode);
+  if (!parsed.success) {
+    return { voucher: currentVoucher, draft: nextCode, error: VOUCHER_FORMAT_ERROR };
+  }
+  return { voucher: parsed.data, draft: parsed.data };
+}
 
 export function seatFloors(seats: MapSeat[]): SeatFloor[] {
   const levels = [...new Set(seats.map(seat => seat.floor_level))].sort((a, b) => a - b);

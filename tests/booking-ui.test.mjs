@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { seatFloors, availableSelection, remainingInvoiceSeconds } from "../src/lib/booking-presentation.ts";
+import {
+  seatFloors,
+  availableSelection,
+  remainingInvoiceSeconds,
+  unitPriceDisplay,
+  applyVoucherSelection,
+  VOUCHER_FORMAT_ERROR,
+} from "../src/lib/booking-presentation.ts";
+import { holdAttempt } from "../src/lib/booking-checkout.ts";
 
 test("seat placement preserves coordinates, gaps, floor and every actual seat", () => {
   const seats = [
@@ -45,4 +53,63 @@ test("countdown uses server time plus elapsed time, rounds up and clamps at zero
   assert.equal(remainingInvoiceSeconds(invoice, 900000), 0);
   assert.equal(remainingInvoiceSeconds(invoice, 990000), 0);
   assert.equal(remainingInvoiceSeconds({ ...invoice, expires_at: "bad" }, 0), 0);
+});
+
+test("unitPriceDisplay shows struck-through original price only when discounted", () => {
+  assert.deepEqual(unitPriceDisplay("394400", "493000"), {
+    discountedPrice: "394400",
+    originalPrice: "493000",
+  });
+  assert.deepEqual(unitPriceDisplay("493000", "493000"), {
+    discountedPrice: "493000",
+    originalPrice: undefined,
+  });
+  assert.deepEqual(unitPriceDisplay("493000"), {
+    discountedPrice: "493000",
+    originalPrice: undefined,
+  });
+});
+
+test("voucher entered at seat step carries forward and is replaced when a new voucher is applied at review", () => {
+  const stepOne = applyVoucherSelection(undefined, "  gotrail-50 ");
+  assert.deepEqual(stepOne, { voucher: "GOTRAIL-50", draft: "GOTRAIL-50" });
+
+  // Invalid format keeps existing voucher intact and reports validation error
+  const invalidAttempt = applyVoucherSelection(stepOne.voucher, "a!");
+  assert.deepEqual(invalidAttempt, {
+    voucher: "GOTRAIL-50",
+    draft: "a!",
+    error: VOUCHER_FORMAT_ERROR,
+  });
+
+  // Applying a new voucher in review replaces the old voucher completely
+  const replacedInReview = applyVoucherSelection(stepOne.voucher, "trek100");
+  assert.deepEqual(replacedInReview, { voucher: "TREK100", draft: "TREK100" });
+
+  // Hold attempt updates idempotency key and payload when voucher is replaced
+  const baseSeats = [{
+    dep_seat_id: 1,
+    dep_pickup_id: 2,
+    passenger_name: "Nguyen Van A",
+    passenger_phone: "0901234567",
+    emergency_contact: "Tran Thi B 0909876543",
+    health_declaration: true,
+  }];
+  const firstHold = holdAttempt(
+    null,
+    { idempotency_key: "init_key_00000000", seats: baseSeats, quote_key: "a".repeat(64), voucher_code: stepOne.voucher },
+    () => "idem_key_voucher_old",
+  );
+  const secondHold = holdAttempt(
+    firstHold,
+    { idempotency_key: "init_key_00000000", seats: baseSeats, quote_key: "b".repeat(64), voucher_code: replacedInReview.voucher },
+    () => "idem_key_voucher_new",
+  );
+  assert.equal(firstHold.input.voucher_code, "GOTRAIL-50");
+  assert.equal(secondHold.input.voucher_code, "TREK100");
+  assert.notEqual(secondHold.input.idempotency_key, firstHold.input.idempotency_key);
+
+  // Removing voucher clears both voucher and draft
+  const cleared = applyVoucherSelection(replacedInReview.voucher, undefined);
+  assert.deepEqual(cleared, { voucher: undefined, draft: "" });
 });
