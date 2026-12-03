@@ -681,7 +681,7 @@ try {
   const directoryRead = { method: "GET", route: "staff/customers/[id]", path: `/api/staff/customers/${actors.get("OtherCustomer").user_id}` };
   const ownBookings = { method: "GET", route: "account/bookings", path: "/api/account/bookings" };
   const summaryKeys = ["user_id", "full_name", "email", "phone", "status", "created_at", "invoice_count", "last_booking_at"].sort();
-  const historyKeys = ["invoice_id", "departure_id", "status", "total_amount", "created_at", "expires_at",
+  const historyKeys = ["invoice_id", "departure_id", "status", "total_amount", "created_at", "expires_at", "paid_at",
     "responsible_name_snapshot", "responsible_role_snapshot", "trip_name", "departure_date", "tickets"].sort();
   for (const actor of [actors.get("Admin"), actors.get("RouteMgr")]) {
     const listed = await request(directoryList, actor);

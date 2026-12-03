@@ -5,7 +5,7 @@ import { listCustomers, readCustomer, listOwnBookings } from "../src/server/serv
 
 let database, db, actors, invoices, departures;
 const summaryKeys = ["user_id", "full_name", "email", "phone", "status", "created_at", "invoice_count", "last_booking_at"].sort();
-const bookingKeys = ["invoice_id", "departure_id", "status", "total_amount", "created_at", "expires_at",
+const bookingKeys = ["invoice_id", "departure_id", "status", "total_amount", "created_at", "expires_at", "paid_at",
   "responsible_name_snapshot", "responsible_role_snapshot", "trip_name", "departure_date", "tickets"].sort();
 const ticketKeys = ["detail_id", "seat_name", "passenger_name", "status", "check_in_status"].sort();
 
@@ -117,6 +117,22 @@ test("C03 history is newest first with exact VND strings, UTC and the invoice em
   assert.deepEqual(first.tickets.map((ticket) => ticket.seat_name), ["A01", "A02"]);
   assert.deepEqual(first.tickets.map((ticket) => ticket.status), ["Valid", "Valid"]);
   assert.deepEqual(first.tickets.map((ticket) => ticket.check_in_status), ["Pending", "Pending"]);
+});
+
+test("C03 history exposes only the first successful payment time for a Paid booking", async () => {
+  assert.equal((await listOwnBookings(db, actors.Alpha)).bookings[1].paid_at, null);
+  await db.payment.createMany({ data: [
+    { status: "Success", created_at: new Date("2030-01-01T00:05:00Z") },
+    { status: "NeedsReview", created_at: new Date("2030-01-01T00:01:00Z") },
+    { status: "Success", created_at: new Date("2030-01-01T00:03:00Z") },
+  ].map((payment, index) => ({ ...payment, invoice_id: invoices.alphaOne.invoice_id,
+    transaction_id: `CUSTOMER-PAYMENT-${index}`, reference_code: invoices.alphaOne.payment_code,
+    amount: "1000000", raw_payload: "{}" })) });
+
+  const own = await listOwnBookings(db, actors.Alpha);
+  assert.deepEqual(own.bookings.map((booking) => booking.paid_at), [null, "2030-01-01T00:03:00.000Z"]);
+  const scoped = await readCustomer(db, actors.Owner1, actors.Alpha.user_id);
+  assert.deepEqual(scoped.bookings.map((booking) => booking.paid_at), ["2030-01-01T00:03:00.000Z"]);
 });
 
 test("C03 search matches name, email and phone, and an empty result keeps a valid page", async () => {

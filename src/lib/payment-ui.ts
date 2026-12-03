@@ -37,10 +37,10 @@ export function invoiceLookupPath(value: string): string | null {
 }
 
 export function ticketStatusLabel(ticket: Pick<TicketView, "invoiceStatus" | "status" | "issuedCode">) {
-  if (ticket.invoiceStatus === "Expired") return "Hết hạn thanh toán";
-  if (ticket.invoiceStatus === "Cancelled" || ticket.status === "Cancelled") return "Vé không còn hiệu lực";
+  if (ticket.invoiceStatus === "Expired" && ticket.status !== "Valid") return "Không còn hiệu lực do hết hạn giữ ghế";
+  if (ticket.invoiceStatus === "Cancelled" || ticket.status === "Cancelled") return "Không còn hiệu lực";
   if (ticket.invoiceStatus === "Paid" && ticket.status === "Valid") return "Vé hợp lệ";
-  return ticket.invoiceStatus === "Paid" ? "Chờ phát hành vé" : "Chờ thanh toán";
+  return ticket.invoiceStatus === "Paid" ? "Chờ phát hành vé" : "Giữ ghế · chờ thanh toán";
 }
 
 const PAGE_SIZE = 10;
