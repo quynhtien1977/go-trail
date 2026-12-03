@@ -86,13 +86,10 @@ describe("P03 Admin payment reconciliation (SCRUM-33)", () => {
         summary: { revenue: "0", paid_invoices: 0, routes: 0, quarters: ["0", "0", "0", "0"] } });
 
     const expenseTrip = await db.departure.create({ data: { trip_id: trip.trip_id, min_passengers: 1,
-      departure_date: new Date("2035-07-15T03:00:00Z"), booking_deadline: new Date("2035-07-14T03:00:00Z") } });
+      status: "Ended", departure_date: new Date("2035-07-15T03:00:00Z"), booking_deadline: new Date("2035-07-14T03:00:00Z") } });
     const demoExpense = await db.departure.create({ data: { trip_id: trip.trip_id, min_passengers: 1, is_demo: true,
       departure_date: new Date("2035-07-16T03:00:00Z"), booking_deadline: new Date("2035-07-15T03:00:00Z") } });
-    await db.departureCost.createMany({ data: [
-      { departure_id: expenseTrip.departure_id, cost_type: "Fuel", amount: "120000", description: "Chi phí chuyến" },
-      { departure_id: demoExpense.departure_id, cost_type: "Other", amount: "999900", description: "Lịch lưu trữ" },
-    ] });
+    await db.departureCost.create({ data: { departure_id: demoExpense.departure_id, cost_type: "Other", amount: "999900", description: "Lịch lưu trữ" } });
     const fleet = await db.vehicle.create({ data: { plate_number: "51B-55555", vehicle_type: "Xe", seat_count: 28 } });
     await db.vehicleMaintenance.create({ data: { vehicle_id: fleet.vehicle_id, start_date: new Date("2034-03-03"),
       end_date: new Date("2034-03-04"), cost: "1000000", description: "Bảo dưỡng" } });
@@ -102,16 +99,21 @@ describe("P03 Admin payment reconciliation (SCRUM-33)", () => {
     });
     await db.departureStaff.create({ data: { departure_id: expenseTrip.departure_id, dep_vehicle_id: vehicleAssignment.dep_vehicle_id,
       staff_id: employee.staff_id, role_in_trip: "Assistant" } });
-    const personnelExpense = { departure_id: expenseTrip.departure_id, cost_type: "Staff", staff_id: employee.staff_id,
-      amount: "250000", description: "Phụ cấp cho phụ xe", idempotency_key: "finance-staff-expense-test" };
-    await assert.rejects(recordDepartureExpense(db, routeMgrUser, personnelExpense), { code: "FORBIDDEN" });
-    await assert.rejects(recordDepartureExpense(db, adminUser, { ...personnelExpense, staff_id: employee.staff_id + 100 }), { code: "INVALID_INPUT" });
-    const cost = await recordDepartureExpense(db, adminUser, personnelExpense);
-    assert.deepEqual(await recordDepartureExpense(db, adminUser, personnelExpense), cost);
-    await assert.rejects(recordDepartureExpense(db, adminUser, { ...personnelExpense, amount: "300000" }), { code: "RESOURCE_CONFLICT" });
+    await db.departureCost.create({ data: { departure_id: expenseTrip.departure_id, cost_type: "Staff", staff_id: employee.staff_id,
+      amount: "250000", description: "Thù lao theo phân công chuyến" } });
+    const fuel = { departure_id: expenseTrip.departure_id, cost_type: "Fuel", amount: "120000",
+      description: "Nhiên liệu phát sinh", idempotency_key: "finance-fuel-expense-test" };
+    await assert.rejects(recordDepartureExpense(db, routeMgrUser, fuel), { code: "FORBIDDEN" });
+    await assert.rejects(recordDepartureExpense(db, adminUser, { ...fuel, departure_id: departure.departure_id }), { code: "RESOURCE_CONFLICT" });
+    await assert.rejects(recordDepartureExpense(db, adminUser, { ...fuel, cost_type: "Staff", staff_id: employee.staff_id }), { code: "RESOURCE_CONFLICT" });
+    const cost = await recordDepartureExpense(db, adminUser, fuel);
+    assert.deepEqual(await recordDepartureExpense(db, adminUser, fuel), cost);
+    await assert.rejects(recordDepartureExpense(db, adminUser, { ...fuel, amount: "300000" }), { code: "RESOURCE_CONFLICT" });
     const listed = await readDepartureExpenses(db, adminUser, { departure_id: String(expenseTrip.departure_id) });
+    assert.equal(listed.can_record_expense, true);
+    assert.equal((await readDepartureExpenses(db, adminUser, { departure_id: String(departure.departure_id) })).can_record_expense, false);
     assert.equal(listed.total, "370000");
-    assert.equal(listed.items[0].staff.full_name, employee.full_name);
+    assert.equal(listed.items.find(item => item.cost_type === "Staff").staff.full_name, employee.full_name);
     assert.equal(await db.auditLog.count({ where: { action: "MoneyRecorded", table_name: "departure_costs" } }), 1);
 
     const supply = await db.supplyItem.create({ data: { name: "Mua cho đội xe", category: "Gear", unit: "bộ" } });
@@ -232,7 +234,7 @@ describe("P03 Admin payment reconciliation (SCRUM-33)", () => {
     await assert.rejects(finance({ group_by: "trip", limit: "15" }), { code: "INVALID_INPUT" });
     assert.deepEqual(byRoute.activity.payments.find(row => row.status === "NeedsReview"),
       { status: "NeedsReview", count: 1, amount: "5000000" });
-    assert.deepEqual(byRoute.activity.departures.find(row => row.status === "Draft"), { status: "Draft", count: 1 });
+    assert.deepEqual(byRoute.activity.departures.find(row => row.status === "Ended"), { status: "Ended", count: 1 });
   });
   test("Q02 dashboard matches Q01 for expired Pending invoices and rejects invalid dates", async () => {
     const period = { from_date: "2000-01-01", to_date: "2099-12-31", trip_id: String(trip.trip_id) };

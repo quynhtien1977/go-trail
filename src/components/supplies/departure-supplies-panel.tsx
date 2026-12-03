@@ -1,5 +1,7 @@
 "use client";
 
+import { Pagination } from "@/components/ui/pagination";
+
 import { useRef, useState, type FormEvent } from "react";
 import { Package, PackagePlus, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -7,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { filterToolbarClass } from "@/components/ui/filter-toolbar";
 import { departureOptionLabel, StaffDepartureSelect } from "@/components/staff-ops/departure-select";
 import { AssetSelectField } from "@/components/staff-ops/asset-select-field";
-import { EmptyState, ErrorState, Pager, ResourceView, SelectField, TableShell, TextAreaField, useResource } from "@/components/staff-ops/shared";
+import { EmptyState, ErrorState, ResourceView, SelectField, TableShell, TextAreaField, useResource } from "@/components/staff-ops/shared";
 import { assignmentApi, departureApi, errorMessage, supplyApi } from "@/lib/staff-ops-client";
 import { generateSupplyIdempotencyKey } from "@/lib/supply-ui";
 import type { DepartureOptionDto } from "@/schemas/departure";
@@ -141,7 +143,7 @@ function MovementForm({ action, departure, balance, onClose, onSaved }: {
             options={items.map(item => ({ value: String(item.item_id), label: item.name,
               detail: `Tồn kho ${item.on_hand} ${item.unit}`, imageUrl: item.image_url }))} />
           {catalog.error && <ErrorState title="Không tải được vật tư" message={catalog.error} onRetry={catalog.reload} />}
-          {catalog.data && <Pager label="Phân trang vật tư cấp" {...catalog.data.pagination} onChange={next => { setItemPage(next); setItemId(""); }} disabled={catalog.loading} />}
+          {catalog.data && <Pagination label="Phân trang vật tư cấp" noun="vật tư" {...catalog.data.pagination} onChange={next => { setItemPage(next); setItemId(""); }} disabled={catalog.loading} />}
         </> : <p className="text-sm">{action.item.name} · Có thể hoàn nhập {action.item.remaining} {action.item.unit}</p>}
         <SelectField id="movement-recipient" label={action.type === "issue" ? "Người nhận" : "Người hoàn nhập"} value={recipient} onChange={setRecipient} required
           disabled={assignments.loading || recipients.size === 0} options={[{ value: "", label: assignments.loading ? "Đang tải nhân sự…" : recipients.size ? "Chọn nhân sự" : "Chưa có nhân sự để chọn" },

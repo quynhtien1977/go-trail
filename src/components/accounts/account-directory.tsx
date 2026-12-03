@@ -1,5 +1,7 @@
 "use client";
 
+import { Pagination } from "@/components/ui/pagination";
+
 import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
 
 import Link from "next/link";
@@ -10,12 +12,13 @@ import type { Role } from "@/schemas/auth";
 import { createInternalAccountSchema, internalAccountRoles, internalProfileFields, updateInternalAccountSchema, type InternalAccountPatch } from "@/schemas/admin";
 import { cn } from "@/lib/utils";
 import {
+  PAGE_SIZES,
   AccountClientError, ROLES, ROLE_LABELS, accountActions, createAccountSource, describeFailure,
   directoryCapabilities, formatDate, internalAccountClient, roleOptions,
   type AccessResult, type AccountMutation, type AccountQuery, type AccountRow, type AccountSource, type AccountStatus, type Failure,
 } from "@/lib/customer-account-ui";
 import {
-  Avatar, Dialog, Drawer, EmptyBlock, Notice, Pagination, RoleTag, SkeletonRows, Spinner, StatusTag, Tag,
+  Avatar, Dialog, Drawer, EmptyBlock, Notice, RoleTag, SkeletonRows, Spinner, StatusTag, Tag,
   buttonDanger, buttonGreen, buttonOutline, buttonOutlineDanger, buttonOutlineGreen, buttonYellow, smallButton,
 } from "./ui-parts";
 import { useLoad } from "./use-load";
@@ -133,8 +136,8 @@ export function AccountDirectory() {
             <AccountTable rows={data.items} actorId={actorId} onDetail={setDetailId} onAction={setPending} />
             <AccountCards rows={data.items} actorId={actorId} onDetail={setDetailId} onAction={setPending} />
             <Pagination page={data.pagination.page} totalPages={data.pagination.totalPages} totalItems={data.pagination.totalItems}
-              pageSize={data.pagination.pageSize} noun="tài khoản"
-              onPage={(page) => setQuery((current) => ({ ...current, page }))}
+              pageSize={data.pagination.pageSize} pageSizes={PAGE_SIZES} label="Phân trang tài khoản" noun="tài khoản"
+              onChange={(page) => setQuery((current) => ({ ...current, page }))}
               onPageSize={(pageSize) => setQuery((current) => ({ ...current, page: 1, pageSize }))} />
           </>
         )}

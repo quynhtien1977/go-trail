@@ -46,10 +46,6 @@ export async function pageDepartureExpenses(db: DataClient, departureId: number,
   return { items, totals, groups, supplies, staff: staff.map(row => row.staff) };
 }
 
-export function isStaffAssigned(db: DataClient, departureId: number, staffId: number) {
-  return db.departureStaff.findFirst({ where: { departure_id: departureId, staff_id: staffId }, select: { staff_id: true, agreed_fee: true } });
-}
-
 export function findExpenseRetry(db: DataClient, key: string) {
   return db.departureCost.findUnique({
     where: { idempotency_key: key },

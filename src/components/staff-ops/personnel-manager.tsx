@@ -1,5 +1,7 @@
 "use client";
 
+import { Pagination } from "@/components/ui/pagination";
+
 import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
 
 import { filterGridClass } from "@/components/ui/filter-toolbar";
@@ -12,7 +14,7 @@ import {
   errorMessage, formatVietnamDate, personnelApi, type StaffCreateInput, type StaffPatch, type StaffStatus, type StaffType,
 } from "@/lib/staff-ops-client";
 import {
-  crewRoleLabel, Drawer, EmptyState, Notice, Pager, Panel, Pill, RefreshButton, ResourceView, SectionHeader, SelectField,
+  crewRoleLabel, Drawer, EmptyState, Notice, Panel, Pill, RefreshButton, ResourceView, SectionHeader, SelectField,
   staffStatusLabel, useResource, type NoticeValue,
 } from "./shared";
 
@@ -117,7 +119,7 @@ export function PersonnelManager() {
                 </li>
               ))}
             </ul>
-            <Pager page={data.pagination.page} totalPages={data.pagination.totalPages} totalItems={data.pagination.totalItems}
+            <Pagination label="Phân trang nhân sự" noun="nhân sự" {...data.pagination}
               onChange={setPage} disabled={staff.loading} />
           </>
         )}

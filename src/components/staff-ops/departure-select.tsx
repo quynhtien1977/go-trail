@@ -1,9 +1,11 @@
 "use client";
 
+import { Pagination } from "@/components/ui/pagination";
+
 import { useState } from "react";
 import type { DepartureOptionDto } from "@/schemas/departure";
 import { departureApi, formatVietnamDate } from "@/lib/staff-ops-client";
-import { departureStatusLabel, ErrorState, Pager, SelectField, useResource } from "./shared";
+import { departureStatusLabel, ErrorState, SelectField, useResource } from "./shared";
 
 export function departureOptionLabel(item: DepartureOptionDto) {
   return `${item.trip_name} · ${formatVietnamDate(item.departure_date)} · ${departureStatusLabel[item.status].label}`;
@@ -24,7 +26,7 @@ export function StaffDepartureSelect({ id, value, onSelect }: {
         options={[{ value: "", label: result.loading ? "Đang tải chuyến…" : options.length ? "Chọn theo tuyến và giờ khởi hành" : "Chưa có chuyến" },
           ...options.map(item => ({ value: String(item.departure_id), label: departureOptionLabel(item) }))]} />
       {result.error && <ErrorState title="Không tải được danh sách chuyến" message={result.error} onRetry={result.reload} />}
-      {result.data && <Pager label="Danh sách chuyến" {...result.data.pagination} onChange={setPage} disabled={result.loading} />}
+      {result.data && <Pagination label="Phân trang danh sách chuyến" noun="chuyến" {...result.data.pagination} onChange={setPage} disabled={result.loading} />}
     </div>
   );
 }

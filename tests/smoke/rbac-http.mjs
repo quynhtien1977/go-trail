@@ -386,9 +386,10 @@ try {
   route("admin/reports/revenue", "/api/admin/reports/revenue?from_date=2026-11-01&to_date=2026-11-30", ["Admin"], { GET: undefined });
   route("admin/reports/revenue/quarterly", "/api/admin/reports/revenue/quarterly?year=2026", ["Admin"], { GET: undefined });
   route("admin/reports/finance", "/api/admin/reports/finance", ["Admin"], { GET: undefined });
-  route("admin/departure-costs", `/api/admin/departure-costs?departure_id=${departures[0].departure_id}`, ["Admin"], {
+  const endedDeparture = departures.find(departure => departure.status === "Ended");
+  route("admin/departure-costs", `/api/admin/departure-costs?departure_id=${endedDeparture.departure_id}`, ["Admin"], {
     GET: undefined,
-    POST: () => ({ departure_id: departures[0].departure_id, cost_type: "Fuel", amount: "95000",
+    POST: () => ({ departure_id: endedDeparture.departure_id, cost_type: "Fuel", amount: "95000",
       description: "Nhiên liệu", idempotency_key: `cost-rbac-receipt-${next()}` }),
   });
   route("admin/payments", "/api/admin/payments", ["Admin"], { GET: undefined });

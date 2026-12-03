@@ -1,5 +1,7 @@
 "use client";
 
+import { Pagination } from "@/components/ui/pagination";
+
 import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
 
 import Link from "next/link";
@@ -9,12 +11,13 @@ import { ChevronRight, Lock, LockOpen, ReceiptText, RefreshCw, Search, UserRound
 import type { CustomerSummaryDto } from "@/schemas/customer";
 import { cn } from "@/lib/utils";
 import {
+  PAGE_SIZES,
   AccountClientError, INVOICE_STATUS_LABELS, INVOICE_STATUS_TONE, customerClient, describeFailure, describeResponsible,
   describeTicket, directoryCapabilities, formatCount, formatDate, formatDateTime, formatVnd, updateAccountAccess,
   type AccountStatus, type CustomerQuery, type Failure,
 } from "@/lib/customer-account-ui";
 import {
-  Avatar, Dialog, Drawer, EmptyBlock, Notice, Pagination, SkeletonRows, Spinner, StatTile, StatusTag, Tag,
+  Avatar, Dialog, Drawer, EmptyBlock, Notice, SkeletonRows, Spinner, StatTile, StatusTag, Tag,
   buttonDanger, buttonGreen, buttonOutline, buttonOutlineDanger, buttonOutlineGreen,
 } from "./ui-parts";
 import { useLoad } from "./use-load";
@@ -115,8 +118,8 @@ export function CustomerDirectory() {
             <CustomerTable items={data.items} onOpen={setSelected} />
             <CustomerCards items={data.items} onOpen={setSelected} />
             <Pagination page={data.pagination.page} totalPages={data.pagination.totalPages} totalItems={data.pagination.totalItems}
-              pageSize={data.pagination.pageSize} noun="khách hàng"
-              onPage={(page) => setQuery((current) => ({ ...current, page }))}
+              pageSize={data.pagination.pageSize} pageSizes={PAGE_SIZES} label="Phân trang khách hàng" noun="khách hàng"
+              onChange={(page) => setQuery((current) => ({ ...current, page }))}
               onPageSize={(pageSize) => setQuery((current) => ({ ...current, page: 1, pageSize }))} />
           </>
         )}

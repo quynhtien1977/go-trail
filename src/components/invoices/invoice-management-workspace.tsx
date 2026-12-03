@@ -1,5 +1,7 @@
 "use client";
 
+import { Pagination } from "@/components/ui/pagination";
+
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { MasterDetailSplit, useMasterColumnWidths } from "@/components/ui/master-detail-split";
@@ -280,9 +282,13 @@ function InvoiceManagementWorkspaceInner({
           { page: customerAppliedQuery.page, q: customerAppliedQuery.q },
           controller.signal,
         );
-        if (!controller.signal.aborted) {
-          setCustomerPageState({ status: "ready", data: res });
+        if (controller.signal.aborted) return;
+        const lastPage = Math.max(1, res.pagination.totalPages);
+        if (customerAppliedQuery.page > lastPage) {
+          setCustomerAppliedQuery(current => ({ ...current, page: lastPage }));
+          return;
         }
+        setCustomerPageState({ status: "ready", data: res });
       } catch (err) {
         if (controller.signal.aborted) return;
         if (err instanceof BookingClientError && err.status === 401) {
@@ -888,8 +894,7 @@ function InvoiceManagementWorkspaceInner({
                     ) : (
                       <section aria-label="Danh sách tra cứu vé" className="space-y-4">
                         <p role="status" className="text-sm text-[#3D4E66]">
-                          Tìm thấy <strong className="font-semibold text-[#263449] tabular-nums">{data.totalTickets}</strong> vé theo bộ lọc hiện tại · Trang{" "}
-                          <span className="tabular-nums">{data.page}/{Math.max(1, data.ticketTotalPages)}</span>
+                          Tìm thấy <strong className="font-semibold text-[#263449] tabular-nums">{data.totalTickets}</strong> vé theo bộ lọc hiện tại
                         </p>
 
                         {data.tickets.length > 0 ? (
@@ -1034,39 +1039,16 @@ function InvoiceManagementWorkspaceInner({
                       </section>
                     )}
 
-                    {totalPages !== undefined && totalPages > 1 && (
-                      <nav
-                        aria-label={activeTab === "tickets" ? "Phân trang vé" : "Phân trang hóa đơn"}
-                        className="flex flex-wrap items-center justify-between gap-3 print:hidden"
-                      >
-                        <button
-                          type="button"
-                          disabled={query.page <= 1}
-                          onClick={() => {
-                            setSelectedModal(null);
-                            setLastOpenedInvoiceId(null);
-                            setQuery((prev) => ({ ...prev, page: prev.page - 1 }));
-                          }}
-                          className={secondaryButtonClass}
-                        >
-                          Trang trước
-                        </button>
-                        <p className="text-sm">
-                          Trang {data.page}/{totalPages}
-                        </p>
-                        <button
-                          type="button"
-                          disabled={query.page >= totalPages}
-                          onClick={() => {
-                            setSelectedModal(null);
-                            setLastOpenedInvoiceId(null);
-                            setQuery((prev) => ({ ...prev, page: prev.page + 1 }));
-                          }}
-                          className={secondaryButtonClass}
-                        >
-                          Trang sau
-                        </button>
-                      </nav>
+                    {totalPages !== undefined && (
+                      <Pagination page={data.page} totalPages={totalPages}
+                        label={activeTab === "tickets" ? "Phân trang vé" : "Phân trang hóa đơn"}
+                        noun={activeTab === "tickets" ? "vé" : "hóa đơn"}
+                        totalItems={activeTab === "tickets" ? data.totalTickets : data.totalInvoices}
+                        onChange={page => {
+                          setSelectedModal(null);
+                          setLastOpenedInvoiceId(null);
+                          setQuery(prev => ({ ...prev, page }));
+                        }} />
                     )}
                   </>
                 )}
@@ -1201,6 +1183,13 @@ function InvoiceManagementWorkspaceInner({
                         </p>
                       </div>
                     )}
+
+                    <Pagination label="Phân trang khách hàng có hóa đơn" noun="khách hàng" {...customerPageState.data.pagination}
+                      onChange={page => {
+                        setSelectedCustomerId(null);
+                        closeInvoiceDetail(false);
+                        setCustomerAppliedQuery(prev => ({ ...prev, page }));
+                      }} />
 
                     {/* Selected Customer Bookings */}
                     {selectedCustomerId && (

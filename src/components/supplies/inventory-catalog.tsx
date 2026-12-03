@@ -1,5 +1,7 @@
 "use client";
 
+import { Pagination } from "@/components/ui/pagination";
+
 import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
 
 import { useState, type FormEvent } from "react";
@@ -12,7 +14,7 @@ import { SUPPLY_CATEGORY_LABELS, SUPPLY_UNIT_SUGGESTIONS } from "@/lib/supply-ui
 import { formatMoney } from "@/lib/admin-insights-ui";
 import { ApiError, errorMessage, supplyApi } from "@/lib/staff-ops-client";
 import { createSupplyItemSchema, supplyCategories, type SupplyCategory, type SupplyItemDto } from "@/schemas/inventory";
-import { EmptyState, Pager, Pill, ResourceView, SelectField, TableShell, useResource } from "@/components/staff-ops/shared";
+import { EmptyState, Pill, ResourceView, SelectField, TableShell, useResource } from "@/components/staff-ops/shared";
 import { SupplyActionDialog } from "./supply-action-dialog";
 
 type FormMode = { item?: SupplyItemDto };
@@ -93,7 +95,7 @@ export function InventoryCatalog() {
               </tr>
             ))}</tbody>
         </TableShell></div>
-        <Pager label="Phân trang vật tư" {...data.pagination} onChange={setPage} disabled={items.loading} />
+        <Pagination label="Phân trang vật tư" noun="vật tư" {...data.pagination} onChange={setPage} disabled={items.loading} />
       </>}
     </ResourceView>
     {form && <InventoryForm mode={form} onClose={() => setForm(null)} onSaved={message => { setForm(null); setNotice(message); items.reload(); }} />}

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { pageQuerySchema } from "./catalog";
+import { pageQuerySchema, singleLine } from "./catalog";
 
 export const departureStatuses = ["Draft", "Open", "Closed", "Confirmed", "Running", "Ended", "Cancelled", "Rescheduled"] as const;
 const id = z.number().int().positive().max(2147483647);
@@ -22,7 +22,11 @@ export const departureQuerySchema = pageQuerySchema.extend({
   status: z.enum(departureStatuses).optional(),
   trip_id: idQuery,
 });
-export const staffDeparturesQuerySchema = departureQuerySchema.extend({
+export const departureOptionsQuerySchema = departureQuerySchema.extend({
+  q: singleLine(100).optional(),
+  year: z.string().regex(/^\d{4}$/).transform(Number).pipe(z.number().int().min(2000).max(9998)).optional(),
+});
+export const staffDeparturesQuerySchema = departureOptionsQuerySchema.extend({
   scope: z.enum(["options", "manage"]).optional(),
 });
 

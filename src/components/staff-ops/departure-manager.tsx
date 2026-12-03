@@ -1,5 +1,7 @@
 "use client";
 
+import { Pagination } from "@/components/ui/pagination";
+
 import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
 
 import { filterGridClass } from "@/components/ui/filter-toolbar";
@@ -23,7 +25,7 @@ import { cn } from "@/lib/utils";
 import { fetchRouteManagerOptions } from "@/lib/customer-account-ui";
 import { AssignmentPanel, summarizeCrew } from "./assignment-panel";
 import {
-  DepartureStatusPill, departureStatusLabel, Drawer, EmptyState, Notice, Pager, Panel, RefreshButton, ResourceView,
+  DepartureStatusPill, departureStatusLabel, departureStatusOptions, Drawer, EmptyState, Notice, Panel, RefreshButton, ResourceView,
   SectionHeader, SelectField, thClass, useResource, type NoticeValue,
 } from "./shared";
 
@@ -139,11 +141,7 @@ function TripDepartures({ actorRole, canAssign }: { actorRole: Role; canAssign: 
           label="Trạng thái"
           value={status}
           onChange={(value) => { setStatus(value as "" | DepartureStatus); setPage(1); }}
-          options={[
-            { value: "", label: "Tất cả" },
-            ...(["Draft", "Open", "Closed", "Confirmed", "Running", "Ended"] as const)
-              .map((value) => ({ value, label: departureStatusLabel[value].label })),
-          ]}
+          options={departureStatusOptions}
         />
       </div>
 
@@ -247,7 +245,7 @@ function TripDepartures({ actorRole, canAssign }: { actorRole: Role; canAssign: 
                 </table>
               </div>
             </div>
-            <Pager page={data.pagination.page} totalPages={data.pagination.totalPages} totalItems={data.pagination.totalItems}
+            <Pagination label="Phân trang chuyến" noun="chuyến" {...data.pagination}
               onChange={setPage} disabled={departures.loading} />
           </>
         )}
@@ -530,11 +528,9 @@ function DepartureFormDrawer({ initialTripId, activeTrips, actorRole, departure,
                   </ul>
                 )}
               </ResourceView>
-              {pickups.data && <Pager label="Phân trang điểm đón" page={pickups.data.pagination.page}
-                totalPages={pickups.data.pagination.totalPages} totalItems={pickups.data.pagination.totalItems}
+              {pickups.data && <Pagination label="Phân trang điểm đón" noun="điểm đón" {...pickups.data.pagination}
                 onChange={setPickupPage} disabled={pickups.loading} />}
-              {pickups.error && pickupPage > 1 && <Button type="button" variant="outline" size="sm"
-                onClick={() => setPickupPage(pickupPage - 1)}>Trang trước</Button>}
+              {pickups.error && <Pagination label="Phân trang điểm đón" page={pickupPage} hasMore={false} onChange={setPickupPage} />}
             </fieldset>
           </>
         )}
@@ -641,11 +637,7 @@ function DepartureLookup() {
             label="Trạng thái"
             value={status}
             onChange={(value) => { setStatus(value as "" | DepartureStatus); setPage(1); closeDeparture(false); }}
-            options={[
-              { value: "", label: "Tất cả" },
-              ...(["Draft", "Open", "Closed", "Confirmed", "Running", "Ended"] as const)
-                .map((value) => ({ value, label: departureStatusLabel[value].label })),
-            ]}
+            options={departureStatusOptions}
           />
         </div>
         <ResourceView
@@ -720,7 +712,7 @@ function DepartureLookup() {
                   </table>
                 </div>
               </div>
-              <Pager page={data.pagination.page} totalPages={data.pagination.totalPages} totalItems={data.pagination.totalItems}
+              <Pagination label="Phân trang chuyến" noun="chuyến" {...data.pagination}
                 onChange={nextPage => { closeDeparture(false); setPage(nextPage); }} disabled={departures.loading} />
             </>
           )}

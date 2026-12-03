@@ -1,5 +1,7 @@
 "use client";
 
+import { Pagination } from "@/components/ui/pagination";
+
 import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
 
 import Link from "next/link";
@@ -8,12 +10,12 @@ import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from
 import { useSession } from "next-auth/react";
 import { ArrowRight, History, RefreshCw, Search } from "lucide-react";
 import {
-  Avatar, Drawer, EmptyBlock, Notice, Pagination, SkeletonRows, Tag, buttonOutline, smallButton,
+  Avatar, Drawer, EmptyBlock, Notice, SkeletonRows, Tag, buttonOutline, smallButton,
   StatTile,
 } from "@/components/accounts/ui-parts";
 import { useLoad } from "@/components/accounts/use-load";
 import { cn } from "@/lib/utils";
-import { describeFailure, formatCount, formatDate, roleLabel } from "@/lib/customer-account-ui";
+import { PAGE_SIZES, describeFailure, formatCount, formatDate, roleLabel } from "@/lib/customer-account-ui";
 import {
   AUDIT_ACTIONS, AUDIT_RANGES, AUDIT_TABLE_FILTERS, AUDIT_TABLE_LABELS, auditActionLabel, auditClient, auditObjectLabel,
   describeAuditChange, isAutomatic, isUnauthorizedLoad, parseAuditUserId, validRecordId, watchUnauthorized,
@@ -319,8 +321,8 @@ function AuditLogView({ actorKey, onUnauthorized }: { actorKey: string; onUnauth
               ))}
             </ul>
             <Pagination page={state.data.pagination.page} totalPages={state.data.pagination.totalPages}
-              totalItems={state.data.pagination.totalItems} pageSize={query.pageSize} noun="bản ghi"
-              onPage={(page) => setQuery((current) => ({ ...current, page }))} onPageSize={(pageSize) => set({ pageSize })} />
+              totalItems={state.data.pagination.totalItems} pageSize={query.pageSize} pageSizes={PAGE_SIZES} label="Phân trang bản ghi" noun="bản ghi"
+              onChange={(page) => setQuery((current) => ({ ...current, page }))} onPageSize={(pageSize) => set({ pageSize })} />
           </>
         )}
       </section>

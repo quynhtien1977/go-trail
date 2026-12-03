@@ -1,11 +1,13 @@
 "use client";
 
+import { Pagination } from "@/components/ui/pagination";
+
 import { useRef, useState, type FormEvent } from "react";
 import { Package } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AssetSelectField, type AssetOption } from "@/components/staff-ops/asset-select-field";
-import { Pager, SelectField, TextAreaField, useResource } from "@/components/staff-ops/shared";
+import { SelectField, TextAreaField, useResource } from "@/components/staff-ops/shared";
 import { Notice } from "@/components/accounts/ui-parts";
 import { formatMoney } from "@/lib/admin-insights-ui";
 import { generateSupplyIdempotencyKey } from "@/lib/supply-ui";
@@ -98,7 +100,7 @@ export function StockReceiptEditor({ receipt, onClose, onSaved, onError }: {
           <p className="text-sm text-[#3D4E66]">Chọn vật tư và số lượng; có thể thay đổi giá nhập lần này.</p>
           {catalog.error && <Notice tone="danger" title="Không tải được danh mục"
             action={<Button type="button" variant="outline" onClick={catalog.reload}>Thử lại</Button>} />}
-          {catalog.data && <Pager label="Danh mục vật tư" {...catalog.data.pagination} disabled={catalog.loading} onChange={setCatalogPage} />}
+          {catalog.data && <Pagination label="Phân trang danh mục vật tư" noun="vật tư" {...catalog.data.pagination} disabled={catalog.loading} onChange={setCatalogPage} />}
           {lines.map((line, index) => {
             const choices = line.item && !options.some(option => option.value === line.item?.value)
               ? [line.item, ...options] : options;

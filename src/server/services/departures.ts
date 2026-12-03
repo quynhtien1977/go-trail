@@ -5,7 +5,7 @@ import * as departures from "@/server/repositories/departures";
 import { agreedCrewFees, insertExpense, recordedStaffFee } from "@/server/repositories/expenses";
 import { assertConfirmingAssignments, assertOpeningAssignments } from "./assignments";
 import type { Page } from "@/schemas/catalog";
-import { createDepartureSchema, departureQuerySchema, updateDepartureSchema, type DepartureOptionDto, type EndedDepartureDto, type ManagedDepartureDto } from "@/schemas/departure";
+import { createDepartureSchema, departureOptionsQuerySchema, departureQuerySchema, updateDepartureSchema, type DepartureOptionDto, type EndedDepartureDto, type ManagedDepartureDto } from "@/schemas/departure";
 import { requireActor, requireRole, type Actor, type AuthDatabase } from "@/server/auth/authorization";
 import { writeAudit } from "@/server/audit";
 import { AppError } from "@/server/errors";
@@ -222,7 +222,7 @@ export async function endLeaderDeparture(db: Database, identity: Actor, departur
 }
 
 export async function listDepartureOptions(db: Database, identity: Actor, input: unknown = {}): Promise<Page<DepartureOptionDto>> {
-  const query = parse(departureQuerySchema, input);
+  const query = parse(departureOptionsQuerySchema, input);
   return inTransaction(db, async (tx) => {
     const actor = await requireActor(tx, identity);
     requireRole(actor, ["HRMgr", "RouteMgr"]);

@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useEffectEvent, useId, useRef, type ReactNode, type RefObject } from "react";
-import { AlertTriangle, ChevronLeft, ChevronRight, Info, Loader2, X, XCircle } from "lucide-react";
+import { AlertTriangle, Info, Loader2, X, XCircle } from "lucide-react";
 import type { Role } from "@/schemas/auth";
 import { cn } from "@/lib/utils";
-import { PAGE_SIZES, ROLE_LABELS, STATUS_LABELS, formatCount, initials, type AccountStatus, type Tone } from "@/lib/customer-account-ui";
+import { ROLE_LABELS, STATUS_LABELS, formatCount, initials, type AccountStatus, type Tone } from "@/lib/customer-account-ui";
 
 export const toneClass: Record<Tone, string> = {
   success: "bg-[#E8F5E9] text-[#186734]",
@@ -74,35 +74,6 @@ export function StatTile({ label, value, tone, loading, hint }: { label: string;
           : <span aria-label="Không có dữ liệu">—</span>}
       </p>
       {hint && <p className="mt-2 text-xs text-[#3D4E66]">{hint}</p>}
-    </div>
-  );
-}
-
-export function Pagination({ page, totalPages, totalItems, pageSize, noun, onPage, onPageSize }: {
-  page: number; totalPages: number; totalItems: number; pageSize: number; noun: string;
-  onPage: (page: number) => void; onPageSize: (size: number) => void;
-}) {
-  const from = totalItems === 0 ? 0 : (page - 1) * pageSize + 1;
-  const to = Math.min(page * pageSize, totalItems);
-  return (
-    <div className="flex flex-col gap-3 border-t border-[#D8E2EF] px-4 py-3 text-sm text-[#3D4E66] sm:flex-row sm:items-center sm:justify-between">
-      <p>Hiển thị <span className="font-semibold text-[#263449]">{from}–{to}</span> / {formatCount(totalItems)} {noun}</p>
-      <div className="flex flex-wrap items-center gap-2">
-        <label className="flex items-center gap-2">
-          <span>Số dòng:</span>
-          <select value={pageSize} onChange={(event) => onPageSize(Number(event.target.value))}
-            className="h-9 rounded-[6px] border border-[#D8E2EF] bg-white px-2 text-[#263449] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2458A6]">
-            {PAGE_SIZES.map((size) => <option key={size} value={size}>{size} / trang</option>)}
-          </select>
-        </label>
-        <button type="button" onClick={() => onPage(page - 1)} disabled={page <= 1} aria-label="Trang trước" className={cn(buttonOutline, "min-h-9 px-2")}>
-          <ChevronLeft aria-hidden="true" className="size-4" /> Trước
-        </button>
-        <span className="min-w-16 text-center text-[#263449]">Trang {page} / {Math.max(1, totalPages)}</span>
-        <button type="button" onClick={() => onPage(page + 1)} disabled={page >= totalPages} aria-label="Trang sau" className={cn(buttonOutline, "min-h-9 px-2")}>
-          Sau <ChevronRight aria-hidden="true" className="size-4" />
-        </button>
-      </div>
     </div>
   );
 }

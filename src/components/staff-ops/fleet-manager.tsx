@@ -1,5 +1,7 @@
 "use client";
 
+import { Pagination } from "@/components/ui/pagination";
+
 import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
 
 import { filterGridClass } from "@/components/ui/filter-toolbar";
@@ -14,7 +16,7 @@ import { errorMessage, fleetApi, formatVietnamDate, type SeatInput, type Vehicle
 import { cn } from "@/lib/utils";
 import { generateSeats } from "@/lib/fleet-seat-layout";
 import {
-  Drawer, EmptyState, Notice, Pager, Panel, Pill, RefreshButton, ResourceView, SectionHeader, SelectField,
+  Drawer, EmptyState, Notice, Panel, Pill, RefreshButton, ResourceView, SectionHeader, SelectField,
   TextAreaField, useResource, vehicleStatusLabel, type NoticeValue,
 } from "./shared";
 
@@ -85,7 +87,7 @@ export function FleetManager() {
                 );
               })}
             </ul>
-            <Pager page={data.pagination.page} totalPages={data.pagination.totalPages} totalItems={data.pagination.totalItems}
+            <Pagination label="Phân trang đội xe" noun="xe" {...data.pagination}
               onChange={setPage} disabled={vehicles.loading} />
           </>
         )}
@@ -383,7 +385,7 @@ function MaintenanceSection({ vehicleId, onCreated }: { vehicleId: number; onCre
                 </li>
               ))}
             </ul>
-            <Pager page={data.pagination.page} totalPages={data.pagination.totalPages} totalItems={data.pagination.totalItems} onChange={setPage} />
+            <Pagination label="Phân trang bảo dưỡng" noun="lượt bảo dưỡng" {...data.pagination} onChange={setPage} />
           </>
         )}
       </ResourceView>

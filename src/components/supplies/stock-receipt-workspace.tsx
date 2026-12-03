@@ -1,5 +1,7 @@
 "use client";
 
+import { Pagination } from "@/components/ui/pagination";
+
 import { filterGridClass } from "@/components/ui/filter-toolbar";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
@@ -7,7 +9,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Printer } from "lucide-react";
 import { buttonOutline, Notice, SkeletonRows } from "@/components/accounts/ui-parts";
 import { useLoad } from "@/components/accounts/use-load";
-import { Pager, Pill, SelectField, TextAreaField } from "@/components/staff-ops/shared";
+import { Pill, SelectField, TextAreaField } from "@/components/staff-ops/shared";
 import { BackLink } from "@/components/ui/back-link";
 import { Button } from "@/components/ui/button";
 import { DetailPaneShell, MasterDetailSplit, useMasterColumnWidths } from "@/components/ui/master-detail-split";
@@ -326,7 +328,7 @@ function ReceiptView({ role, initialSupplierId }: { role: ReceiptRole; initialSu
                 </div>
               </div>
             )}
-            <Pager label="Phân trang phiếu nhập" {...records.page.pagination} onChange={nextPage => { closeDetail(false); setPage(nextPage); }} disabled={false} />
+            <Pagination label="Phân trang phiếu nhập" noun={source === "legacy" ? "giao dịch nhập" : "phiếu nhập"} {...records.page.pagination} onChange={nextPage => { closeDetail(false); setPage(nextPage); }} />
           </>}
         </section>
       </MasterDetailSplit>

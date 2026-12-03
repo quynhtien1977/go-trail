@@ -72,14 +72,22 @@ export async function pageAllManagedDepartures(
 
 export async function pageDepartureOptions(
   db: DataClient,
-  query: { trip_id?: number; status?: DepartureStatus; page: number; pageSize: number },
+  query: { trip_id?: number; status?: DepartureStatus; page: number; pageSize: number; q?: string; year?: number },
   owner?: number,
 ) {
-  const where = {
+  const { q, year } = query;
+  const requestedId = q && /^#?\d+$/.test(q) ? Number(q.replace(/^#/, "")) : null;
+  const where: Prisma.DepartureWhereInput = {
     is_demo: false,
     ...(query.trip_id ? { trip_id: query.trip_id } : {}),
     ...(query.status ? { status: query.status } : {}),
     ...(owner !== undefined ? { invoice_owner_user_id: owner } : {}),
+    ...(requestedId !== null
+      ? { departure_id: requestedId <= 2147483647 ? requestedId : 0 }
+      : q ? { trip: { name: { contains: q, mode: "insensitive" } } } : {}),
+    ...(year ? { departure_date: {
+      gte: new Date(Date.UTC(year, 0, 1, -7)), lt: new Date(Date.UTC(year + 1, 0, 1, -7)),
+    } } : {}),
   };
   const rows = await db.departure.findMany({
     where, select: { departure_id: true, departure_date: true, status: true, trip: { select: { name: true } } },

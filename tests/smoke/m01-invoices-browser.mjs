@@ -76,6 +76,10 @@ async function seedFixture(db) {
   const customer = await db.user.create({
     data: { email: "khach@inv.test", password_hash: passwordHash, full_name: "Trần Khách Hàng", phone: "0901110003", role: "Customer" },
   });
+  await db.user.createMany({ data: Array.from({ length: 10 }, (_, index) => ({
+    email: `khach-${index}@inv.test`, full_name: `Khách tra cứu ${index}`, role: "Customer",
+    phone: `09011101${String(index).padStart(2, "0")}`, password_hash: passwordHash,
+  })) });
 
   const trip = await db.trip.create({
     data: {
@@ -753,7 +757,8 @@ try {
   assert.ok(mobilePinCheck.scrollLeft > 0, "Table region must scroll horizontally on 320px mobile");
   assert.ok(Math.abs(mobilePinCheck.beforeX - mobilePinCheck.afterX) <= 1, `Sticky column moved on scroll: ${mobilePinCheck.beforeX} -> ${mobilePinCheck.afterX}`);
   await page.getByRole("button", { name: "Trang sau" }).click();
-  await page.getByText("Trang 2/2").first().waitFor({ timeout: 10000 });
+  const invoicePager = page.getByRole("navigation", { name: "Phân trang hóa đơn" });
+  await invoicePager.getByText("Trang 2 / 2", { exact: true }).waitFor({ timeout: 10000 });
   await page.evaluate(() => window.scrollTo(0, 200));
   const targetBtn = page.getByRole("button", { name: `Xem hóa đơn #${firstExtra.invoice_id}` });
   await targetBtn.focus();
@@ -763,7 +768,7 @@ try {
   await page.getByRole("button", { name: /Về danh sách/ }).focus();
   await page.keyboard.press("Enter");
   await page.getByRole("region", { name: "Bảng danh sách hóa đơn" }).waitFor({ timeout: 5000 });
-  await page.getByText("Trang 2/2").first().waitFor({ timeout: 5000 });
+  await invoicePager.getByText("Trang 2 / 2", { exact: true }).waitFor({ timeout: 5000 });
   await page.waitForFunction(
     (expectedId) => document.activeElement?.getAttribute("aria-label") === `Xem hóa đơn #${expectedId}`,
     firstExtra.invoice_id,
@@ -775,6 +780,29 @@ try {
   }, firstExtra.invoice_id);
   assert.ok(Math.abs(restored.scrollY - savedScrollY) <= 40, `Expected restored scroll ~${savedScrollY}, got ${restored.scrollY}`);
   assert.ok(restored.rowClasses.includes("bg-[#E8EEF8]"), "Last opened row must keep highlight after Về danh sách");
+
+  await page.getByRole("tab", { name: "Theo khách hàng" }).click();
+  const customerSearch = page.getByLabel("Tìm khách hàng theo họ tên, email hoặc số điện thoại");
+  const customersResponse = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.pathname === "/api/staff/customers" && !url.searchParams.has("q");
+  });
+  await customerSearch.fill("");
+  await page.getByRole("button", { name: "Tìm khách hàng" }).click();
+  const firstCustomersPage = await customersResponse;
+  assert.equal(firstCustomersPage.status(), 200);
+  const { pagination: customerPagination } = (await firstCustomersPage.json()).data;
+  assert.equal(customerPagination.totalPages, 2, `Expected two pages of customers: ${JSON.stringify(customerPagination)}`);
+  const customerPager = page.getByRole("navigation", { name: "Phân trang khách hàng có hóa đơn" });
+  await customerPager.getByText("Trang 1 / 2", { exact: true }).waitFor();
+  assert.equal(await customerPager.getByRole("button", { name: "Trang trước" }).isDisabled(), true);
+  await customerPager.getByRole("button", { name: "Trang sau" }).click();
+  await customerPager.getByText("Trang 2 / 2", { exact: true }).waitFor();
+  assert.equal(await customerPager.getByRole("button", { name: "Trang sau" }).isDisabled(), true);
+  await customerSearch.fill("Trần Khách Hàng");
+  await page.getByRole("button", { name: "Tìm khách hàng" }).click();
+  await page.getByRole("region", { name: "Danh sách khách hàng" }).getByText("Trần Khách Hàng", { exact: true }).waitFor();
+  assert.equal(await customerPager.count(), 0);
 
   // Verify RouteMgr scoping on /staff/invoices
   const rmCookie = await signInAsStaff(BASE, ORIGIN, routeMgr.email);

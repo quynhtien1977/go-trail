@@ -1,5 +1,7 @@
 "use client";
 
+import { Pagination } from "@/components/ui/pagination";
+
 import { useEffect, useEffectEvent, useState, type FormEvent } from "react";
 import { Bus, Plus, Trash2 } from "lucide-react";
 import type { AssignmentDto } from "@/schemas/assignment";
@@ -8,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { AssetSelectField } from "./asset-select-field";
 import { assignmentApi, errorMessage, fleetApi, personnelApi, type CrewRole, type DepartureStatus } from "@/lib/staff-ops-client";
 import {
-  crewRoleLabel, DepartureStatusPill, EmptyState, Notice, Pager, Pill, ResourceView, SelectField, useResource, type NoticeValue,
+  crewRoleLabel, DepartureStatusPill, EmptyState, Notice, Pill, ResourceView, SelectField, useResource, type NoticeValue,
 } from "./shared";
 
 // Mirrors services/assignments.ts so the UI can explain why an action is unavailable.
@@ -213,13 +215,12 @@ function AddCrewForm({ vehicle, busy, onSubmit }: {
       </div>
       <Input id={`crew-fee-${vehicle.dep_vehicle_id}`} label="Thù lao chuyến (đồng)" inputMode="numeric"
         pattern="0|[1-9][0-9]{0,13}" maxLength={14} value={fee} onChange={event => setFee(event.target.value)} placeholder="Chưa chốt" />
-      {candidates.data && <Pager label={`Phân trang nhân sự xe ${vehicle.dep_vehicle_id}`} page={candidates.data.pagination.page}
-        totalPages={candidates.data.pagination.totalPages} totalItems={candidates.data.pagination.totalItems} disabled={candidates.loading}
+      {candidates.data && <Pagination label={`Phân trang nhân sự xe ${vehicle.dep_vehicle_id}`} noun="nhân sự" {...candidates.data.pagination} disabled={candidates.loading}
         onChange={(next) => { setPage(next); setStaffId(""); }} />}
       {candidates.error && <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-[#C62828]">
         <span>{candidates.error}</span><Button type="button" variant="outline" size="sm" onClick={candidates.reload}>Thử lại</Button>
-        {page > 1 && <Button type="button" variant="outline" size="sm" onClick={() => setPage(page - 1)}>Trang trước</Button>}
       </div>}
+      {candidates.error && <Pagination label={`Phân trang nhân sự xe ${vehicle.dep_vehicle_id}`} page={page} hasMore={false} onChange={setPage} />}
       <div className="flex justify-end">
         <Button type="submit" size="sm" variant="outline" disabled={!staffId} isLoading={busy}><Plus /> {replaceId ? "Thay người" : "Thêm vào tổ lái"}</Button>
       </div>
@@ -241,13 +242,12 @@ function AddVehicleForm({ assigned, busy, onSubmit }: { assigned: number[]; busy
           placeholder={vehicles.error ? "Lỗi tải danh sách xe" : vehicles.data ? (options.length ? "Chọn xe sẵn sàng" : "Không còn xe sẵn sàng") : "Đang tải xe…"}
           options={options.map(item => ({ value: String(item.vehicle_id), label: item.plate_number,
             detail: `${item.vehicle_type} · ${item.seat_count} ghế`, imageUrl: item.image_url }))} />
-        {vehicles.data && <Pager label="Phân trang xe" page={vehicles.data.pagination.page} totalPages={vehicles.data.pagination.totalPages}
-          totalItems={vehicles.data.pagination.totalItems} disabled={vehicles.loading}
+        {vehicles.data && <Pagination label="Phân trang xe" noun="xe" {...vehicles.data.pagination} disabled={vehicles.loading}
           onChange={(next) => { setPage(next); setVehicleId(""); }} />}
         {vehicles.error && <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-[#C62828]">
           <span>{vehicles.error}</span><Button type="button" variant="outline" size="sm" onClick={vehicles.reload}>Thử lại</Button>
-          {page > 1 && <Button type="button" variant="outline" size="sm" onClick={() => setPage(page - 1)}>Trang trước</Button>}
         </div>}
+        {vehicles.error && <Pagination label="Phân trang xe" page={page} hasMore={false} onChange={setPage} />}
       </div>
       <Button type="submit" variant="outline" disabled={!vehicleId} isLoading={busy}><Plus /> Gán xe</Button>
     </form>

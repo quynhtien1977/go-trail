@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
-import { AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, Inbox, RefreshCw, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, Inbox, RefreshCw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Drawer as DetailDrawer } from "@/components/accounts/ui-parts";
 import { filterControlClass } from "@/components/ui/filter-toolbar";
@@ -154,25 +154,6 @@ export function Notice({ notice, onClose }: { notice: NoticeValue; onClose: () =
   );
 }
 
-export function Pager({ page, totalPages, totalItems, onChange, disabled, label = "Phân trang" }: {
-  page: number; totalPages: number; totalItems: number; onChange: (page: number) => void; disabled?: boolean; label?: string;
-}) {
-  if (totalPages <= 1 && page <= 1) return null;
-  return (
-    <nav className="flex items-center justify-between gap-3 pt-3 text-xs text-[#3D4E66]" aria-label={label}>
-      <span>Trang {page}/{Math.max(1, totalPages)} · {totalItems} mục</span>
-      <div className="flex gap-2">
-        <Button type="button" variant="outline" size="icon-sm" aria-label="Trang trước" disabled={disabled || page <= 1} onClick={() => onChange(page - 1)}>
-          <ChevronLeft />
-        </Button>
-        <Button type="button" variant="outline" size="icon-sm" aria-label="Trang sau" disabled={disabled || page >= totalPages} onClick={() => onChange(page + 1)}>
-          <ChevronRight />
-        </Button>
-      </div>
-    </nav>
-  );
-}
-
 // ---------------------------------------------------------------------------
 // Form controls that match components/ui/input
 // ---------------------------------------------------------------------------
@@ -253,6 +234,13 @@ export const departureStatusLabel: Record<DepartureStatus, { label: string; colo
   Cancelled: { label: "Đã hủy · Dữ liệu cũ", color: "red" },
   Rescheduled: { label: "Đã dời lịch · Dữ liệu cũ", color: "red" },
 };
+
+export const departureStatusOptions = [
+  { value: "", label: "Tất cả trạng thái" },
+  ...(["Draft", "Open", "Closed", "Confirmed", "Running", "Ended"] as const).map(value => ({
+    value, label: departureStatusLabel[value].label,
+  })),
+];
 
 export const vehicleStatusLabel: Record<VehicleStatus, { label: string; color: keyof typeof tone }> = {
   Ready: { label: "Sẵn sàng", color: "green" },

@@ -1,5 +1,7 @@
 "use client";
 
+import { Pagination } from "@/components/ui/pagination";
+
 import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
 
 import { useState, useEffect, useTransition, useRef } from "react";
@@ -36,8 +38,6 @@ import {
   CheckCircle2,
   X,
   ShieldAlert,
-  ChevronLeft,
-  ChevronRight,
   Check,
 } from "lucide-react";
 
@@ -698,64 +698,8 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
           </table>
         </div>
 
-        {/* F03: Trips Pagination Controls */}
-        {tripPagination && tripPagination.totalPages > 1 && (
-          <div className="p-3.5 px-4 bg-[#F3F6FB]/75 border-t border-[#D8E2EF] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#3D4E66]">
-            <div>
-              Hiển thị{" "}
-              <span className="font-bold text-[#263449]">
-                {(tripPage - 1) * tripPageSize + 1}
-              </span>{" "}
-              –{" "}
-              <span className="font-bold text-[#263449]">
-                {Math.min(tripPage * tripPageSize, tripPagination.totalItems)}
-              </span>{" "}
-              trong tổng số{" "}
-              <span className="font-bold text-[#263449]">{tripPagination.totalItems}</span> tuyến
-              (Trang {tripPagination.page} / {tripPagination.totalPages})
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => loadTrips(tripPage - 1)}
-                disabled={tripPage <= 1 || loading}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-[6px] border border-[#D8E2EF] bg-white hover:bg-[#E8EEF8] font-bold text-[#263449] disabled:opacity-40 disabled:pointer-events-none transition-colors"
-                aria-label="Trang trước"
-              >
-                <ChevronLeft className="w-3.5 h-3.5" /> Trước
-              </button>
-
-              <div className="flex items-center gap-1 px-1">
-                {Array.from({ length: tripPagination.totalPages }, (_, i) => i + 1).map((p) => (
-                  <button
-                    key={p}
-                    type="button"
-                    onClick={() => loadTrips(p)}
-                    disabled={loading}
-                    className={`w-7 h-7 rounded-[6px] text-xs font-bold transition-colors ${
-                      tripPage === p
-                        ? "bg-[#2458A6] text-white"
-                        : "bg-white border border-[#D8E2EF] text-[#263449] hover:bg-[#E8EEF8]"
-                    }`}
-                  >
-                    {p}
-                  </button>
-                ))}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => loadTrips(tripPage + 1)}
-                disabled={tripPage >= tripPagination.totalPages || loading}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-[6px] border border-[#D8E2EF] bg-white hover:bg-[#E8EEF8] font-bold text-[#263449] disabled:opacity-40 disabled:pointer-events-none transition-colors"
-                aria-label="Trang sau"
-              >
-                Sau <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-        )}
+        {tripPagination && <Pagination label="Phân trang tuyến" noun="tuyến" {...tripPagination}
+          onChange={loadTrips} disabled={loading} />}
       </div>
 
       {/* CREATE MODAL */}
@@ -1001,32 +945,8 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
                 </div>
               )}
 
-              {/* F03: Pickups Pagination Controls */}
-              {pickupPagination && pickupPagination.totalPages > 1 && (
-                <div className="pt-2 flex items-center justify-between border-t border-[#D8E2EF] text-xs text-[#3D4E66]">
-                  <span>
-                    Trang {pickupPage} / {pickupPagination.totalPages}
-                  </span>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => loadPickupsForTrip(selectedTripPickups.trip_id, pickupPage - 1)}
-                      disabled={pickupPage <= 1 || loadingPickups}
-                      className="px-2.5 py-1 rounded-[6px] border border-[#D8E2EF] bg-white text-[#263449] hover:bg-[#E8EEF8] font-bold disabled:opacity-40"
-                    >
-                      Trước
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => loadPickupsForTrip(selectedTripPickups.trip_id, pickupPage + 1)}
-                      disabled={pickupPage >= pickupPagination.totalPages || loadingPickups}
-                      className="px-2.5 py-1 rounded-[6px] border border-[#D8E2EF] bg-white text-[#263449] hover:bg-[#E8EEF8] font-bold disabled:opacity-40"
-                    >
-                      Sau
-                    </button>
-                  </div>
-                </div>
-              )}
+              {pickupPagination && <Pagination label="Phân trang điểm đón" noun="điểm đón" {...pickupPagination}
+                onChange={page => loadPickupsForTrip(selectedTripPickups.trip_id, page)} disabled={loadingPickups} />}
             </div>
 
             {/* Add Pickup Form */}

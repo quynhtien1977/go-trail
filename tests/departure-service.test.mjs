@@ -47,6 +47,15 @@ test("the trip picker exposes minimal departure options to HRMgr and only owned 
     departure_date: second.departure_date, status: "Draft" }]);
   const owned = await departures.listDepartureOptions(db, manager);
   assert.deepEqual(owned.items.map(item => item.departure_id), [first.departure_id]);
+  const byId = await departures.listDepartureOptions(db, others[2], { q: `#${second.departure_id}` });
+  assert.deepEqual(byId.items.map(item => item.departure_id), [second.departure_id]);
+  const scopedSearch = await departures.listDepartureOptions(db, manager, { q: String(second.departure_id) });
+  assert.equal(scopedSearch.pagination.totalItems, 0);
+  const year = String(new Date(first.departure_date).getUTCFullYear());
+  const byName = await departures.listDepartureOptions(db, others[2], { q: trip.name.toLowerCase(), year });
+  assert.equal(byName.pagination.totalItems, 2);
+  const otherYear = await departures.listDepartureOptions(db, others[2], { year: String(Number(year) - 1) });
+  assert.equal(otherYear.pagination.totalItems, 0);
   await assert.rejects(() => departures.listDepartureOptions(db, others[0]), { code: "FORBIDDEN" });
 });
 
