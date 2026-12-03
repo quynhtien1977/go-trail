@@ -109,8 +109,10 @@ export type DepartureInput = {
 };
 
 export const departureApi = {
-  options: (query: { page?: number; pageSize?: number; status?: DepartureStatus }) =>
+  options: (query: { page?: number; pageSize?: number; trip_id?: number; status?: DepartureStatus }) =>
     get<Page<DepartureOptionDto>>("/api/staff/departures", query),
+  listAll: (query: { page?: number; pageSize?: number; trip_id?: number; status?: DepartureStatus }) =>
+    get<Page<ManagedDepartureDto>>("/api/staff/departures", { ...query, scope: "manage" }),
   async leaderOptions(): Promise<DepartureOptionDto[]> {
     const rows = await get<(Omit<DepartureOptionDto, "trip_name"> & { trip: { name: string } })[]>("/api/leader/departures");
     return rows.map(({ departure_id, departure_date, status, trip }) => ({ departure_id, departure_date, status, trip_name: trip.name }));

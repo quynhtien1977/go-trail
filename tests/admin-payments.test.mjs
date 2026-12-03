@@ -169,9 +169,15 @@ describe("P03 Admin payment reconciliation (SCRUM-33)", () => {
     const quarterWindow = await finance({ period: "month", start_month: "4", months: "3" });
     assert.deepEqual(quarterWindow.columns.map(column => column.label), ["Tháng 4", "Tháng 5", "Tháng 6"]);
     assert.deepEqual(quarterWindow.period_amounts, ["1800000", "0", "0"]);
+    assert.equal(quarterWindow.period_rankings[0].total, "1800000");
+    assert.equal(quarterWindow.period_rankings[0].items[0].id, departure.departure_id);
+    assert.deepEqual(quarterWindow.period_rankings[1].items, []);
     const staff = await finance({ group_by: "staff" });
     assert.deepEqual(staff.items, [{ id: routeMgrUser.user_id, label: "Nhân viên tại lúc đặt", departure_at: null,
       amounts: yearly.period_amounts, total: yearly.period_total }]);
+    assert.deepEqual(staff.period_rankings[1].items, [{
+      id: routeMgrUser.user_id, label: "Nhân viên tại lúc đặt", amount: staff.period_amounts[1],
+    }]);
     const emptyPage = await finance({ group_by: "staff", page: "2" });
     assert.deepEqual(emptyPage.items, []);
     assert.equal(emptyPage.period_total, yearly.period_total);
@@ -179,6 +185,9 @@ describe("P03 Admin payment reconciliation (SCRUM-33)", () => {
     assert.equal(customers.items[0].id, customerUser.user_id);
     assert.equal(customers.items[0].total, "3500000");
     assert.deepEqual(customers.columns, []);
+    assert.deepEqual(customers.period_rankings[0].items, [{
+      id: customerUser.user_id, label: customers.items[0].label, amount: "3500000",
+    }]);
     await sale(expenseTrip.departure_id, "2035-07-01T00:00:00Z", "250000");
     const byRoute = await finance({ group_by: "trip" });
     assert.deepEqual(byRoute.items.map(item => item.id), [trip.trip_id, ...rivals.slice(0, 9)]);
@@ -188,6 +197,42 @@ describe("P03 Admin payment reconciliation (SCRUM-33)", () => {
     assert.equal(byRoute.period_total, "3750000");
     assert.equal(byRoute.has_more, false);
     await assert.rejects(finance({ group_by: "trip", page: "2" }), { code: "INVALID_INPUT" });
+    const allYears = await finance({ year: "all", group_by: "trip" });
+    assert.equal(allYears.year, null);
+    assert.deepEqual(allYears.columns.map(column => column.label), ["2033", "2034", "2035"]);
+    assert.deepEqual(allYears.period_amounts, ["0", "800000", "3750000"]);
+    assert.equal(allYears.period_total, "4550000");
+    assert.equal(allYears.items[0].id, trip.trip_id);
+    assert.deepEqual(byRoute.period_rankings[1], {
+      label: "Quý 2", total: "1800000", other_amount: "200000",
+      items: [{ id: trip.trip_id, label: trip.name, amount: "700000" },
+        ...rivals.slice(0, 9).map((id, index) => ({ id, label: `Tuyến hạng ${index}`, amount: "100000" }))],
+    });
+    assert.equal(allYears.period_rankings[0].total, "0");
+    assert.deepEqual(allYears.period_rankings[0].items, []);
+    assert.deepEqual(allYears.period_rankings.map(period => period.total), allYears.period_amounts);
+    assert.equal(byRoute.limit, 10);
+    assert.equal(byRoute.can_load_more, true);
+    const top5 = await finance({ group_by: "trip", limit: "5" });
+    assert.equal(top5.limit, 5);
+    assert.equal(top5.can_load_more, true);
+    assert.equal(top5.items.length, 5);
+    assert.equal(top5.period_total, "3750000");
+    assert.equal(top5.period_rankings[1].items.length, 5);
+    assert.equal(top5.period_rankings[1].other_amount, "700000");
+    const top20 = await finance({ group_by: "trip", limit: "20" });
+    assert.equal(top20.limit, 20);
+    assert.equal(top20.can_load_more, false);
+    assert.equal(top20.items.length, 12);
+    assert.equal(top20.period_rankings[1].items.length, 12);
+    assert.equal(top20.period_rankings[1].other_amount, "0");
+    const top50 = await finance({ group_by: "trip", limit: "50" });
+    assert.equal(top50.limit, 50);
+    assert.equal(top50.can_load_more, false);
+    await assert.rejects(finance({ group_by: "trip", limit: "15" }), { code: "INVALID_INPUT" });
+    assert.deepEqual(byRoute.activity.payments.find(row => row.status === "NeedsReview"),
+      { status: "NeedsReview", count: 1, amount: "5000000" });
+    assert.deepEqual(byRoute.activity.departures.find(row => row.status === "Draft"), { status: "Draft", count: 1 });
   });
   test("Q02 dashboard matches Q01 for expired Pending invoices and rejects invalid dates", async () => {
     const period = { from_date: "2000-01-01", to_date: "2099-12-31", trip_id: String(trip.trip_id) };

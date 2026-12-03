@@ -3,29 +3,41 @@
 import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
 
 import { filterGridClass } from "@/components/ui/filter-toolbar";
-import { useState, type FormEvent } from "react";
-import { CalendarDays, CheckCircle2, Circle, Plus, Search } from "lucide-react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { CalendarDays, CheckCircle2, Circle, Plus } from "lucide-react";
 import type { Role } from "@/schemas/auth";
+import type { TripSummaryDto } from "@/schemas/catalog";
 import type { DepartureOptionDto, ManagedDepartureDto } from "@/schemas/departure";
 import type { AssignmentDto } from "@/schemas/assignment";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { DetailPaneShell, MasterDetailSplit, useMasterColumnWidths } from "@/components/ui/master-detail-split";
 import { fetchStaffPickupsPage, fetchStaffTrips, formatVnd } from "@/lib/catalog-client";
 import {
-  buildPickupSchedule, departureApi, errorMessage, formatVietnamDate, fromVietnamLocalInput, toVietnamLocalInput,
+  buildPickupSchedule, departureApi, errorMessage, fromVietnamLocalInput, toVietnamLocalInput,
   type DepartureInput, type DepartureStatus,
 } from "@/lib/staff-ops-client";
+import { formatVietnamTimestamp } from "@/lib/vietnam-time";
+import { VietnamTimeCell } from "@/components/ui/vietnam-time-cell";
 import { cn } from "@/lib/utils";
 import { fetchRouteManagerOptions } from "@/lib/customer-account-ui";
 import { AssignmentPanel, summarizeCrew } from "./assignment-panel";
-import { StaffDepartureSelect } from "./departure-select";
 import {
   DepartureStatusPill, departureStatusLabel, Drawer, EmptyState, Notice, Pager, Panel, RefreshButton, ResourceView,
-  SectionHeader, SelectField, useResource, type NoticeValue,
+  SectionHeader, SelectField, thClass, useResource, type NoticeValue,
 } from "./shared";
 
 const PAGE_SIZE = 10;
 const closedStatuses: DepartureStatus[] = ["Ended", "Cancelled", "Rescheduled"];
+
+async function fetchAllStaffTrips(): Promise<TripSummaryDto[]> {
+  const first = await fetchStaffTrips({ page: 1, pageSize: 50 });
+  if (first.pagination.totalPages <= 1) return first.items;
+  const rest = await Promise.all(
+    Array.from({ length: first.pagination.totalPages - 1 }, (_, i) => fetchStaffTrips({ page: i + 2, pageSize: 50 })),
+  );
+  return [first, ...rest].flatMap((page) => page.items);
+}
 
 // MVP state machine (PRD 4): no cancel or reschedule actions are offered anywhere.
 // Running -> Ended belongs to the Leader flow (L02).
@@ -39,7 +51,7 @@ const transitions: Partial<Record<DepartureStatus, { to: DepartureStatus; label:
     hint: "Chỉ đóng bán khi đã qua hạn đặt vé hoặc mọi ghế đã bán hết.",
   },
   Closed: {
-    to: "Confirmed", label: "Chốt chuyến", confirm: "Chốt chuyến này? Sau khi chốt không thêm/bỏ xe được nữa.",
+    to: "Confirmed", label: "Xác nhận chạy", confirm: "Xác nhận chuyến đủ điều kiện chạy? Sau khi xác nhận, không thể thêm xe vào chuyến.",
     hint: "Điều kiện chốt: đủ số khách tối thiểu (vé đã thanh toán), mỗi xe có tài xế và phụ xe, đủ Leader theo tỷ lệ Leader/khách.",
   },
   Confirmed: {
@@ -60,86 +72,195 @@ export function DepartureManager({ actorRole }: { actorRole: Role }) {
 }
 
 // ---------------------------------------------------------------------------
-// RouteMgr / Admin: departures per trip
+// RouteMgr / Admin: all departures across trips with trip & status filters
 // ---------------------------------------------------------------------------
 function TripDepartures({ actorRole, canAssign }: { actorRole: Role; canAssign: boolean }) {
-  const [tripPage, setTripPage] = useState(1);
-  const trips = useResource(`staff-trips:${tripPage}`, () => fetchStaffTrips({ page: tripPage, pageSize: 50 }));
-  const [tripId, setTripId] = useState<number | null>(null);
+  const trips = useResource("staff-trips:all", fetchAllStaffTrips);
+  const [tripId, setTripId] = useState<string>("");
   const [status, setStatus] = useState<"" | DepartureStatus>("");
   const [page, setPage] = useState(1);
-  const [form, setForm] = useState<{ mode: "create" } | { mode: "edit"; departure: ManagedDepartureDto } | null>(null);
+  const [form, setForm] = useState<{ mode: "create"; initialTripId: number } | { mode: "edit"; departure: ManagedDepartureDto } | null>(null);
   const [detailId, setDetailId] = useState<number | null>(null);
   const [notice, setNotice] = useState<NoticeValue>(null);
 
-  const selectedTrip = trips.data?.items.find((trip) => trip.trip_id === tripId) ?? trips.data?.items[0];
-  const selectedTripId = selectedTrip?.trip_id ?? null;
-  const departures = useResource(selectedTripId === null ? null : `departures:${selectedTripId}:${status}:${page}`,
-    () => departureApi.list(selectedTripId!, { page, pageSize: PAGE_SIZE, status: status || undefined }));
+  const tripList = trips.data ?? [];
+  const activeTrips = tripList.filter((trip) => trip.is_active);
+  const selectedTripId = tripId ? Number(tripId) : undefined;
+  const selectedTrip = selectedTripId ? tripList.find((trip) => trip.trip_id === selectedTripId) ?? null : null;
+  const canCreateFromFilter = activeTrips.length > 0 && (selectedTrip === null || selectedTrip.is_active);
+  const defaultCreateTripId = (selectedTrip?.is_active ? selectedTrip.trip_id : activeTrips[0]?.trip_id) ?? null;
+
+  const departures = useResource(
+    `departures:all:${selectedTripId ?? "all"}:${status}:${page}`,
+    () => departureApi.listAll({ page, pageSize: PAGE_SIZE, trip_id: selectedTripId, status: status || undefined }),
+  );
 
   return (
     <Panel className="space-y-5">
       <SectionHeader
-        title="Chuyến khởi hành"
+        title="Vận hành chuyến khởi hành"
+        description="Hiển thị toàn bộ chuyến khởi hành theo thời gian; có thể lọc nhanh theo tuyến và trạng thái."
         actions={<>
           <RefreshButton onClick={() => { trips.reload(); departures.reload(); }} loading={trips.loading || departures.loading} label="Làm mới danh sách chuyến" />
-          <Button type="button" variant="brand" disabled={!selectedTrip?.is_active} onClick={() => setForm({ mode: "create" })}
-            title={selectedTrip && !selectedTrip.is_active ? "Tuyến đang tạm ẩn, không tạo chuyến mới được" : undefined}>
+          <Button
+            type="button"
+            variant="brand"
+            disabled={!canCreateFromFilter || defaultCreateTripId === null}
+            onClick={() => defaultCreateTripId !== null && setForm({ mode: "create", initialTripId: defaultCreateTripId })}
+            title={selectedTrip && !selectedTrip.is_active ? "Tuyến đang tạm ẩn, không tạo chuyến mới được" : undefined}
+          >
             <Plus /> Tạo chuyến
           </Button>
         </>}
       />
       <Notice notice={notice} onClose={() => setNotice(null)} />
 
-      <ResourceView resource={trips} loadingLabel="Đang tải danh sách tuyến..." errorTitle="Không thể tải danh sách tuyến"
-        isEmpty={(data) => data.items.length === 0 && data.pagination.page === 1}
-        empty={<EmptyState title="Chưa có tuyến nào" message="Tạo tuyến ở tab Tuyến & điểm đón trước khi lập chuyến." />}>
-        {(tripResult) => (
-          <div className="space-y-4">
-            {tripResult.items.length > 0 ? <>
-            <div className={filterGridClass}>
-              <SelectField id="departure-trip" label="Tuyến" value={String(selectedTripId ?? "")}
-                onChange={(value) => { setTripId(Number(value)); setPage(1); }}
-                options={tripResult.items.map((trip) => ({ value: String(trip.trip_id), label: `#${trip.trip_id} · ${trip.name}${trip.is_active ? "" : " (tạm ẩn)"}` }))} />
-              <SelectField id="departure-status-filter" label="Trạng thái" value={status}
-                onChange={(value) => { setStatus(value as "" | DepartureStatus); setPage(1); }}
-                options={[{ value: "", label: "Tất cả" }, ...(["Draft", "Open", "Closed", "Confirmed", "Running", "Ended"] as const)
-                  .map((value) => ({ value, label: departureStatusLabel[value].label }))]} />
-            </div>
-            </> : <EmptyState title="Trang này không còn tuyến" message="Quay lại trang trước để chọn tuyến." />}
-            <Pager label="Phân trang tuyến" page={tripResult.pagination.page} totalPages={tripResult.pagination.totalPages}
-              totalItems={tripResult.pagination.totalItems} disabled={trips.loading}
-              onChange={(next) => { setTripPage(next); setTripId(null); setPage(1); }} />
+      {trips.error && (
+        <Notice notice={{ type: "error", text: "Không tải được danh sách tuyến để lọc.", hint: trips.error }} onClose={() => trips.reload()} />
+      )}
 
-            {selectedTripId !== null && <ResourceView resource={departures} loadingLabel="Đang tải chuyến..." errorTitle="Không thể tải danh sách chuyến"
-              isEmpty={(data) => data.items.length === 0}
-              empty={<EmptyState icon={<CalendarDays className="size-10 text-zinc-300" aria-hidden />}
-                title={status ? "Không có chuyến ở trạng thái này" : "Tuyến chưa có chuyến nào"}
-                message={status ? "Thử chọn trạng thái khác." : "Tạo chuyến nháp đầu tiên cho tuyến này."}
-                action={!status && selectedTrip?.is_active && <Button type="button" variant="brand" size="sm" onClick={() => setForm({ mode: "create" })}><Plus /> Tạo chuyến</Button>} />}>
-              {(data) => (
-                <>
-                  <ul className="space-y-3">
+      <div className={filterGridClass}>
+        <SelectField
+          id="departure-trip"
+          label="Tuyến"
+          value={tripId}
+          onChange={(value) => { setTripId(value); setPage(1); }}
+          disabled={trips.loading && tripList.length === 0}
+          options={[
+            { value: "", label: "Tất cả tuyến" },
+            ...tripList.map((trip) => ({
+              value: String(trip.trip_id),
+              label: `#${trip.trip_id} · ${trip.name}${trip.is_active ? "" : " (tạm ẩn)"}`,
+            })),
+          ]}
+        />
+        <SelectField
+          id="departure-status-filter"
+          label="Trạng thái"
+          value={status}
+          onChange={(value) => { setStatus(value as "" | DepartureStatus); setPage(1); }}
+          options={[
+            { value: "", label: "Tất cả" },
+            ...(["Draft", "Open", "Closed", "Confirmed", "Running", "Ended"] as const)
+              .map((value) => ({ value, label: departureStatusLabel[value].label })),
+          ]}
+        />
+      </div>
+
+      <ResourceView
+        resource={departures}
+        loadingLabel="Đang tải danh sách chuyến..."
+        errorTitle="Không thể tải danh sách chuyến"
+        isEmpty={(data) => data.items.length === 0 && data.pagination.page === 1}
+        empty={(
+          <EmptyState
+            icon={<CalendarDays className="size-10 text-[#3D4E66]/60" aria-hidden />}
+            title={status || selectedTripId ? "Không có chuyến khớp bộ lọc" : "Chưa có chuyến nào"}
+            message={status || selectedTripId ? "Thử đổi tuyến hoặc trạng thái khác." : "Tạo chuyến nháp đầu tiên để mở bán và phân công."}
+            action={canCreateFromFilter && defaultCreateTripId !== null && (
+              <Button type="button" variant="brand" size="sm" onClick={() => setForm({ mode: "create", initialTripId: defaultCreateTripId })}>
+                <Plus /> Tạo chuyến
+              </Button>
+            )}
+          />
+        )}
+      >
+        {(data) => (
+          <>
+            <p role="status" className="text-xs font-medium text-[#3D4E66]">
+              Tổng <strong className="tabular-nums text-[#263449]">{data.pagination.totalItems}</strong> chuyến khởi hành
+              {selectedTrip ? ` · Tuyến: ${selectedTrip.name}` : ""}
+            </p>
+            <div className="overflow-hidden rounded-[8px] border border-[#D8E2EF] bg-white">
+              <div role="region" aria-label="Bảng danh sách chuyến khởi hành" tabIndex={0} className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2458A6]">
+                <table className="w-full min-w-[780px] border-separate border-spacing-0 text-left text-sm [&_tbody_tr:not(:last-child)>*]:border-b [&_tbody_tr>*]:border-[#E8EEF8]">
+                  <caption className="sr-only">Danh sách chuyến khởi hành toàn hệ thống</caption>
+                  <thead>
+                    <tr className="border-b border-[#163669] bg-[#1A4280] text-xs font-semibold text-white">
+                      <th scope="col" className={cn(thClass, "sticky left-0 z-20 border-r border-[#2E5CA5]")}>Chuyến &amp; tuyến</th>
+                      <th scope="col" className={thClass}>Khởi hành lúc</th>
+                      <th scope="col" className={cn(thClass, "hidden lg:table-cell")}>Hạn đặt vé</th>
+                      <th scope="col" className={thClass}>Trạng thái</th>
+                      <th scope="col" className={cn(thClass, "text-right")}>Giá &amp; quy mô</th>
+                      <th scope="col" className={thClass}>Phụ trách hóa đơn</th>
+                      <th scope="col" className={cn(thClass, "text-right")}>Thao tác</th>
+                    </tr>
+                  </thead>
+                  <tbody>
                     {data.items.map((departure) => (
-                      <DepartureCard key={departure.departure_id} departure={departure} actorRole={actorRole}
-                        onDetail={() => setDetailId(departure.departure_id)}
-                        onEdit={() => setForm({ mode: "edit", departure })} />
+                      <tr
+                        key={departure.departure_id}
+                        className={cn("bg-white even:bg-[#F7FAFE] hover:bg-[#EEF4FC]", recordRowClass)}
+                        onClick={openRecordFromRow}
+                      >
+                        <th scope="row" className="sticky left-0 z-10 max-w-[16rem] border-r border-[#E8EEF8] bg-inherit px-3 py-2.5 text-left align-top font-normal">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              data-record
+                              onClick={() => setDetailId(departure.departure_id)}
+                              className="font-mono font-bold text-[#2458A6] underline-offset-4 hover:text-[#1A4280] hover:underline"
+                            >
+                              #{departure.departure_id}
+                            </button>
+                            {departure.is_demo && (
+                              <span className="rounded-[5px] bg-[#E8EEF8] px-1.5 py-0.5 text-xs font-semibold text-[#3D4E66]">DEMO</span>
+                            )}
+                          </div>
+                          <p className="mt-0.5 font-semibold text-[#263449]">{departure.trip_name}</p>
+                        </th>
+                        <td className="px-3 py-2.5 align-top">
+                          <VietnamTimeCell iso={departure.departure_date} emphasize />
+                        </td>
+                        <td className="hidden px-3 py-2.5 align-top lg:table-cell">
+                          <VietnamTimeCell iso={departure.booking_deadline} />
+                        </td>
+                        <td className="px-3 py-2.5 align-top">
+                          <DepartureStatusPill status={departure.status} />
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2.5 text-right align-top">
+                          <p className="font-semibold tabular-nums text-[#263449]">{formatVnd(departure.price)}</p>
+                          <p className="mt-0.5 text-xs tabular-nums text-[#3D4E66]">
+                            Tối thiểu {departure.min_passengers} · {departure.pickups.length} điểm đón
+                          </p>
+                        </td>
+                        <td className="px-3 py-2.5 align-top">
+                          <span className={cn("text-xs font-semibold", departure.invoice_owner ? "text-[#263449]" : "text-[#C62828]")}>
+                            {departure.invoice_owner ? departure.invoice_owner.full_name : "Chưa phân công"}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5 text-right align-top">
+                          <div className="flex flex-wrap justify-end gap-1.5">
+                            {canEditDeparture(departure, actorRole) && (
+                              <Button type="button" variant="outline" size="sm" onClick={() => setForm({ mode: "edit", departure })}>
+                                {departure.status === "Draft" ? "Sửa nháp" : "Đổi phụ trách"}
+                              </Button>
+                            )}
+                            <Button type="button" variant="outline" size="sm" onClick={() => setDetailId(departure.departure_id)}>
+                              Chi tiết
+                            </Button>
+                          </div>
+                        </td>
+                      </tr>
                     ))}
-                  </ul>
-                  <Pager page={data.pagination.page} totalPages={data.pagination.totalPages} totalItems={data.pagination.totalItems}
-                    onChange={setPage} disabled={departures.loading} />
-                </>
-              )}
-            </ResourceView>}
-          </div>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            <Pager page={data.pagination.page} totalPages={data.pagination.totalPages} totalItems={data.pagination.totalItems}
+              onChange={setPage} disabled={departures.loading} />
+          </>
         )}
       </ResourceView>
-      {trips.error && tripPage > 1 && <Button type="button" variant="outline" size="sm"
-        onClick={() => { setTripPage(tripPage - 1); setTripId(null); setPage(1); }}>Trang trước</Button>}
 
-      {form && selectedTripId !== null && (
-        <DepartureFormDrawer key={form.mode === "edit" ? form.departure.departure_id : "create"} tripId={selectedTripId} actorRole={actorRole}
-          departure={form.mode === "edit" ? form.departure : null} onClose={() => setForm(null)}
+      {form && (
+        <DepartureFormDrawer
+          key={form.mode === "edit" ? form.departure.departure_id : `create:${form.initialTripId}`}
+          initialTripId={form.mode === "edit" ? form.departure.trip_id : form.initialTripId}
+          activeTrips={activeTrips}
+          actorRole={actorRole}
+          departure={form.mode === "edit" ? form.departure : null}
+          onClose={() => setForm(null)}
           onSaved={(departure, created) => {
             setForm(null);
             setNotice({ type: "success", text: created ? `Đã tạo chuyến nháp #${departure.departure_id}.` : `Đã cập nhật chuyến #${departure.departure_id}.` });
@@ -149,7 +270,8 @@ function TripDepartures({ actorRole, canAssign }: { actorRole: Role; canAssign: 
               setDetailId(departure.departure_id);
             }
             departures.reload();
-          }} />
+          }}
+        />
       )}
       <DepartureDetailDrawer departureId={detailId} actorRole={actorRole} canAssign={canAssign} onClose={() => setDetailId(null)}
         onChanged={departures.reload} onEdit={(departure) => { setDetailId(null); setForm({ mode: "edit", departure }); }} />
@@ -160,45 +282,6 @@ function TripDepartures({ actorRole, canAssign }: { actorRole: Role; canAssign: 
 function canEditDeparture(departure: ManagedDepartureDto, actorRole: Role) {
   if (departure.status === "Draft") return true;
   return actorRole === "Admin" && !closedStatuses.includes(departure.status);
-}
-
-function DepartureCard({ departure, actorRole, onDetail, onEdit }: {
-  departure: ManagedDepartureDto; actorRole: Role; onDetail: () => void; onEdit: () => void;
-}) {
-  return (
-    <li className={cn("space-y-3 rounded-lg border border-zinc-200 p-3 sm:p-4 dark:border-zinc-800", recordRowClass)}
-      onClick={openRecordFromRow}>
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0 space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-bold text-zinc-950 dark:text-white">Chuyến #{departure.departure_id}</span>
-            <DepartureStatusPill status={departure.status} />
-            {departure.is_demo && <span className="text-[11px] font-bold text-zinc-400">DEMO</span>}
-          </div>
-          <p className="text-xs text-zinc-600 dark:text-zinc-400">Khởi hành {formatVietnamDate(departure.departure_date)} · hạn đặt {formatVietnamDate(departure.booking_deadline)}</p>
-        </div>
-        <span className="text-sm font-bold text-zinc-950 dark:text-white">{formatVnd(departure.price)}</span>
-      </div>
-      <dl className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-3">
-        <div><dt className="text-zinc-500">Khách tối thiểu</dt><dd className="font-semibold">{departure.min_passengers}</dd></div>
-        <div><dt className="text-zinc-500">Điểm đón</dt><dd className="font-semibold">{departure.pickups.length}</dd></div>
-        <div className="col-span-2 sm:col-span-1">
-          <dt className="text-zinc-500">Nhân viên phụ trách hóa đơn</dt>
-          <dd className={cn("font-semibold", !departure.invoice_owner && "text-red-600")}>
-            {departure.invoice_owner ? departure.invoice_owner.full_name : "Chưa phân công"}
-          </dd>
-        </div>
-      </dl>
-      <div className="flex flex-wrap justify-end gap-2">
-        {canEditDeparture(departure, actorRole) && (
-          <Button type="button" variant="outline" size="sm" onClick={onEdit}>
-            {departure.status === "Draft" ? "Sửa nháp" : "Đổi người phụ trách"}
-          </Button>
-        )}
-        <Button type="button" variant="outline" size="sm" data-record onClick={onDetail}>Chi tiết, phân công & trạng thái</Button>
-      </div>
-    </li>
-  );
 }
 
 // ---------------------------------------------------------------------------
@@ -241,15 +324,16 @@ function DepartureDetailDrawer({ departureId, actorRole, canAssign, onClose, onC
           const summary = crew && crew.departure_id === data.departure_id ? summarizeCrew(crew) : null;
           return (
             <div className="space-y-6">
-              <div className="space-y-2 text-xs">
+              <div className="space-y-2 text-xs text-[#263449]">
+                <p className="text-sm font-bold text-[#1A4280]">{data.trip_name}</p>
                 <div className="flex flex-wrap items-center gap-2"><DepartureStatusPill status={data.status} />
-                  <span className="font-bold text-zinc-950 dark:text-white">{formatVnd(data.price)}</span></div>
-                <p>Khởi hành <b>{formatVietnamDate(data.departure_date)}</b> · hạn đặt vé <b>{formatVietnamDate(data.booking_deadline)}</b></p>
-                <p>Nhân viên phụ trách hóa đơn: <b className={cn(!data.invoice_owner && "text-red-600")}>{data.invoice_owner?.full_name ?? "Chưa phân công"}</b></p>
+                  <span className="font-bold tabular-nums text-[#263449]">{formatVnd(data.price)}</span></div>
+                <p>Khởi hành lúc <b className="tabular-nums">{formatVietnamTimestamp(data.departure_date)}</b> · hạn đặt vé <b className="tabular-nums">{formatVietnamTimestamp(data.booking_deadline)}</b></p>
+                <p>Nhân viên phụ trách hóa đơn: <b className={cn(!data.invoice_owner && "text-[#C62828]")}>{data.invoice_owner?.full_name ?? "Chưa phân công"}</b></p>
                 {data.pickups.length > 0 && (
-                  <ul className="space-y-1 rounded-xl bg-zinc-50 p-3 dark:bg-zinc-900">
+                  <ul className="space-y-1 rounded-[8px] border border-[#D8E2EF] bg-[#F3F6FB]/75 p-3">
                     {data.pickups.map((pickup) => (
-                      <li key={pickup.dep_pickup_id}><b>{formatVietnamDate(pickup.pickup_time)}</b> — {pickup.name}, {pickup.address}</li>
+                      <li key={pickup.dep_pickup_id}><b className="tabular-nums">{formatVietnamTimestamp(pickup.pickup_time)}</b> — {pickup.name}, {pickup.address}</li>
                     ))}
                   </ul>
                 )}
@@ -276,7 +360,7 @@ function DepartureDetailDrawer({ departureId, actorRole, canAssign, onClose, onC
                   {next ? (
                     <Button type="button" variant="brand" isLoading={busy} onClick={() => transition(data)}>{next.label}</Button>
                   ) : (
-                    <p className="text-xs text-zinc-500">
+                    <p className="text-xs text-[#3D4E66]">
                       {data.status === "Running" ? "Leader kết thúc chuyến từ cổng Leader." : "Không còn thao tác trạng thái cho chuyến này."}
                     </p>
                   )}
@@ -289,7 +373,7 @@ function DepartureDetailDrawer({ departureId, actorRole, canAssign, onClose, onC
               )}
 
               {/* Remount on status change: editable actions depend on the departure status. */}
-              {data.status === "Draft" && !canAssign && <p className="rounded-[5px] border border-neutral-200 p-3 text-sm text-[#5C636A]">
+              {data.status === "Draft" && !canAssign && <p className="rounded-[8px] border border-[#D8E2EF] bg-[#F3F6FB]/75 p-3 text-sm text-[#3D4E66]">
                 Nhờ quản lý nhân sự gán xe cho chuyến này trước khi mở bán. Họ có thể chọn chuyến trong mục Vận hành.
               </p>}
               <AssignmentPanel key={`${data.departure_id}:${data.status}`} departureId={data.departure_id} canEdit={canAssign} onChanged={setCrew} />
@@ -303,11 +387,11 @@ function DepartureDetailDrawer({ departureId, actorRole, canAssign, onClose, onC
 
 function Checklist({ items }: { items: { ok: boolean | null; label: string }[] }) {
   return (
-    <ul className="space-y-1.5 rounded-lg border border-zinc-200 p-3 text-xs dark:border-zinc-800">
+    <ul className="space-y-1.5 rounded-[8px] border border-[#D8E2EF] bg-[#F3F6FB]/50 p-3 text-xs text-[#263449]">
       {items.map((item) => (
         <li key={item.label} className="flex items-center gap-2">
-          {item.ok ? <CheckCircle2 className="size-4 text-emerald-600" aria-hidden /> : <Circle className={cn("size-4", item.ok === false ? "text-red-500" : "text-zinc-300")} aria-hidden />}
-          <span className={cn(item.ok === false && "text-red-700 dark:text-red-300")}>{item.label}</span>
+          {item.ok ? <CheckCircle2 className="size-4 text-[#186734]" aria-hidden /> : <Circle className={cn("size-4", item.ok === false ? "text-[#C62828]" : "text-[#B8C7DC]")} aria-hidden />}
+          <span className={cn(item.ok === false && "text-[#C62828]")}>{item.label}</span>
           <span className="sr-only">{item.ok ? "đạt" : item.ok === false ? "chưa đạt" : "đang kiểm tra"}</span>
         </li>
       ))}
@@ -318,11 +402,13 @@ function Checklist({ items }: { items: { ok: boolean | null; label: string }[] }
 // ---------------------------------------------------------------------------
 // Create / edit Draft, or (Admin) change the invoice owner of an open departure
 // ---------------------------------------------------------------------------
-function DepartureFormDrawer({ tripId, actorRole, departure, onClose, onSaved }: {
-  tripId: number; actorRole: Role; departure: ManagedDepartureDto | null; onClose: () => void;
+function DepartureFormDrawer({ initialTripId, activeTrips, actorRole, departure, onClose, onSaved }: {
+  initialTripId: number; activeTrips: TripSummaryDto[]; actorRole: Role; departure: ManagedDepartureDto | null; onClose: () => void;
   onSaved: (departure: ManagedDepartureDto, created: boolean) => void;
 }) {
   const ownerOnly = departure !== null && departure.status !== "Draft";
+  const [selectedTripId, setSelectedTripId] = useState(initialTripId);
+  const tripId = departure ? departure.trip_id : selectedTripId;
   const [pickupPage, setPickupPage] = useState(1);
   const pickups = useResource(ownerOnly ? null : `form-pickups:${tripId}:${pickupPage}`,
     () => fetchStaffPickupsPage(tripId, { page: pickupPage, pageSize: PAGE_SIZE }));
@@ -384,6 +470,21 @@ function DepartureFormDrawer({ tripId, actorRole, departure, onClose, onSaved }:
           : "Hạn đặt vé phải ở tương lai và không sau giờ khởi hành; giờ đón phải sau hạn đặt vé và cách giờ khởi hành không quá 24 giờ. Đổi ngày khởi hành cần bỏ xe đã gán trước." } : null}
           onClose={() => setError(null)} />
 
+        {!departure && activeTrips.length > 0 && (
+          <SelectField
+            id="dep-form-trip"
+            label="Tuyến"
+            value={String(selectedTripId)}
+            disabled={busy}
+            onChange={(value) => {
+              setSelectedTripId(Number(value));
+              setPickupPage(1);
+              setSchedule({});
+            }}
+            options={activeTrips.map((trip) => ({ value: String(trip.trip_id), label: `#${trip.trip_id} · ${trip.name}` }))}
+          />
+        )}
+
         {!ownerOnly && (
           <>
             <div className="grid gap-3 sm:grid-cols-2">
@@ -396,8 +497,8 @@ function DepartureFormDrawer({ tripId, actorRole, departure, onClose, onSaved }:
               <Input id="dep-price" label="Giá riêng (VND)" inputMode="numeric" pattern="0|[1-9][0-9]{0,13}" value={priceOverride}
                 onChange={(event) => setPriceOverride(event.target.value)} helperText="Để trống để dùng giá cơ sở của tuyến." />
             </div>
-            <fieldset className="space-y-2 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
-              <legend className="px-1 text-xs font-bold text-zinc-700 dark:text-zinc-300">Lịch điểm đón</legend>
+            <fieldset className="space-y-2 rounded-[8px] border border-[#D8E2EF] p-3">
+              <legend className="px-1 text-xs font-bold text-[#263449]">Lịch điểm đón</legend>
               <ResourceView resource={pickups} loadingLabel="Đang tải điểm đón..." errorTitle="Không thể tải điểm đón"
                 isEmpty={() => activePickups.length === 0}
                 empty={<EmptyState title="Trang này không có điểm đón hoạt động"
@@ -410,8 +511,8 @@ function DepartureFormDrawer({ tripId, actorRole, departure, onClose, onSaved }:
                       const checked = pickup.pickup_id in schedule;
                       return (
                         <li key={pickup.pickup_id} className="space-y-2">
-                          <label className="flex items-start gap-2 text-xs">
-                            <input type="checkbox" className="mt-0.5 size-4 accent-[#febb02]" checked={checked}
+                          <label className="flex items-start gap-2 text-xs text-[#263449]">
+                            <input type="checkbox" className="mt-0.5 size-4 accent-[#2458A6]" checked={checked}
                               onChange={(event) => setSchedule((current) => {
                                 const copy = { ...current };
                                 if (event.target.checked) copy[pickup.pickup_id] = departureDate; else delete copy[pickup.pickup_id];
@@ -438,8 +539,8 @@ function DepartureFormDrawer({ tripId, actorRole, departure, onClose, onSaved }:
           </>
         )}
 
-        <fieldset className="space-y-2 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
-          <legend className="px-1 text-xs font-bold text-zinc-700 dark:text-zinc-300">Nhân viên phụ trách hóa đơn</legend>
+        <fieldset className="space-y-2 rounded-[8px] border border-[#D8E2EF] p-3">
+          <legend className="px-1 text-xs font-bold text-[#263449]">Nhân viên phụ trách hóa đơn</legend>
           {isAdmin ? (
             <>
               <SelectField id="dep-owner" label="Người phụ trách" required={ownerOnly || !departure} value={owner} onChange={setOwner}
@@ -449,10 +550,10 @@ function DepartureFormDrawer({ tripId, actorRole, departure, onClose, onSaved }:
                     [{ value: String(departure.invoice_owner.user_id), label: `${departure.invoice_owner.full_name} (hiện tại)` }] : []),
                   ...(managers.data ?? []).map(item => ({ value: String(item.user_id), label: item.full_name }))]} />
               {managers.error && <Button type="button" variant="outline" onClick={managers.reload}>Tải lại danh sách nhân viên</Button>}
-              {!managers.loading && managers.data?.length === 0 && <p className="text-sm text-[#5C636A]">Cần một tài khoản quản lý tuyến đang hoạt động để phụ trách chuyến.</p>}
+              {!managers.loading && managers.data?.length === 0 && <p className="text-sm text-[#3D4E66]">Cần một tài khoản quản lý tuyến đang hoạt động để phụ trách chuyến.</p>}
             </>
           ) : (
-            <p className="text-xs text-zinc-600 dark:text-zinc-400">
+            <p className="text-xs text-[#3D4E66]">
               {departure?.invoice_owner ? `${departure.invoice_owner.full_name} — ` : ""}Chuyến do bạn tạo sẽ do chính bạn phụ trách hóa đơn. Chỉ Admin đổi được người phụ trách.
             </p>
           )}
@@ -470,16 +571,161 @@ function DepartureFormDrawer({ tripId, actorRole, departure, onClose, onSaved }:
 }
 
 // ---------------------------------------------------------------------------
-// HRMgr selects a departure, then manages its vehicle and crew assignments.
+// HRMgr selects a departure from the all-departures table, then manages its crew.
 // ---------------------------------------------------------------------------
 function DepartureLookup() {
-  const [departure, setDeparture] = useState<DepartureOptionDto | null>(null);
+  const [status, setStatus] = useState<"" | DepartureStatus>("");
+  const [page, setPage] = useState(1);
+  const [selected, setSelected] = useState<DepartureOptionDto | null>(null);
+  const departureColumns = useMasterColumnWidths({ departure: 105, start: 155 });
+  const detailTriggerRef = useRef<HTMLElement | null>(null);
+  const savedScrollYRef = useRef<number | null>(null);
+  const detailHeadingId = useId();
+  const detailHeadingRef = useRef<HTMLHeadingElement>(null);
+  const departures = useResource(
+    `departure-options-table:${status}:${page}`,
+    () => departureApi.options({ page, pageSize: PAGE_SIZE, status: status || undefined }),
+  );
+
+  function openDeparture(item: DepartureOptionDto) {
+    if (selected?.departure_id === item.departure_id) return;
+    if (selected === null) savedScrollYRef.current = window.scrollY;
+    detailTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setSelected(item);
+  }
+
+  function closeDeparture(restoreFocus = true) {
+    const trigger = detailTriggerRef.current;
+    const scrollY = savedScrollYRef.current;
+    detailTriggerRef.current = null;
+    savedScrollYRef.current = null;
+    setSelected(null);
+    if (restoreFocus) {
+      requestAnimationFrame(() => {
+        if (scrollY !== null) window.scrollTo(0, scrollY);
+        trigger?.focus({ preventScroll: true });
+      });
+    }
+  }
+
+  useEffect(() => {
+    if (selected) {
+      detailHeadingRef.current?.focus({ preventScroll: window.matchMedia("(min-width: 80rem)").matches });
+    }
+  }, [selected]);
+
+  const detailPane = selected ? (
+    <DetailPaneShell
+      headingId={detailHeadingId}
+      headingRef={detailHeadingRef}
+      title={`Phân công chuyến #${selected.departure_id}`}
+      subtitle={`${selected.trip_name} · Khởi hành lúc ${formatVietnamTimestamp(selected.departure_date)}`}
+      statusBadge={<DepartureStatusPill status={selected.status} />}
+      onClose={() => closeDeparture()}
+    >
+      <AssignmentPanel key={selected.departure_id} departureId={selected.departure_id} canEdit />
+    </DetailPaneShell>
+  ) : null;
+
   return (
-    <Panel className="space-y-5">
-      <SectionHeader title="Phân công cho chuyến" />
-      <StaffDepartureSelect id="lookup-departure" value={departure} onSelect={setDeparture} />
-      {departure ? <AssignmentPanel key={departure.departure_id} departureId={departure.departure_id} canEdit />
-        : <EmptyState icon={<Search className="size-8 text-zinc-400" aria-hidden />} title="Chưa chọn chuyến" message="Chọn chuyến để gán xe và tổ lái." />}
-    </Panel>
+    <MasterDetailSplit detail={detailPane} onClose={() => closeDeparture()}>
+      <Panel className="space-y-4">
+        <SectionHeader
+          title="Danh sách chuyến cần phân công"
+          description="Chọn một chuyến từ bảng bên dưới để gán xe, tài xế, phụ xe và Leader."
+          actions={<RefreshButton onClick={departures.reload} loading={departures.loading} label="Làm mới danh sách chuyến" />}
+        />
+        <div className={filterGridClass}>
+          <SelectField
+            id="lookup-departure-status"
+            label="Trạng thái"
+            value={status}
+            onChange={(value) => { setStatus(value as "" | DepartureStatus); setPage(1); closeDeparture(false); }}
+            options={[
+              { value: "", label: "Tất cả" },
+              ...(["Draft", "Open", "Closed", "Confirmed", "Running", "Ended"] as const)
+                .map((value) => ({ value, label: departureStatusLabel[value].label })),
+            ]}
+          />
+        </div>
+        <ResourceView
+          resource={departures}
+          loadingLabel="Đang tải danh sách chuyến..."
+          errorTitle="Không thể tải danh sách chuyến"
+          isEmpty={(data) => data.items.length === 0}
+          empty={<EmptyState title="Không có chuyến phù hợp" message="Thử đổi trạng thái lọc." />}
+        >
+          {(data) => (
+            <>
+              <div className="overflow-hidden rounded-[8px] border border-[#D8E2EF] bg-white">
+                <div className="overflow-x-auto">
+                  <table className="w-full table-fixed text-left text-sm"
+                    style={selected ? undefined : { minWidth: 630 + departureColumns.addedWidth }}>
+                    <colgroup>
+                      <col style={selected ? undefined : { width: departureColumns.widths.departure }} />
+                      {!selected && <col />}
+                      <col className={selected ? "w-24" : undefined} style={selected ? undefined : { width: departureColumns.widths.start }} />
+                      <col className={selected ? "w-24" : "w-32"} />
+                      <col className="w-28" />
+                    </colgroup>
+                    <thead className="border-b border-[#163669] bg-[#1A4280] text-xs font-semibold text-white">
+                      <tr>
+                        <th scope="col" className="relative px-2.5 py-2.5 pr-4">{selected ? "Chuyến & tuyến" : "Mã chuyến"}
+                          {!selected && departureColumns.handle("departure", "Mã chuyến")}
+                        </th>
+                        {!selected && <th scope="col" className="px-2.5 py-2.5">Tuyến</th>}
+                        <th scope="col" className="relative px-2.5 py-2.5 pr-4">Khởi hành lúc
+                          {!selected && departureColumns.handle("start", "Khởi hành lúc")}
+                        </th>
+                        <th scope="col" className="px-2.5 py-2.5">Trạng thái</th>
+                        <th scope="col" className="px-2.5 py-2.5 text-right">Thao tác</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E8EEF8]">
+                      {data.items.map((item) => {
+                        const isSelected = selected?.departure_id === item.departure_id;
+                        return (
+                          <tr
+                            key={item.departure_id}
+                            className={cn(recordRowClass, isSelected ? "bg-[#E8EEF8]" : "bg-white even:bg-[#F7FAFE] hover:bg-[#EEF4FC]")}
+                            onClick={openRecordFromRow}
+                          >
+                            <th scope="row" className="wrap-anywhere px-2.5 py-2.5 text-left font-semibold text-[#263449]">
+                              <span className="font-mono text-xs text-[#2458A6]">#{item.departure_id}</span>
+                              {selected && ` · ${item.trip_name}`}
+                            </th>
+                            {!selected && <td className="wrap-anywhere px-2.5 py-2.5 font-semibold">{item.trip_name}</td>}
+                            <td className="px-2.5 py-2.5">
+                              <VietnamTimeCell iso={item.departure_date} emphasize className={selected ? undefined : "flex-nowrap"} />
+                            </td>
+                            <td className="px-2.5 py-2.5">
+                              <DepartureStatusPill status={item.status} />
+                            </td>
+                            <td className="px-2.5 py-2.5 text-right">
+                              <Button
+                                type="button"
+                                variant={isSelected ? "brand" : "outline"}
+                                size="sm"
+                                data-record
+                                aria-pressed={isSelected}
+                                onClick={() => openDeparture(item)}
+                              >
+                                {isSelected ? "Đang chọn" : "Phân công"}
+                              </Button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+              <Pager page={data.pagination.page} totalPages={data.pagination.totalPages} totalItems={data.pagination.totalItems}
+                onChange={nextPage => { closeDeparture(false); setPage(nextPage); }} disabled={departures.loading} />
+            </>
+          )}
+        </ResourceView>
+      </Panel>
+    </MasterDetailSplit>
   );
 }

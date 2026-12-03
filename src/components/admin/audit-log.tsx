@@ -161,13 +161,13 @@ function AuditLogView({ actorKey, onUnauthorized }: { actorKey: string; onUnauth
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold">Nhật ký hoạt động</h1>
-          <p className="mt-1 max-w-3xl text-sm text-[#5C636A]">
+          <h1 className="text-2xl font-bold text-[#263449]">Nhật ký hoạt động</h1>
+          <p className="mt-1 max-w-3xl text-sm text-[#3D4E66]">
             Theo dõi thay đổi tài khoản, chuyến và vật tư. Xem giao dịch chuyển khoản ở{" "}
-            <Link href="/admin/reconciliation" className="font-semibold text-[#186734] underline underline-offset-2">Đối soát thanh toán</Link>.
+            <Link href="/admin/reconciliation" className="font-semibold text-[#2458A6] underline underline-offset-2 hover:text-[#1A4280]">Đối soát thanh toán</Link>.
           </p>
         </div>
-        <button type="button" onClick={refresh} className={buttonOutline}><RefreshCw aria-hidden="true" className="size-4" /> Làm mới</button>
+        <button type="button" onClick={refresh} className={buttonOutline}><RefreshCw aria-hidden="true" className="size-4 text-[#2458A6]" /> Làm mới</button>
       </div>
 
       {summaryFailure && (
@@ -243,14 +243,14 @@ function AuditLogView({ actorKey, onUnauthorized }: { actorKey: string; onUnauth
             </Notice>
           </div>
         )}
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#E0E0E0] pt-3 text-xs">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#D8E2EF] pt-3 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[#5C636A]">Bộ lọc đang bật:</span>
-            {activeFilters.map((item) => <span key={item} className="rounded-[5px] border border-[#E0E0E0] bg-[#F8F9FA] px-2 py-1">{item}</span>)}
+            <span className="text-[#3D4E66]">Bộ lọc đang bật:</span>
+            {activeFilters.map((item) => <span key={item} className="rounded-[5px] border border-[#D8E2EF] bg-[#E8EEF8]/65 px-2 py-1 text-[#263449]">{item}</span>)}
           </div>
           <div className="flex gap-2">
             <button type="submit" className={cn(buttonOutline, smallButton)}>Tìm</button>
-            {filtered && <button type="button" onClick={reset} className={cn(buttonOutline, smallButton, "text-[#186734]")}>Xóa bộ lọc</button>}
+            {filtered && <button type="button" onClick={reset} className={cn(buttonOutline, smallButton, "text-[#2458A6]")}>Xóa bộ lọc</button>}
           </div>
         </div>
       </form>
@@ -264,7 +264,7 @@ function AuditLogView({ actorKey, onUnauthorized }: { actorKey: string; onUnauth
         </Notice>
       )}
 
-      <section aria-label="Danh sách bản ghi" aria-busy={state.phase === "loading"} className="overflow-hidden rounded-[5px] border border-[#E0E0E0] bg-white">
+      <section aria-label="Danh sách bản ghi" aria-busy={state.phase === "loading"} className="overflow-hidden rounded-[8px] border border-[#D8E2EF] bg-white">
         {state.phase === "loading" ? <SkeletonRows /> : state.phase === "error" ? (
           <EmptyBlock icon={<History className="size-8" />} title="Không tải được danh sách bản ghi"
             action={<button type="button" onClick={refresh} className={buttonOutline}>Thử lại</button>}>
@@ -279,24 +279,24 @@ function AuditLogView({ actorKey, onUnauthorized }: { actorKey: string; onUnauth
           <>
             <div className="hidden overflow-x-auto lg:block">
               <table className="w-full text-left text-sm">
-                <thead className="border-b border-[#E0E0E0] bg-[#F8F9FA] text-xs text-[#5C636A]">
+                <thead className="border-b border-[#163669] bg-[#1A4280] text-xs font-semibold text-white">
                   <tr>
                     <th className="px-4 py-3 font-semibold">Thời gian</th><th className="px-4 py-3 font-semibold">Người thực hiện</th>
                     <th className="px-4 py-3 font-semibold">Hành động</th><th className="px-4 py-3 font-semibold">Đối tượng</th>
                     <th className="px-4 py-3 font-semibold">Thay đổi</th><th className="px-4 py-3 text-right font-semibold"><span className="sr-only">Thao tác</span></th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#E0E0E0]">
+                <tbody className="divide-y divide-[#E8EEF8]">
                   {state.data.items.map((item) => (
-                    <tr key={item.log_id} className={cn(recordRowClass, selected?.log_id === item.log_id && "bg-[#E8F5E9]/40")}
+                    <tr key={item.log_id} className={cn(recordRowClass, selected?.log_id === item.log_id ? "bg-[#E8EEF8]" : "bg-white even:bg-[#F7FAFE] hover:bg-[#EEF4FC]")}
                       onClick={openRecordFromRow}>
-                      <td className="whitespace-nowrap px-4 py-3 text-[#5C636A]">{auditTime(item.created_at)}</td>
-                      <td className="px-4 py-3"><ActorText item={item} /></td>
-                      <td className="px-4 py-3 font-medium">{auditActionLabel(item.action)}</td>
-                      <td className="whitespace-nowrap px-4 py-3 text-[#5C636A]">{auditObjectLabel(item)}</td>
-                      <td className="px-4 py-3"><ChangeText item={item} /></td>
+                      <td className="whitespace-nowrap px-4 py-3 text-[#3D4E66]">{auditTime(item.created_at)}</td>
+                      <td className="px-4 py-3 text-[#263449]"><ActorText item={item} /></td>
+                      <td className="px-4 py-3 font-medium text-[#263449]">{auditActionLabel(item.action)}</td>
+                      <td className="whitespace-nowrap px-4 py-3 text-[#3D4E66]">{auditObjectLabel(item)}</td>
+                      <td className="px-4 py-3 text-[#263449]"><ChangeText item={item} /></td>
                       <td className="px-4 py-3 text-right">
-                        <button type="button" data-record onClick={() => setSelected(item)} className={cn(buttonOutline, smallButton, "text-[#186734]")}
+                        <button type="button" data-record onClick={() => setSelected(item)} className={cn(buttonOutline, smallButton, "text-[#2458A6]")}
                           aria-label={`Xem chi tiết bản ghi #${item.log_id}`}>Xem</button>
                       </td>
                     </tr>
@@ -304,16 +304,16 @@ function AuditLogView({ actorKey, onUnauthorized }: { actorKey: string; onUnauth
                 </tbody>
               </table>
             </div>
-            <ul className="divide-y divide-[#E0E0E0] lg:hidden">
+            <ul className="divide-y divide-[#E8EEF8] lg:hidden">
               {state.data.items.map((item) => (
                 <li key={item.log_id}>
-                  <button type="button" onClick={() => setSelected(item)} className="block w-full p-4 text-left hover:bg-[#F8F9FA]">
+                  <button type="button" onClick={() => setSelected(item)} className="block w-full p-4 text-left hover:bg-[#EEF4FC]">
                     <div className="flex items-start justify-between gap-2">
-                      <p className="font-semibold">{auditActionLabel(item.action)}</p>
-                      <span className="shrink-0 text-xs text-[#5C636A]">{auditTime(item.created_at)}</span>
+                      <p className="font-semibold text-[#263449]">{auditActionLabel(item.action)}</p>
+                      <span className="shrink-0 text-xs text-[#3D4E66]">{auditTime(item.created_at)}</span>
                     </div>
-                    <p className="mt-1 text-xs text-[#5C636A]">{item.actor_name} · {auditObjectLabel(item)}</p>
-                    <p className="mt-1 text-sm"><ChangeText item={item} /></p>
+                    <p className="mt-1 text-xs text-[#3D4E66]">{item.actor_name} · {auditObjectLabel(item)}</p>
+                    <p className="mt-1 text-sm text-[#263449]"><ChangeText item={item} /></p>
                   </button>
                 </li>
               ))}
@@ -336,13 +336,13 @@ function AuditDetail({ item, onClose }: { item: AuditItem; onClose: () => void }
   return (
     <Drawer title={`Chi tiết bản ghi #${item.log_id}`} onClose={onClose}>
       <div className="space-y-4 text-sm">
-        <div className="rounded-[5px] border border-[#E0E0E0] p-4">
-          <p className="mb-2 text-xs font-medium text-[#5C636A]">Người thực hiện</p>
+        <div className="rounded-[8px] border border-[#D8E2EF] bg-[#F3F6FB]/75 p-4">
+          <p className="mb-2 text-xs font-medium text-[#3D4E66]">Người thực hiện</p>
           <div className="flex items-center gap-3">
             <Avatar name={item.actor_name} size="lg" />
             <div className="min-w-0">
-              <p className="font-bold">{item.actor_name}</p>
-              <p className="mt-0.5 text-xs text-[#5C636A]">
+              <p className="font-bold text-[#263449]">{item.actor_name}</p>
+              <p className="mt-0.5 text-xs text-[#3D4E66]">
                 {item.user_id === null
                   ? "Hệ thống / tự động"
                   : `Mã người dùng #${item.user_id}${isAutomatic(item) ? " · thao tác tự động" : ""}`}
@@ -351,43 +351,43 @@ function AuditDetail({ item, onClose }: { item: AuditItem; onClose: () => void }
           </div>
         </div>
 
-        <dl className="divide-y divide-[#E0E0E0] rounded-[5px] border border-[#E0E0E0]">
-          <Row label="Thời gian">{auditTime(item.created_at, true)} <span className="text-[#5C636A]">(giờ Việt Nam)</span></Row>
+        <dl className="divide-y divide-[#E8EEF8] rounded-[8px] border border-[#D8E2EF]">
+          <Row label="Thời gian">{auditTime(item.created_at, true)} <span className="text-[#3D4E66]">(giờ Việt Nam)</span></Row>
           <Row label="Hành động">
             <span className="flex flex-wrap items-center justify-end gap-2">
-              <Tag tone="success">{auditActionLabel(item.action)}</Tag><code className="text-xs text-[#5C636A]">{item.action}</code>
+              <Tag tone="success">{auditActionLabel(item.action)}</Tag><code className="text-xs text-[#3D4E66]">{item.action}</code>
             </span>
           </Row>
           <Row label="Đối tượng">
             <span className="flex flex-wrap items-center justify-end gap-2">
-              <span className="font-medium">{auditObjectLabel(item)}</span>
-              <span className="text-xs text-[#5C636A]">bảng {item.table_name}</span>
+              <span className="font-medium text-[#263449]">{auditObjectLabel(item)}</span>
+              <span className="text-xs text-[#3D4E66]">bảng {item.table_name}</span>
               {link && <Link href={link.href} className={cn(buttonOutline, smallButton)}>{link.label}</Link>}
             </span>
           </Row>
         </dl>
 
-        <div className="rounded-[5px] border border-[#E0E0E0] p-4">
-          <p className="mb-3 text-xs font-medium text-[#5C636A]">Thay đổi</p>
+        <div className="rounded-[8px] border border-[#D8E2EF] p-4">
+          <p className="mb-3 text-xs font-medium text-[#3D4E66]">Thay đổi</p>
           {change.before !== undefined ? (
             <>
               <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
-                <div className="rounded-[5px] border border-[#E0E0E0] bg-[#FAFAFA] p-3 text-center">
-                  <p className="text-xs text-[#5C636A]">Trước</p><p className="mt-1 font-medium">{change.before}</p>
+                <div className="rounded-[6px] border border-[#D8E2EF] bg-[#F3F6FB] p-3 text-center">
+                  <p className="text-xs text-[#3D4E66]">Trước</p><p className="mt-1 font-medium text-[#263449]">{change.before}</p>
                 </div>
-                <ArrowRight aria-label="thành" className="size-5 text-[#5C636A]" />
-                <div className="rounded-[5px] border border-[#186734] bg-[#F4FBF7] p-3 text-center">
-                  <p className="text-xs font-medium text-[#186734]">Sau</p><p className="mt-1 font-semibold text-[#186734]">{change.after}</p>
+                <ArrowRight aria-label="thành" className="size-5 text-[#3D4E66]" />
+                <div className="rounded-[6px] border border-[#2458A6] bg-[#E8EEF8]/65 p-3 text-center">
+                  <p className="text-xs font-medium text-[#2458A6]">Sau</p><p className="mt-1 font-semibold text-[#2458A6]">{change.after}</p>
                 </div>
               </div>
-              {isAutomatic(item) && <p className="mt-3 text-xs text-[#5C636A]">{change.summary}</p>}
+              {isAutomatic(item) && <p className="mt-3 text-xs text-[#3D4E66]">{change.summary}</p>}
             </>
           ) : (
-            <p className="font-medium">{change.summary}</p>
+            <p className="font-medium text-[#263449]">{change.summary}</p>
           )}
         </div>
 
-        <p className="rounded-[5px] border border-[#E0E0E0] bg-[#F5F5F5] p-3 text-xs text-[#4B5563]">
+        <p className="rounded-[8px] border border-[#D8E2EF] bg-[#F3F6FB] p-3 text-xs text-[#3D4E66]">
           Nhật ký chỉ xem, không sửa hoặc xóa được. Giao dịch thanh toán từ webhook SePay được lưu ở mục Đối soát; hệ thống không lưu mật khẩu hay thông tin ngân hàng trong nhật ký.
         </p>
       </div>

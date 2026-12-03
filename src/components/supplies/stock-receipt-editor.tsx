@@ -95,7 +95,7 @@ export function StockReceiptEditor({ receipt, onClose, onSaved, onError }: {
         {suppliers.error && <Notice tone="danger" title="Không tải được nhà cung cấp"
           action={<Button type="button" variant="outline" onClick={suppliers.reload}>Thử lại</Button>} />}
         <div className="space-y-2">
-          <p className="text-sm text-neutral-600">Chọn vật tư và số lượng; có thể thay đổi giá nhập lần này.</p>
+          <p className="text-sm text-[#3D4E66]">Chọn vật tư và số lượng; có thể thay đổi giá nhập lần này.</p>
           {catalog.error && <Notice tone="danger" title="Không tải được danh mục"
             action={<Button type="button" variant="outline" onClick={catalog.reload}>Thử lại</Button>} />}
           {catalog.data && <Pager label="Danh mục vật tư" {...catalog.data.pagination} disabled={catalog.loading} onChange={setCatalogPage} />}
@@ -103,7 +103,7 @@ export function StockReceiptEditor({ receipt, onClose, onSaved, onError }: {
             const choices = line.item && !options.some(option => option.value === line.item?.value)
               ? [line.item, ...options] : options;
             const currentPrice = catalog.data?.items.find(item => String(item.item_id) === line.item?.value)?.unit_price ?? line.currentPrice;
-            return <div key={line.key} className="grid gap-2 rounded-[5px] border border-neutral-200 p-3 sm:grid-cols-2">
+            return <div key={line.key} className="grid gap-2 rounded-[8px] border border-[#D8E2EF] bg-[#F3F6FB]/50 p-3 sm:grid-cols-2">
               <div className="space-y-2">
                 <AssetSelectField id={`receipt-item-${line.key}`} label={`Vật tư dòng ${index + 1}`} value={line.item?.value ?? ""}
                   icon={Package} required disabled={busy || catalog.loading}
@@ -138,12 +138,12 @@ export function StockReceiptEditor({ receipt, onClose, onSaved, onError }: {
             }}>Thêm dòng vật tư</Button>
         </div>
         {calculated !== null && <div className="flex flex-wrap items-center gap-3">
-          <p className="text-sm font-semibold">Tổng tiền {formatMoney(calculated)}</p>
-          {adjustment !== "0" && <p className="text-xs text-neutral-600">Gồm điều chỉnh trên phiếu cũ: {formatMoney(adjustment)}</p>}
+          <p className="text-sm font-semibold text-[#263449]">Tổng tiền {formatMoney(calculated)}</p>
+          {adjustment !== "0" && <p className="text-xs text-[#3D4E66]">Gồm điều chỉnh trên phiếu cũ: {formatMoney(adjustment)}</p>}
         </div>}
         <TextAreaField id="receipt-note" label="Ghi chú" value={note} onChange={setNote} maxLength={500} />
       </fieldset>
-      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      {error && <p role="alert" className="text-sm text-[#C62828]">{error}</p>}
       <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" disabled={busy} onClick={onClose}>Đóng</Button>
         <Button type="submit" variant="brand" isLoading={busy}>Lưu phiếu</Button>

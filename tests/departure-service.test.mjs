@@ -50,6 +50,33 @@ test("the trip picker exposes minimal departure options to HRMgr and only owned 
   await assert.rejects(() => departures.listDepartureOptions(db, others[0]), { code: "FORBIDDEN" });
 });
 
+test("listAllManagedDepartures lists departures across multiple trips with trip/status filters and RouteMgr/Admin RBAC", async () => {
+  const trip2 = await db.trip.create({ data: { ...tripInput, name: "Núi Chứa Chan" } });
+  const d1 = await createDeparture(db, manager, trip.trip_id, base, now);
+  const d2 = await createDeparture(db, otherManager, trip2.trip_id, {
+    ...base,
+    departure_date: "2026-11-22T01:00:00Z",
+    booking_deadline: "2026-11-21T10:00:00Z",
+  }, now);
+
+  const all = await departures.listAllManagedDepartures(db, manager);
+  assert.equal(all.pagination.totalItems, 2);
+  assert.deepEqual(all.items.map((item) => [item.departure_id, item.trip_name]), [
+    [d2.departure_id, "Núi Chứa Chan"],
+    [d1.departure_id, "Núi Bà Đen"],
+  ]);
+
+  const byTrip = await departures.listAllManagedDepartures(db, admin, { trip_id: trip.trip_id });
+  assert.deepEqual(byTrip.items.map((item) => item.departure_id), [d1.departure_id]);
+
+  const byStatus = await departures.listAllManagedDepartures(db, admin, { status: "Open" });
+  assert.equal(byStatus.pagination.totalItems, 0);
+
+  for (const denied of others) {
+    await assert.rejects(() => departures.listAllManagedDepartures(db, denied), { code: "FORBIDDEN" });
+  }
+});
+
 test("RouteMgr creates a Draft owned by themself; Admin must name an Active RouteMgr", async () => {
   const draft = await createDeparture(db, manager, trip.trip_id, { ...base, pickups: schedule() }, now);
   assert.equal(draft.status, "Draft");

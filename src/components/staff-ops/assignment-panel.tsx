@@ -54,7 +54,7 @@ export function AssignmentPanel({ departureId, canEdit, onChanged }: {
 
   return (
     <section className="space-y-3" aria-labelledby={`assignments-${departureId}`}>
-      <h4 id={`assignments-${departureId}`} className="text-sm font-bold text-zinc-900 dark:text-white">Phân công xe & tổ lái</h4>
+      <h4 id={`assignments-${departureId}`} className="text-sm font-bold text-[#263449]">Phân công xe &amp; tổ lái</h4>
       <Notice notice={notice} onClose={() => setNotice(null)} />
       <ResourceView resource={assignments} loadingLabel="Đang tải phân công..." errorTitle="Không thể tải phân công"
         isEmpty={() => false} empty={null}>
@@ -65,34 +65,34 @@ export function AssignmentPanel({ departureId, canEdit, onChanged }: {
           const summary = summarizeCrew(data);
           return (
             <div className="space-y-4">
-              <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-[#3D4E66]">
                 <DepartureStatusPill status={status} />
                 <span>{summary.vehicles} xe · {summary.seats} ghế chuyến · {summary.leaders} Leader</span>
               </div>
               {!canEdit && (
-                <p className="text-xs text-zinc-500">Chỉ Quản lý Nhân sự & Đội xe (HRMgr) hoặc Admin được thay đổi phân công.</p>
+                <p className="text-xs text-[#3D4E66]">Chỉ Quản lý Nhân sự &amp; Đội xe (HRMgr) hoặc Admin được thay đổi phân công.</p>
               )}
               {canEdit && !crewEditable && (
-                <p className="text-xs text-amber-700 dark:text-amber-300">Chuyến đang chạy hoặc đã kết thúc: giữ nguyên xe và tổ lái.</p>
+                <p className="text-xs text-[#8A5A00]">Chuyến đang chạy hoặc đã kết thúc: giữ nguyên xe và tổ lái.</p>
               )}
               {canEdit && crewEditable && !vehicleEditable && (
-                <p className="text-xs text-amber-700 dark:text-amber-300">Chuyến đã chốt: không thêm/bỏ xe, chỉ thay người trong tổ lái.</p>
+                <p className="text-xs text-[#8A5A00]">Chuyến đã chốt: không thêm/bỏ xe, chỉ thay người trong tổ lái.</p>
               )}
 
               {data.vehicles.length === 0 ? (
-                <EmptyState icon={<Bus className="size-9 text-zinc-300" aria-hidden />} title="Chưa gán xe nào"
+                <EmptyState icon={<Bus className="size-9 text-[#3D4E66]/60" aria-hidden />} title="Chưa gán xe nào"
                   message="Chuyến cần ít nhất một xe (đã sinh ghế) trước khi mở bán." />
               ) : (
                 <ul className="space-y-3">
                   {data.vehicles.map((vehicle) => (
-                    <li key={vehicle.dep_vehicle_id} className="space-y-3 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
+                    <li key={vehicle.dep_vehicle_id} className="space-y-3 rounded-[8px] border border-[#D8E2EF] bg-white p-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="font-mono text-sm font-bold text-zinc-950 dark:text-white">{vehicle.plate_number}</p>
-                          <p className="text-xs text-zinc-500">{vehicle.generated_seats}/{vehicle.seat_count} ghế đã sinh cho chuyến</p>
+                          <p className="font-mono text-sm font-bold text-[#263449]">{vehicle.plate_number}</p>
+                          <p className="text-xs text-[#3D4E66]">{vehicle.generated_seats}/{vehicle.seat_count} ghế đã sinh cho chuyến</p>
                         </div>
                         {vehicleEditable && (
-                          <Button type="button" variant="outline" size="sm" className="text-red-600 hover:text-red-700"
+                          <Button type="button" variant="outline" size="sm" className="text-[#C62828] hover:bg-[#FFEBEE] hover:text-[#C62828]"
                             disabled={status !== "Draft" && data.vehicles.length <= 1}
                             title={status !== "Draft" && data.vehicles.length <= 1 ? "Chuyến đã mở bán phải giữ ít nhất một xe" : undefined}
                             isLoading={busy === `vehicle:${vehicle.vehicle_id}`}
@@ -145,22 +145,22 @@ function CrewList({ vehicle, editable, busy, onRemove }: { vehicle: Vehicle; edi
         const items = vehicle.staff.filter((item) => item.role_in_trip === role);
         const required = role !== "Leader";
         return (
-          <div key={role} className="space-y-1.5 rounded-xl bg-zinc-50 p-2.5 dark:bg-zinc-900">
+          <div key={role} className="space-y-1.5 rounded-[8px] border border-[#D8E2EF] bg-[#F3F6FB]/75 p-2.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold text-zinc-500">{crewRoleLabel[role]}</span>
+              <span className="text-xs font-semibold text-[#3D4E66]">{crewRoleLabel[role]}</span>
               {required && items.length === 0 && <Pill color="amber">Thiếu</Pill>}
             </div>
-            {items.length === 0 ? <p className="text-xs text-zinc-400">—</p> : (
+            {items.length === 0 ? <p className="text-xs text-[#3D4E66]">—</p> : (
               <ul className="space-y-1">
                 {items.map((item) => (
-                  <li key={item.dep_staff_id} className="flex items-center justify-between gap-2 text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                  <li key={item.dep_staff_id} className="flex items-center justify-between gap-2 text-xs font-semibold text-[#263449]">
                     <span className="min-w-0">{item.full_name}
-                      {item.agreed_fee !== undefined && <span className="block text-xs font-normal">Thù lao {Number(item.agreed_fee).toLocaleString("vi-VN")} ₫</span>}
+                      {item.agreed_fee !== undefined && <span className="block text-xs font-normal text-[#3D4E66]">Thù lao {Number(item.agreed_fee).toLocaleString("vi-VN")} ₫</span>}
                     </span>
                     {editable && (
                       <Button type="button" variant="ghost" size="icon-xs" aria-label={`Gỡ ${item.full_name}`}
                         isLoading={busy === `staff:${item.dep_staff_id}`} onClick={() => onRemove(item)}>
-                        <Trash2 className="text-red-600" />
+                        <Trash2 className="text-[#C62828]" />
                       </Button>
                     )}
                   </li>
@@ -198,7 +198,7 @@ function AddCrewForm({ vehicle, busy, onSubmit }: {
   }
 
   return (
-    <form onSubmit={submit} className="space-y-3 rounded-xl border border-dashed border-zinc-300 p-3 dark:border-zinc-700">
+    <form onSubmit={submit} className="space-y-3 rounded-[8px] border border-dashed border-[#B8C7DC] bg-[#F3F6FB]/50 p-3">
       <div className="grid gap-3 sm:grid-cols-3">
         <SelectField id={`crew-role-${vehicle.dep_vehicle_id}`} label="Vai trò" value={role}
           onChange={(value) => { setRole(value as CrewRole); setStaffId(""); setReplaceId(""); setPage(1); }}
@@ -216,7 +216,7 @@ function AddCrewForm({ vehicle, busy, onSubmit }: {
       {candidates.data && <Pager label={`Phân trang nhân sự xe ${vehicle.dep_vehicle_id}`} page={candidates.data.pagination.page}
         totalPages={candidates.data.pagination.totalPages} totalItems={candidates.data.pagination.totalItems} disabled={candidates.loading}
         onChange={(next) => { setPage(next); setStaffId(""); }} />}
-      {candidates.error && <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-red-600">
+      {candidates.error && <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-[#C62828]">
         <span>{candidates.error}</span><Button type="button" variant="outline" size="sm" onClick={candidates.reload}>Thử lại</Button>
         {page > 1 && <Button type="button" variant="outline" size="sm" onClick={() => setPage(page - 1)}>Trang trước</Button>}
       </div>}
@@ -233,7 +233,7 @@ function AddVehicleForm({ assigned, busy, onSubmit }: { assigned: number[]; busy
   const vehicles = useResource(`assignable-vehicles:${page}`, () => fleetApi.list({ status: "Ready", page, pageSize: 50 }));
   const options = (vehicles.data?.items ?? []).filter((item) => !assigned.includes(item.vehicle_id));
   return (
-    <form className="flex flex-col gap-3 rounded-lg border border-dashed border-zinc-300 p-3 sm:flex-row sm:items-end dark:border-zinc-700"
+    <form className="flex flex-col gap-3 rounded-[8px] border border-dashed border-[#B8C7DC] bg-[#F3F6FB]/50 p-3 sm:flex-row sm:items-end"
       onSubmit={(event) => { event.preventDefault(); if (vehicleId) { onSubmit(Number(vehicleId)); setVehicleId(""); } }}>
       <div className="min-w-0 flex-1">
         <AssetSelectField id="assign-vehicle" label="Gán thêm xe" value={vehicleId} onChange={setVehicleId} icon={Bus}
@@ -244,7 +244,7 @@ function AddVehicleForm({ assigned, busy, onSubmit }: { assigned: number[]; busy
         {vehicles.data && <Pager label="Phân trang xe" page={vehicles.data.pagination.page} totalPages={vehicles.data.pagination.totalPages}
           totalItems={vehicles.data.pagination.totalItems} disabled={vehicles.loading}
           onChange={(next) => { setPage(next); setVehicleId(""); }} />}
-        {vehicles.error && <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-red-600">
+        {vehicles.error && <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-[#C62828]">
           <span>{vehicles.error}</span><Button type="button" variant="outline" size="sm" onClick={vehicles.reload}>Thử lại</Button>
           {page > 1 && <Button type="button" variant="outline" size="sm" onClick={() => setPage(page - 1)}>Trang trước</Button>}
         </div>}

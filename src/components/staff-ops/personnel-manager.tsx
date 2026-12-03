@@ -74,34 +74,34 @@ export function PersonnelManager() {
 
       <ResourceView resource={staff} loadingLabel="Đang tải danh sách nhân sự..." errorTitle="Không thể tải danh sách nhân sự"
         isEmpty={(data) => data.items.length === 0}
-        empty={<EmptyState icon={<Users className="size-10 text-zinc-300" aria-hidden />}
+        empty={<EmptyState icon={<Users className="size-10 text-[#3D4E66]/60" aria-hidden />}
           title={type || status ? "Không có nhân sự phù hợp bộ lọc" : "Chưa có nhân sự nào"}
           message={type || status ? "Thử bỏ bớt điều kiện lọc." : "Thêm tài xế, phụ xe và Leader để phân công cho chuyến."}
           action={!type && !status && <Button type="button" variant="brand" size="sm" onClick={() => setCreating(true)}><Plus /> Thêm nhân sự</Button>} />}>
         {(data) => (
           <>
-            <ul className="divide-y divide-zinc-200 overflow-hidden rounded-lg border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+            <ul className="divide-y divide-[#E8EEF8] overflow-hidden rounded-[8px] border border-[#D8E2EF] bg-white">
               {data.items.map((item) => (
                 <li key={item.staff_id} className={`flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4 ${recordRowClass}`}
                   onClick={openRecordFromRow}>
                   <div className="flex min-w-0 items-start gap-3">
-                    <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-zinc-500 dark:bg-zinc-800">
+                    <div className="flex size-9 shrink-0 items-center justify-center rounded-[6px] bg-[#E8EEF8] text-[#2458A6]">
                       <UserRound className="size-4" aria-hidden />
                     </div>
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-bold text-zinc-950 dark:text-white">{item.full_name}</span>
+                        <span className="text-sm font-bold text-[#263449]">{item.full_name}</span>
                         <Pill color="blue">{crewRoleLabel[item.staff_type]}</Pill>
                         <Pill color={staffStatusLabel[item.status].color}>{staffStatusLabel[item.status].label}</Pill>
                       </div>
-                      <p className="text-xs text-zinc-500 dark:text-zinc-400">#{item.staff_id} · {item.phone}</p>
+                      <p className="text-xs text-[#3D4E66]">#{item.staff_id} · {item.phone}</p>
                       {item.staff_type === "Driver" && item.license_number && (
-                        <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                        <p className="text-xs text-[#3D4E66]">
                           GPLX {item.license_number} · hạng {item.license_class} · hết hạn {item.license_expiry && formatVietnamDate(`${item.license_expiry}T00:00:00+07:00`, false)}
                         </p>
                       )}
                       {item.account && (
-                        <p className="break-words text-xs text-zinc-500 dark:text-zinc-400">
+                        <p className="break-words text-xs text-[#3D4E66]">
                           Tài khoản: <span className="break-all">{item.account.email}</span> · {item.account.status === "Active" ? "đang hoạt động" : "đã khóa"}
                         </p>
                       )}
@@ -110,7 +110,7 @@ export function PersonnelManager() {
                   <div className="flex gap-2 sm:shrink-0" data-record-actions>
                     <Button type="button" variant="outline" size="sm" data-record onClick={() => setEditing(item)}>Sửa</Button>
                     {item.status === "Active" && (
-                      <Button type="button" variant="outline" size="sm" className="text-red-600 hover:text-red-700"
+                      <Button type="button" variant="outline" size="sm" className="text-[#C62828] hover:bg-[#FFEBEE] hover:text-[#C62828]"
                         isLoading={busyId === item.staff_id} onClick={() => deactivate(item)}>Ngừng hoạt động</Button>
                     )}
                   </div>
@@ -142,14 +142,14 @@ function LicenseFields({ number, setNumber, licenseClass, setLicenseClass, expir
   expiry: string; setExpiry: (value: string) => void; prefix: string;
 }) {
   return (
-    <fieldset className="space-y-3 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
-      <legend className="px-1 text-xs font-bold text-zinc-700 dark:text-zinc-300">Giấy phép lái xe (bắt buộc với tài xế)</legend>
+    <fieldset className="space-y-3 rounded-[8px] border border-[#D8E2EF] p-3">
+      <legend className="px-1 text-xs font-bold text-[#263449]">Giấy phép lái xe (bắt buộc với tài xế)</legend>
       <Input id={`${prefix}-license-number`} label="Số GPLX" required maxLength={50} value={number} onChange={(event) => setNumber(event.target.value)} />
       <div className="grid grid-cols-2 gap-3">
         <Input id={`${prefix}-license-class`} label="Hạng" required maxLength={20} value={licenseClass} onChange={(event) => setLicenseClass(event.target.value)} placeholder="D" />
         <Input id={`${prefix}-license-expiry`} label="Hết hạn" type="date" required value={expiry} onChange={(event) => setExpiry(event.target.value)} />
       </div>
-      <p className="text-xs text-zinc-500">GPLX phải còn hạn tại thời điểm lưu.</p>
+      <p className="text-xs text-[#3D4E66]">GPLX phải còn hạn tại thời điểm lưu.</p>
     </fieldset>
   );
 }
@@ -207,8 +207,8 @@ function CreateStaffDrawer({ open, onClose, onCreated }: { open: boolean; onClos
             setLicenseClass={setLicenseClass} expiry={licenseExpiry} setExpiry={setLicenseExpiry} />
         )}
         {type === "Leader" && (
-          <fieldset className="space-y-3 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
-            <legend className="px-1 text-xs font-bold text-zinc-700 dark:text-zinc-300">Tài khoản đăng nhập Leader</legend>
+          <fieldset className="space-y-3 rounded-[8px] border border-[#D8E2EF] p-3">
+            <legend className="px-1 text-xs font-bold text-[#263449]">Tài khoản đăng nhập Leader</legend>
             <Input id="new-staff-email" label="Email" type="email" required autoComplete="off" value={email} onChange={(event) => setEmail(event.target.value)} />
             <Input id="new-staff-password" label="Mật khẩu ban đầu" type="password" required minLength={12} maxLength={72} autoComplete="new-password"
               value={password} onChange={(event) => setPassword(event.target.value)} helperText="12–72 ký tự. Gửi cho Leader qua kênh riêng, không lưu trong ghi chú." />

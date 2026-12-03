@@ -30,7 +30,7 @@ export function InventoryCatalog() {
 
   return <div className="space-y-4">
     <div className="flex flex-wrap items-start justify-between gap-3">
-      <p className="max-w-xl text-sm text-neutral-600">Thêm vật tư vào danh mục trước khi lập phiếu nhập. Tồn kho tăng khi phiếu được duyệt.</p>
+      <p className="max-w-xl text-sm text-[#3D4E66]">Thêm vật tư vào danh mục trước khi lập phiếu nhập. Tồn kho tăng khi phiếu được duyệt.</p>
       <Button type="button" variant="brand" className="min-h-11 shrink-0" onClick={() => setForm({})}><Plus aria-hidden="true" /> Thêm vật tư</Button>
     </div>
     <div className={filterGridClass}>
@@ -46,19 +46,19 @@ export function InventoryCatalog() {
       isEmpty={data => data.items.length === 0} empty={<EmptyState title="Không có vật tư trong danh sách" message="Thử đổi bộ lọc hoặc thêm vật tư." />}>
       {data => <>
         <ul className="space-y-3 lg:hidden" aria-label="Danh mục và tồn kho vật tư">
-          {data.items.map(item => <li key={item.item_id} className={`rounded-[5px] border border-neutral-200 bg-white p-3 ${recordRowClass}`}
+          {data.items.map(item => <li key={item.item_id} className={`rounded-[8px] border border-[#D8E2EF] bg-white p-3 ${recordRowClass}`}
             onClick={openRecordFromRow}>
             <div className="flex items-center gap-3">
               {item.image_url && <Image src={item.image_url} alt="" width={56} height={56} unoptimized
-                className="size-14 shrink-0 rounded-[5px] bg-white object-contain" />}
-              <div className="min-w-0"><p className="wrap-anywhere font-semibold">{item.name}</p>
-                <p className="mt-1 text-xs text-neutral-600">{SUPPLY_CATEGORY_LABELS[item.category]}</p></div>
+                className="size-14 shrink-0 rounded-[6px] border border-[#E8EEF8] bg-white object-contain" />}
+              <div className="min-w-0"><p className="wrap-anywhere font-semibold text-[#263449]">{item.name}</p>
+                <p className="mt-1 text-xs text-[#3D4E66]">{SUPPLY_CATEGORY_LABELS[item.category]}</p></div>
             </div>
             <dl className="mt-3 grid grid-cols-2 gap-3 text-sm">
-              <div><dt className="text-xs text-neutral-600">Đơn giá</dt>
-                <dd className="mt-1 font-semibold tabular-nums">{item.unit_price === null ? "Chưa có giá" : `${formatMoney(item.unit_price)} / ${item.unit}`}</dd></div>
-              <div><dt className="text-xs text-neutral-600">Tồn kho</dt>
-                <dd className="mt-1 font-semibold tabular-nums">{item.on_hand} {item.unit}</dd></div>
+              <div><dt className="text-xs text-[#3D4E66]">Đơn giá</dt>
+                <dd className="mt-1 font-semibold tabular-nums text-[#263449]">{item.unit_price === null ? "Chưa có giá" : `${formatMoney(item.unit_price)} / ${item.unit}`}</dd></div>
+              <div><dt className="text-xs text-[#3D4E66]">Tồn kho</dt>
+                <dd className="mt-1 font-semibold tabular-nums text-[#263449]">{item.on_hand} {item.unit}</dd></div>
             </dl>
             <div className="mt-3 flex items-center justify-between gap-2">
               <InventoryStatus item={item} />
@@ -68,24 +68,24 @@ export function InventoryCatalog() {
         </ul>
         <div className="hidden lg:block"><TableShell tableClassName="min-w-[660px] text-sm">
             <caption className="sr-only">Danh mục và tồn kho vật tư</caption>
-            <thead className="border-b border-neutral-200 bg-neutral-50"><tr>
+            <thead className="border-b border-[#163669] bg-[#1A4280] text-xs font-semibold text-white"><tr>
               <th scope="col" className="p-3 font-semibold">Vật tư</th><th scope="col" className="p-3 font-semibold">Nhóm</th>
               <th scope="col" className="p-3 text-right font-semibold">Đơn giá</th>
               <th scope="col" className="p-3 text-right font-semibold">Tồn kho</th><th scope="col" className="p-3 font-semibold">Trạng thái</th>
               <th scope="col" className="p-3 text-right font-semibold">Thao tác</th>
             </tr></thead>
-            <tbody className="divide-y divide-neutral-200">{data.items.map(item => (
-              <tr key={item.item_id} className={recordRowClass} onClick={openRecordFromRow}>
-                <th scope="row" className="p-3 font-semibold">
+            <tbody className="divide-y divide-[#E8EEF8]">{data.items.map(item => (
+              <tr key={item.item_id} className={`bg-white even:bg-[#F7FAFE] hover:bg-[#EEF4FC] ${recordRowClass}`} onClick={openRecordFromRow}>
+                <th scope="row" className="p-3 font-semibold text-[#263449]">
                   <div className="flex items-center gap-3">
                     {item.image_url && <Image src={item.image_url} alt="" width={56} height={56} unoptimized
-                      className="size-14 shrink-0 rounded-[5px] bg-white object-contain" />}
+                      className="size-14 shrink-0 rounded-[6px] border border-[#E8EEF8] bg-white object-contain" />}
                     {item.name}
                   </div>
                 </th>
-                <td className="p-3">{SUPPLY_CATEGORY_LABELS[item.category]}</td>
-                <td className="p-3 text-right tabular-nums">{item.unit_price === null ? "Chưa có giá" : `${formatMoney(item.unit_price)} / ${item.unit}`}</td>
-                <td className="p-3 text-right tabular-nums">{item.on_hand} {item.unit}</td>
+                <td className="p-3 text-[#263449]">{SUPPLY_CATEGORY_LABELS[item.category]}</td>
+                <td className="p-3 text-right tabular-nums text-[#263449]">{item.unit_price === null ? "Chưa có giá" : `${formatMoney(item.unit_price)} / ${item.unit}`}</td>
+                <td className="p-3 text-right tabular-nums text-[#263449]">{item.on_hand} {item.unit}</td>
                 <td className="p-3"><InventoryStatus item={item} /></td>
                 <td className="p-3"><div className="flex justify-end gap-2">
                   <Button type="button" size="sm" variant="outline" data-record aria-label={`Sửa ${item.name}`} onClick={() => setForm({ item })}>Sửa</Button>
