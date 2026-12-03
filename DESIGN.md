@@ -82,6 +82,25 @@ Mọi màn hình (cả trang công khai lẫn portal nội bộ) phải tuân th
 | **Tạm ẩn / Đã đóng** | `#F5F5F5` (Gray 100) | `#616161` (Gray 700) | **5.68:1** | **Đạt AA** (chuẩn văn bản ≥ 4.5:1) | Tuyến tạm ẩn, chuyến đã đóng đặt vé, bản nháp |
 | **Đã hủy / Lỗi** | `#FFEBEE` (Red 50) | `#C62828` (Red 800) | **4.92:1** | **Đạt AA** (chuẩn văn bản ≥ 4.5:1) | Chuyến bị hủy, vé đã hoàn, lỗi thanh toán |
 
+### 2.3. Token Màu Vùng Làm Việc Nội Bộ (Back-Office: Admin, RouteMgr, HRMgr)
+
+> Áp dụng riêng cho cổng quản trị (`[data-surface="backoffice"]` dùng `BackOfficeShell`). Trang công khai (Customer) giữ nguyên `#FEBB02` + `#186734`; cổng Leader giữ nguyên giao diện mobile-first hiện tại.
+
+| Token / Vai trò | Giá trị HEX | Tỉ lệ tương phản WCAG (tham chiếu) | Ứng dụng thực tế trong Back-Office |
+| :--- | :--- | :--- | :--- |
+| `--bo-canvas` | `#F3F6FB` | Nền trang chính | Nền xanh xám nhạt của toàn bộ khu vực nội dung `/admin` và `/staff`. |
+| `--bo-surface` | `#FFFFFF` | Nền khối & bảng | Mặt thẻ, khung lọc, bảng dữ liệu, khung chi tiết bên phải. |
+| `--bo-surface-tint` | `#E8EEF8` | Tiêu đề bảng & tóm tắt | Đầu bảng dữ liệu, dải tóm tắt chỉ số chính, dòng đang chọn/vừa mở, nền rãnh biểu đồ. |
+| `--bo-row-alt` | `#F7FAFE` | Dòng chẵn bảng | Nền xen kẽ nhẹ hỗ trợ dò hàng ở bảng nhiều dòng/nhiều cột. |
+| `--bo-border` | `#D8E2EF` | Viền phân lớp `1px` | Đường viền phẳng giữa khung lọc, bảng, biểu đồ và panel chi tiết. |
+| `--bo-accent` | `#2458A6` | **7.04:1** (chữ `#FFFFFF` trên `#2458A6`, AA+) | Bộ lọc/tab đang chọn, vòng focus bàn phím, liên kết hành động, cột doanh thu trên biểu đồ. |
+| `--bo-accent-hover` | `#1A4280` | **9.73:1** (chữ `#FFFFFF`) | Trạng thái hover/selected của nút chính xanh dương và cột biểu đồ đang chọn. |
+| `--bo-ink` | `#263449` | **12.50:1** (trên `#FFFFFF`), **10.75:1** (trên `#E8EEF8`) | Tiêu đề màn hình, con số tổng hợp (`tabular-nums`), giá trị tiền và nội dung chính. |
+| `--bo-muted` | `#3D4E66` | **8.24:1** (trên `#FFFFFF`), **7.08:1** (trên `#E8EEF8`) | Nhãn phụ, chú giải trục biểu đồ, mô tả cột, nhãn `Kỳ đang xem`. |
+| `--bo-expense` | `#735782` | **6.88:1** (trên `#FFFFFF`) | Cột/số liệu **Chi ghi nhận** trên biểu đồ và bảng thu-chi (ngoại lệ có chủ đích cho phân loại chi phí nghiệp vụ; không dùng làm màu nền trang hay glow). |
+
+> Vàng `#FEBB02` vẫn dùng tiết chế trong Back-Office (tối đa 1 nút CTA chính như nút **Lọc**, logo thương hiệu `Go-Trail`, icon mục điều hướng hiện tại và viền đánh dấu cột biểu đồ đang chọn). Trạng thái nghiệp vụ (thành công `#186734`, chờ xử lý `#8A5A00`/`#FFF8E1`, lỗi `#C62828`) dùng thống nhất giữa tất cả vai trò.
+
 ---
 
 ## 3. Typography (Font Chữ & Kiểu Trình Bày)
@@ -213,19 +232,23 @@ Mọi màn hình (cả trang công khai lẫn portal nội bộ) phải tuân th
     - Hàng chân thẻ: Giá vé cơ sở (`font-size: 20px; font-weight: 700`) + Nút CTA `CHI TIẾT →` màu vàng `#FEBB02`.
 
 ### 8.3. Bảng Dữ Liệu Back-Office [Đề xuất]
+- Khung bao: nền trắng `#FFFFFF`, viền `1px solid #D8E2EF`, bo góc `8px`, phẳng hoàn toàn (`box-shadow: none`).
 - Chiều cao dòng: `44px - 48px`.
-- Header bảng: Nền xám nhạt `#F8F9FA`, chữ hoa đầu câu, in đậm (weight 600), font-size 13px, màu `#212529`, viền đáy `1px solid #E0E0E0`.
+- Header bảng: Nền xanh đậm `#1A4280` (tầng phụ `#2458A6`), chữ hoa đầu câu (Sentence case), bán đậm (weight 600), font-size `12px - 13px`, chữ `#FFFFFF`, viền đáy `1px solid #163669`.
+- Dòng tổng kết bảng (`tfoot`): Nền `#E8EEF8`, chữ `#1A4280` đậm, viền trên `2px solid #2458A6/30`.
+- Dòng dữ liệu: Nền xen kẽ `#FFFFFF` / `#F7FAFE`, hover `#EEF4FC`, hàng đang chọn/mở `#E8EEF8`, viền phân tách `#E8EEF8`.
 - Căn lề chuẩn mực:
   - Cột văn bản (Tên, Email, Tuyến): Căn trái (Left).
   - Cột trạng thái / Badge: Căn giữa (Center).
-  - Cột số liệu (Giá tiền, Số ghế, Doanh thu, Cự ly): **Bắt buộc căn phải (Right)** kèm font số dễ đọc.
-- Thao tác dòng: Đặt ở cột cuối cùng, các nút biểu tượng (Edit, Lock, View) có kích thước 32px x 32px, hiển thị tooltip rõ ràng.
+  - Cột số liệu (Giá tiền, Số ghế, Doanh thu, Cự ly): **Bắt buộc căn phải (Right)** kèm font số `tabular-nums`.
+- Thao tác dòng: Đặt ở cột cuối cùng, liên kết hành động dùng màu nhấn `#2458A6` (`#1A4280` khi hover).
 
 ### 8.4. Khung Điều Hướng Shell [Đề xuất]
-- **Back-office Shell (RouteMgr, HRMgr, Accountant, Admin)**:
-  - **Sidebar màu đen đặc, không trong suốt (`#111111`)**, chiều rộng cố định `240px`, chữ màu trắng/xám `#9CA3AF`.
-  - Mục menu đang chọn (Active): Nền xám đậm `#1F2937`, chữ trắng in đậm, có dải màu vàng `#FEBB02` rộng 4px ở mép trái.
-  - Chân sidebar hiển thị Avatar, Tên nhân sự và Role Badge.
+- **Back-office Shell (Admin, RouteMgr, HRMgr)**:
+  - **Sidebar màu đen đặc, không trong suốt (`#111111`)**, chiều rộng cố định `240px`, chữ mục điều hướng `#CBD5E1` (tương phản cao trên nền tối), nhãn nhóm `12px` Sentence case (`Điều hành`, `Vận hành & kho`, `Bán vé & tài chính`, `Hệ thống`) màu `#94A3B8` khi có nhiều nhóm.
+  - Mục menu đang chọn (Active): Nền `#1E293B`, chữ trắng bán đậm, icon `#FEBB02` kèm dấu chấm tròn nhỏ `#FEBB02` bên phải (không dùng dải viền trái 4px).
+  - Chân sidebar nền `#0C0E12` hiển thị Avatar `#2458A6`, Tên nhân sự, Role Badge và nút `Đăng xuất`.
+  - Vùng nội dung chính `<main>`: canvas `#F3F6FB` (`[data-surface="backoffice"]`), chiều rộng tối đa `max-w-[1680px]` kèm đệm ngang cân đối (`px-4 sm:px-5 lg:px-6`) để các bố cục main-subform (`Hóa đơn & vé`, `Thống kê`, `Phiếu nhập kho`) hiển thị thoáng trên màn hình lớn `1280px - 1920px` mà không cần thanh trượt ngang. Đồng bộ palette Back-Office Blue trên toàn bộ các trang `/admin/*` và `/staff/*` (giữ nguyên trang công khai Customer và cổng Leader).
 - **Leader Shell (Mobile-first)**:
   - Thanh Bottom Navigation Bar cố định đáy màn hình (cao `60px`), nền trắng hoặc đen đặc, 3 tab chính: `Chuyến đi`, `Quét QR`, `Tài khoản`.
   - Tab đang chọn có icon và nhãn màu xanh lá `#186734` hoặc vàng `#FEBB02`.

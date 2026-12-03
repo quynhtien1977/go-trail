@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Drawer, useResource } from "@/components/staff-ops/shared";
+import { useResource } from "@/components/staff-ops/shared";
 import { filterControlClass } from "@/components/ui/filter-toolbar";
 import { fetchStaffTrips, formatVnd, formatVietnamDateTime } from "@/lib/catalog-client";
 import { fromVietnamLocalInput, toVietnamLocalInput } from "@/lib/staff-ops-client";
@@ -32,16 +32,13 @@ async function loadTripOptions() {
   return trips;
 }
 
-export function VoucherPromotionEditor({ id, onClose, onSaved }: {
-  id?: number; onClose: () => void; onSaved: () => void;
+export function VoucherPromotionEditor({ id, busy, setBusy, onClose, onSaved }: {
+  id?: number; busy: boolean; setBusy: (value: boolean) => void; onClose: () => void; onSaved: () => void;
 }) {
   const resource = useResource(id ? "voucher-" + id : null, () => voucherRequest(id));
-  const [busy, setBusy] = useState(false);
-  return <Drawer open wide title={id ? "Chỉnh sửa voucher" : "Tạo voucher"} onClose={onClose} busy={busy}>
-    {resource.error ? <div role="alert"><p>{resource.error}</p><Button onClick={resource.reload}>Thử lại</Button></div>
-      : id && !resource.data ? <p role="status">Đang tải voucher…</p>
-      : <VoucherForm voucher={resource.data} busy={busy} setBusy={setBusy} onClose={onClose} onSaved={onSaved} />}
-  </Drawer>;
+  if (resource.error) return <div role="alert" className="space-y-2"><p>{resource.error}</p><Button variant="outline" onClick={resource.reload}>Thử lại</Button></div>;
+  if (id && !resource.data) return <p role="status">Đang tải voucher…</p>;
+  return <VoucherForm voucher={resource.data} busy={busy} setBusy={setBusy} onClose={onClose} onSaved={onSaved} />;
 }
 
 function VoucherForm({ voucher, busy, setBusy, onClose, onSaved }: {

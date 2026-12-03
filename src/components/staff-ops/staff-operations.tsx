@@ -27,9 +27,9 @@ export function StaffOperations({ actorRole, initialTab }: { actorRole: Role; in
 
   return (
     <Tabs value={active} onValueChange={(value) => setActive(value as TabId)} className="gap-4">
-      <TabsList aria-label="Vận hành chuyến">
+      <TabsList tone="backoffice" aria-label="Vận hành chuyến">
         {visible.map(({ id, label, icon: Icon }) => (
-          <TabsTrigger key={id} value={id}><Icon aria-hidden />{label}</TabsTrigger>
+          <TabsTrigger key={id} tone="backoffice" value={id}><Icon aria-hidden />{label}</TabsTrigger>
         ))}
       </TabsList>
       <TabsContent value="departures"><DepartureManager actorRole={actorRole} /></TabsContent>

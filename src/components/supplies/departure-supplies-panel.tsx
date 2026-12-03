@@ -1,5 +1,7 @@
 "use client";
 
+import { Pagination } from "@/components/ui/pagination";
+
 import { useRef, useState, type FormEvent } from "react";
 import { Package, PackagePlus, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -7,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { filterToolbarClass } from "@/components/ui/filter-toolbar";
 import { departureOptionLabel, StaffDepartureSelect } from "@/components/staff-ops/departure-select";
 import { AssetSelectField } from "@/components/staff-ops/asset-select-field";
-import { EmptyState, ErrorState, Pager, ResourceView, SelectField, TableShell, TextAreaField, useResource } from "@/components/staff-ops/shared";
+import { EmptyState, ErrorState, ResourceView, SelectField, TableShell, TextAreaField, useResource } from "@/components/staff-ops/shared";
 import { assignmentApi, departureApi, errorMessage, supplyApi } from "@/lib/staff-ops-client";
 import { generateSupplyIdempotencyKey } from "@/lib/supply-ui";
 import type { DepartureOptionDto } from "@/schemas/departure";
@@ -31,12 +33,13 @@ export function DepartureSuppliesPanel({ portal, canEdit }: { portal: "staff" | 
         {leader.error && <ErrorState title="Không tải được danh sách chuyến" message={leader.error} onRetry={leader.reload} />}
       </> : <StaffDepartureSelect id="supply-departure" value={departure} onSelect={setDeparture} />}
     </div>
-    {departure ? <DepartureBalance key={departure.departure_id} departure={departure} canEdit={canEdit} />
+    {departure ? <DepartureBalance key={departure.departure_id} portal={portal} departure={departure} canEdit={canEdit} />
       : <EmptyState title="Chưa chọn chuyến" message="Chọn một chuyến để xem số vật tư đã cấp và đã hoàn nhập." />}
   </div>;
 }
 
-function DepartureBalance({ departure, canEdit }: { departure: DepartureOptionDto; canEdit: boolean }) {
+function DepartureBalance({ portal, departure, canEdit }: { portal: "staff" | "leader"; departure: DepartureOptionDto; canEdit: boolean }) {
+  const isStaffPortal = portal === "staff";
   const id = departure.departure_id;
   const result = useResource(`departure-supplies:${id}`, () => supplyApi.forDeparture(id));
   const [form, setForm] = useState<Action | null>(null);
@@ -51,13 +54,16 @@ function DepartureBalance({ departure, canEdit }: { departure: DepartureOptionDt
       isEmpty={data => data.items.length === 0} empty={<EmptyState title="Chuyến này chưa được cấp vật tư" />}>
       {data => <TableShell tableClassName="block text-sm sm:table sm:min-w-[480px]">
           <caption className="sr-only">Vật tư đã cấp theo chuyến. Cấp ròng bằng số đã cấp trừ số đã hoàn nhập.</caption>
-          <thead className="sr-only border-b border-neutral-200 bg-neutral-50 sm:not-sr-only"><tr>
+          <thead className={isStaffPortal
+            ? "sr-only border-b border-[#163669] bg-[#1A4280] text-xs font-semibold text-white sm:not-sr-only"
+            : "sr-only border-b border-neutral-200 bg-neutral-50 sm:not-sr-only"}><tr>
             <th scope="col" className="p-3 font-semibold">Vật tư</th><th scope="col" className="p-3 text-right font-semibold">Đã cấp</th>
             <th scope="col" className="p-3 text-right font-semibold">Đã hoàn nhập</th><th scope="col" className="p-3 text-right font-semibold">Cấp ròng</th>
             {canEdit && <th scope="col" className="p-3 text-right font-semibold">Thao tác</th>}
           </tr></thead>
-          <tbody className="block divide-y divide-neutral-200 sm:table-row-group">{data.items.map(item => <tr key={item.item_id} className="grid grid-cols-3 p-3 sm:table-row sm:p-0">
-            <th scope="row" className="col-span-3 pb-2 font-semibold sm:p-3">{item.name} <span className="block text-xs font-normal text-[#5C636A]">{item.unit}</span></th>
+          <tbody className={isStaffPortal ? "block divide-y divide-[#E8EEF8] sm:table-row-group" : "block divide-y divide-neutral-200 sm:table-row-group"}>
+            {data.items.map(item => <tr key={item.item_id} className={isStaffPortal ? "grid grid-cols-3 bg-white p-3 even:bg-[#F7FAFE] hover:bg-[#EEF4FC] sm:table-row sm:p-0" : "grid grid-cols-3 p-3 sm:table-row sm:p-0"}>
+            <th scope="row" className={isStaffPortal ? "col-span-3 pb-2 font-semibold text-[#263449] sm:p-3" : "col-span-3 pb-2 font-semibold sm:p-3"}>{item.name} <span className={isStaffPortal ? "block text-xs font-normal text-[#3D4E66]" : "block text-xs font-normal text-[#5C636A]"}>{item.unit}</span></th>
             <td className="text-left tabular-nums sm:p-3 sm:text-right">
               <span aria-hidden="true" className="block text-xs text-[#5C636A] sm:hidden">Đã cấp</span>{item.issued}
             </td>
@@ -137,7 +143,7 @@ function MovementForm({ action, departure, balance, onClose, onSaved }: {
             options={items.map(item => ({ value: String(item.item_id), label: item.name,
               detail: `Tồn kho ${item.on_hand} ${item.unit}`, imageUrl: item.image_url }))} />
           {catalog.error && <ErrorState title="Không tải được vật tư" message={catalog.error} onRetry={catalog.reload} />}
-          {catalog.data && <Pager label="Phân trang vật tư cấp" {...catalog.data.pagination} onChange={next => { setItemPage(next); setItemId(""); }} disabled={catalog.loading} />}
+          {catalog.data && <Pagination label="Phân trang vật tư cấp" noun="vật tư" {...catalog.data.pagination} onChange={next => { setItemPage(next); setItemId(""); }} disabled={catalog.loading} />}
         </> : <p className="text-sm">{action.item.name} · Có thể hoàn nhập {action.item.remaining} {action.item.unit}</p>}
         <SelectField id="movement-recipient" label={action.type === "issue" ? "Người nhận" : "Người hoàn nhập"} value={recipient} onChange={setRecipient} required
           disabled={assignments.loading || recipients.size === 0} options={[{ value: "", label: assignments.loading ? "Đang tải nhân sự…" : recipients.size ? "Chọn nhân sự" : "Chưa có nhân sự để chọn" },

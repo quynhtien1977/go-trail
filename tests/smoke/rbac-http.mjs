@@ -415,9 +415,10 @@ try {
   route("admin/reports/revenue", "/api/admin/reports/revenue?from_date=2026-11-01&to_date=2026-11-30", ["Admin"], { GET: undefined });
   route("admin/reports/revenue/quarterly", "/api/admin/reports/revenue/quarterly?year=2026", ["Admin"], { GET: undefined });
   route("admin/reports/finance", "/api/admin/reports/finance", ["Admin"], { GET: undefined });
-  route("admin/departure-costs", `/api/admin/departure-costs?departure_id=${departures[0].departure_id}`, ["Admin"], {
+  const endedDeparture = departures.find(departure => departure.status === "Ended");
+  route("admin/departure-costs", `/api/admin/departure-costs?departure_id=${endedDeparture.departure_id}`, ["Admin"], {
     GET: undefined,
-    POST: () => ({ departure_id: departures[0].departure_id, cost_type: "Fuel", amount: "95000",
+    POST: () => ({ departure_id: endedDeparture.departure_id, cost_type: "Fuel", amount: "95000",
       description: "Nhiên liệu", idempotency_key: `cost-rbac-receipt-${next()}` }),
   });
   route("admin/payments", "/api/admin/payments", ["Admin"], { GET: undefined });
@@ -712,7 +713,7 @@ try {
   const directoryRead = { method: "GET", route: "staff/customers/[id]", path: `/api/staff/customers/${actors.get("OtherCustomer").user_id}` };
   const ownBookings = { method: "GET", route: "account/bookings", path: "/api/account/bookings" };
   const summaryKeys = ["user_id", "full_name", "email", "phone", "status", "created_at", "invoice_count", "last_booking_at"].sort();
-  const historyKeys = ["invoice_id", "departure_id", "status", "total_amount", "created_at", "expires_at",
+  const historyKeys = ["invoice_id", "departure_id", "status", "total_amount", "created_at", "expires_at", "paid_at",
     "responsible_name_snapshot", "responsible_role_snapshot", "trip_name", "departure_date", "tickets"].sort();
   for (const actor of [actors.get("Admin"), actors.get("RouteMgr")]) {
     const listed = await request(directoryList, actor);

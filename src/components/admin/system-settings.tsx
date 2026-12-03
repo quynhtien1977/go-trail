@@ -83,9 +83,9 @@ export function SystemSettings({ rows }: { rows: readonly SettingRow[] }) {
         <Notice tone="danger" title={`${result.failed} tham số chưa lưu được`}>Xem lỗi ngay dưới từng ô bên dưới.</Notice>
       )}
 
-      <div className="border-b border-[#E0E0E0] pb-4">
-        <h1 className="text-2xl font-bold">Cấu hình hệ thống</h1>
-        <p className="mt-1 text-sm text-[#5C636A]">Tham số dùng chung cho đặt vé và phân công Leader.</p>
+      <div className="border-b border-[#D8E2EF] pb-4">
+        <h1 className="text-2xl font-bold text-[#263449]">Cấu hình hệ thống</h1>
+        <p className="mt-1 text-sm text-[#3D4E66]">Tham số dùng chung cho đặt vé và phân công Leader.</p>
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -96,7 +96,7 @@ export function SystemSettings({ rows }: { rows: readonly SettingRow[] }) {
               const id = `setting-${field.key}`;
               return (
                 <div key={field.key} className="flex flex-col gap-1.5">
-                  <label htmlFor={id} className="text-sm font-semibold">{field.label}</label>
+                  <label htmlFor={id} className="text-sm font-semibold text-[#263449]">{field.label}</label>
                   <div className="relative">
                     <input id={id} name={field.key} value={draft[field.key]} inputMode="numeric" autoComplete="off" disabled={busy}
                       onChange={(event) => update(field.key, event.target.value)}
@@ -106,20 +106,20 @@ export function SystemSettings({ rows }: { rows: readonly SettingRow[] }) {
                       }}
                       aria-invalid={error ? true : undefined} aria-describedby={`${id}-help${error ? ` ${id}-error` : ""}`}
                       className={cn(filterControlClass, "pr-16 tabular-nums", error && "border-[#C62828]")} />
-                    <span aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-[#5C636A]">{field.unit}</span>
+                    <span aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-[#3D4E66]">{field.unit}</span>
                   </div>
                   {error && (
                     <p id={`${id}-error`} className="flex items-center gap-1 text-xs font-medium text-[#C62828]">
                       <CircleAlert aria-hidden="true" className="size-3.5 shrink-0" />{error}
                     </p>
                   )}
-                  <p id={`${id}-help`} className="text-xs text-[#5C636A]">{field.help} Từ {field.min} đến {field.max}.</p>
+                  <p id={`${id}-help`} className="text-xs text-[#3D4E66]">{field.help} Từ {field.min} đến {field.max}.</p>
                 </div>
               );
             })}
           </div>
-          <div className="flex flex-col gap-3 border-t border-[#E0E0E0] pt-5 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-xs text-[#5C636A]">{dirty ? `${changed.length} tham số chưa lưu` : "Không có thay đổi"} · mỗi lần lưu được ghi vào nhật ký hoạt động.</p>
+          <div className="flex flex-col gap-3 border-t border-[#D8E2EF] pt-5 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-xs text-[#3D4E66]">{dirty ? `${changed.length} tham số chưa lưu` : "Không có thay đổi"} · mỗi lần lưu được ghi vào nhật ký hoạt động.</p>
             <div className="flex flex-col-reverse gap-2 sm:flex-row">
               <button type="button" onClick={revert} disabled={!dirty || busy} className={buttonOutline}>Hoàn tác</button>
               <button type="submit" disabled={!dirty || busy} aria-busy={busy} className={buttonYellow}>
@@ -129,16 +129,16 @@ export function SystemSettings({ rows }: { rows: readonly SettingRow[] }) {
           </div>
         </form>
 
-        <aside className="h-fit rounded-[5px] border border-[#E0E0E0] bg-white p-4 sm:p-6 lg:col-span-4">
-          <h2 className="mb-4 text-base font-bold">Áp dụng như thế nào</h2>
-          <ul className="flex flex-col gap-3 text-sm text-[#4B5563]">
+        <aside className="h-fit rounded-[8px] border border-[#D8E2EF] bg-white p-4 sm:p-6 lg:col-span-4">
+          <h2 className="mb-4 text-base font-bold text-[#263449]">Áp dụng như thế nào</h2>
+          <ul className="flex flex-col gap-3 text-sm text-[#3D4E66]">
             <li className="flex gap-2.5"><Dot />Thời gian giữ ghế chỉ áp dụng cho lượt giữ ghế mới; hóa đơn đang chờ thanh toán giữ hạn cũ.</li>
             <li className="flex gap-2.5"><Dot />Số ghế tối đa được kiểm tra khi khách tạo hóa đơn.</li>
             <li className="flex gap-2.5"><Dot />Khi giảm số khách mỗi Leader có thể phụ trách, các chuyến đã xác nhận hoặc đang chạy vẫn phải có đủ Leader.</li>
           </ul>
           {Number.isInteger(ratio) && ratio > 0 && (
-            <p className="mt-4 rounded-[5px] border border-[#E0E0E0] bg-[#F8F9FA] p-3 text-xs text-[#5C636A]">
-              Ví dụ: chuyến có 32 vé hợp lệ cần tối thiểu <strong className="text-[#212529]">{minimumLeaders(32, ratio)} Leader</strong> với {ratio} khách mỗi Leader.
+            <p className="mt-4 rounded-[8px] border border-[#D8E2EF] bg-[#E8EEF8]/55 p-3 text-xs text-[#3D4E66]">
+              Ví dụ: chuyến có 32 vé hợp lệ cần tối thiểu <strong className="text-[#263449]">{minimumLeaders(32, ratio)} Leader</strong> với {ratio} khách mỗi Leader.
             </p>
           )}
         </aside>
@@ -148,5 +148,5 @@ export function SystemSettings({ rows }: { rows: readonly SettingRow[] }) {
 }
 
 function Dot() {
-  return <span aria-hidden="true" className="mt-2 size-1.5 shrink-0 rounded-full bg-[#4B5563]" />;
+  return <span aria-hidden="true" className="mt-2 size-1.5 shrink-0 rounded-full bg-[#2458A6]" />;
 }

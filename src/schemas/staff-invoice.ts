@@ -46,6 +46,7 @@ export type StaffInvoiceSummaryDto = {
   status: InvoiceStatus;
   expires_at: string;
   created_at: string;
+  paid_at: string | null;
   responsible_name_snapshot: string | null;
   responsible_role_snapshot: string | null;
   customer: {

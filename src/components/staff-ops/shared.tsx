@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
-import { AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, Inbox, RefreshCw, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, Inbox, RefreshCw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Drawer as DetailDrawer } from "@/components/accounts/ui-parts";
 import { filterControlClass } from "@/components/ui/filter-toolbar";
@@ -46,7 +46,7 @@ export function useResource<T>(key: string | null, load: () => Promise<T>) {
 // ---------------------------------------------------------------------------
 export function Panel({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <section className={cn("rounded-lg border border-zinc-200/80 bg-white p-4 sm:p-5 dark:border-zinc-800/80 dark:bg-zinc-900", className)}>
+    <section className={cn("rounded-[8px] border border-[#D8E2EF] bg-white p-4 sm:p-5", className)}>
       {children}
     </section>
   );
@@ -56,8 +56,8 @@ export function SectionHeader({ title, description, actions }: { title: string; 
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
       <div className="min-w-0 space-y-1">
-        <h3 className="text-base font-bold text-zinc-950 sm:text-lg dark:text-white">{title}</h3>
-        {description && <p className="text-xs text-zinc-500 dark:text-zinc-400">{description}</p>}
+        <h3 className="text-base font-bold text-[#263449] sm:text-lg">{title}</h3>
+        {description && <p className="text-xs text-[#3D4E66]">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
@@ -78,8 +78,8 @@ export function RefreshButton({ onClick, loading, label }: { onClick: () => void
 export function LoadingState({ label }: { label: string }) {
   return (
     <div role="status" aria-live="polite" className="flex flex-col items-center justify-center gap-3 py-12 text-center">
-      <RefreshCw className="size-6 animate-spin text-[#febb02]" aria-hidden />
-      <span className="text-xs font-bold text-zinc-600 dark:text-zinc-300">{label}</span>
+      <RefreshCw className="size-6 animate-spin text-[#FEBB02]" aria-hidden />
+      <span className="text-xs font-bold text-[#3D4E66]">{label}</span>
     </div>
   );
 }
@@ -87,9 +87,9 @@ export function LoadingState({ label }: { label: string }) {
 export function ErrorState({ title, message, onRetry }: { title: string; message: string; onRetry?: () => void }) {
   return (
     <div role="alert" className="mx-auto flex max-w-sm flex-col items-center justify-center gap-2 py-10 text-center">
-      <AlertCircle className="size-8 text-red-500" aria-hidden />
-      <span className="text-sm font-bold text-red-900 dark:text-red-200">{title}</span>
-      <p className="text-xs text-zinc-500 dark:text-zinc-400">{message}</p>
+      <AlertCircle className="size-8 text-[#C62828]" aria-hidden />
+      <span className="text-sm font-bold text-[#C62828]">{title}</span>
+      <p className="text-xs text-[#3D4E66]">{message}</p>
       {onRetry && (
         <Button type="button" size="sm" className="mt-2" onClick={onRetry}>
           Thử lại
@@ -102,9 +102,9 @@ export function ErrorState({ title, message, onRetry }: { title: string; message
 export function EmptyState({ title, message, action, icon }: { title: string; message?: string; action?: ReactNode; icon?: ReactNode }) {
   return (
     <div className="mx-auto flex max-w-sm flex-col items-center justify-center gap-2 py-10 text-center">
-      {icon ?? <Inbox className="size-9 text-zinc-300 dark:text-zinc-600" aria-hidden />}
-      <span className="text-sm font-bold text-zinc-800 dark:text-zinc-100">{title}</span>
-      {message && <p className="text-xs text-zinc-500 dark:text-zinc-400">{message}</p>}
+      {icon ?? <Inbox className="size-9 text-[#3D4E66]/60" aria-hidden />}
+      <span className="text-sm font-bold text-[#263449]">{title}</span>
+      {message && <p className="text-xs text-[#3D4E66]">{message}</p>}
       {action && <div className="mt-2">{action}</div>}
     </div>
   );
@@ -136,8 +136,8 @@ export function Notice({ notice, onClose }: { notice: NoticeValue; onClose: () =
       className={cn(
         "flex items-start justify-between gap-3 rounded-lg border p-3 text-xs sm:p-4",
         error
-          ? "border-red-200 bg-red-50 text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200"
-          : "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200",
+          ? "border-[#C62828]/30 bg-[#FFEBEE] text-[#C62828]"
+          : "border-[#C8E6C9] bg-[#E8F5E9] text-[#186734]",
       )}
     >
       <div className="flex min-w-0 items-start gap-2">
@@ -154,25 +154,6 @@ export function Notice({ notice, onClose }: { notice: NoticeValue; onClose: () =
   );
 }
 
-export function Pager({ page, totalPages, totalItems, onChange, disabled, label = "Phân trang" }: {
-  page: number; totalPages: number; totalItems: number; onChange: (page: number) => void; disabled?: boolean; label?: string;
-}) {
-  if (totalPages <= 1 && page <= 1) return null;
-  return (
-    <nav className="flex items-center justify-between gap-3 pt-3 text-xs text-zinc-600 dark:text-zinc-400" aria-label={label}>
-      <span>Trang {page}/{Math.max(1, totalPages)} · {totalItems} mục</span>
-      <div className="flex gap-2">
-        <Button type="button" variant="outline" size="icon-sm" aria-label="Trang trước" disabled={disabled || page <= 1} onClick={() => onChange(page - 1)}>
-          <ChevronLeft />
-        </Button>
-        <Button type="button" variant="outline" size="icon-sm" aria-label="Trang sau" disabled={disabled || page >= totalPages} onClick={() => onChange(page + 1)}>
-          <ChevronRight />
-        </Button>
-      </div>
-    </nav>
-  );
-}
-
 // ---------------------------------------------------------------------------
 // Form controls that match components/ui/input
 // ---------------------------------------------------------------------------
@@ -180,9 +161,9 @@ const controlClass = filterControlClass;
 
 export function FieldLabel({ htmlFor, children, required }: { htmlFor: string; children: ReactNode; required?: boolean }) {
   return (
-    <label htmlFor={htmlFor} className="block text-sm font-semibold text-zinc-700">
+    <label htmlFor={htmlFor} className="block text-sm font-semibold text-[#263449]">
       {children}
-      {required && <span className="ml-1 text-red-500">*</span>}
+      {required && <span className="ml-1 text-[#C62828]">*</span>}
     </label>
   );
 }
@@ -197,7 +178,7 @@ export function SelectField({ id, label, value, onChange, options, required, dis
       <select id={id} value={value} onChange={(event) => onChange(event.target.value)} required={required} disabled={disabled} className={controlClass}>
         {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
       </select>
-      {helperText && <p className="text-xs leading-5 text-zinc-500 dark:text-zinc-400">{helperText}</p>}
+      {helperText && <p className="text-xs leading-5 text-[#3D4E66]">{helperText}</p>}
     </div>
   );
 }
@@ -217,27 +198,27 @@ export function TextAreaField({ id, label, value, onChange, required, maxLength 
 // ---------------------------------------------------------------------------
 // Side drawer (accessible dialog from components/ui/sheet)
 // ---------------------------------------------------------------------------
-export function Drawer({ open, onClose, title, description, children, busy, wide }: {
-  open: boolean; onClose: () => void; title: string; description?: string; children: ReactNode; busy?: boolean; wide?: boolean;
+export function Drawer({ open, onClose, title, description, children, busy }: {
+  open: boolean; onClose: () => void; title: string; description?: string; children: ReactNode; busy?: boolean;
 }) {
-  return open && <DetailDrawer onClose={onClose} title={title} description={description} busy={busy} wide={wide}>{children}</DetailDrawer>;
+  return open && <DetailDrawer onClose={onClose} title={title} description={description} busy={busy}>{children}</DetailDrawer>;
 }
 
 // ---------------------------------------------------------------------------
 // Status badges
 // ---------------------------------------------------------------------------
 const tone = {
-  green: "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-900",
-  amber: "bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-900",
-  blue: "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-900",
-  indigo: "bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-900",
-  gray: "bg-zinc-100 text-zinc-700 border-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700",
-  red: "bg-red-50 text-red-700 border-red-200 dark:bg-red-950/50 dark:text-red-300 dark:border-red-900",
+  green: "bg-[#E8F5E9] text-[#186734] border-[#C8E6C9]",
+  amber: "bg-[#FFF8E1] text-[#8A5A00] border-[#E6C775]",
+  blue: "bg-[#EEF4FC] text-[#1A4280] border-[#D8E2EF]",
+  indigo: "bg-[#E8EEF8] text-[#2458A6] border-[#B8C7DC]",
+  gray: "bg-[#F5F5F5] text-[#616161] border-[#D8E2EF]",
+  red: "bg-[#FFEBEE] text-[#C62828] border-[#C62828]/30",
 } as const;
 
 export function Pill({ color, children }: { color: keyof typeof tone; children: ReactNode }) {
   return (
-    <span className={cn("inline-flex h-6 items-center whitespace-nowrap rounded-full border px-2.5 text-[11px] font-bold", tone[color])}>
+    <span className={cn("inline-flex min-h-6 items-center whitespace-nowrap rounded-[5px] border px-2 py-0.5 text-xs font-semibold", tone[color])}>
       {children}
     </span>
   );
@@ -247,12 +228,19 @@ export const departureStatusLabel: Record<DepartureStatus, { label: string; colo
   Draft: { label: "Nháp", color: "gray" },
   Open: { label: "Đang mở bán", color: "green" },
   Closed: { label: "Đã đóng bán", color: "amber" },
-  Confirmed: { label: "Đã chốt", color: "blue" },
+  Confirmed: { label: "Đã xác nhận chạy", color: "blue" },
   Running: { label: "Đang chạy", color: "indigo" },
   Ended: { label: "Đã kết thúc", color: "gray" },
-  Cancelled: { label: "Đã hủy (dữ liệu cũ)", color: "red" },
-  Rescheduled: { label: "Đã dời (dữ liệu cũ)", color: "red" },
+  Cancelled: { label: "Đã hủy · Dữ liệu cũ", color: "red" },
+  Rescheduled: { label: "Đã dời lịch · Dữ liệu cũ", color: "red" },
 };
+
+export const departureStatusOptions = [
+  { value: "", label: "Tất cả trạng thái" },
+  ...(["Draft", "Open", "Closed", "Confirmed", "Running", "Ended"] as const).map(value => ({
+    value, label: departureStatusLabel[value].label,
+  })),
+];
 
 export const vehicleStatusLabel: Record<VehicleStatus, { label: string; color: keyof typeof tone }> = {
   Ready: { label: "Sẵn sàng", color: "green" },
@@ -274,7 +262,7 @@ export function DepartureStatusPill({ status }: { status: DepartureStatus }) {
 
 export function TableShell({ children, tableClassName = "min-w-[560px] text-xs" }: { children: ReactNode; tableClassName?: string }) {
   return (
-    <div className="overflow-hidden rounded-lg border border-zinc-200/90 dark:border-zinc-800">
+    <div className="overflow-hidden rounded-[8px] border border-[#D8E2EF] bg-white">
       <div className="overflow-x-auto">
         <table className={cn("w-full text-left", tableClassName)}>{children}</table>
       </div>
@@ -282,5 +270,5 @@ export function TableShell({ children, tableClassName = "min-w-[560px] text-xs" 
   );
 }
 
-export const thClass = "bg-zinc-50 px-3 py-3 font-bold text-zinc-500 dark:bg-zinc-900 dark:text-zinc-400";
-export const tdClass = "px-3 py-3 align-middle text-zinc-700 dark:text-zinc-300";
+export const thClass = "bg-[#1A4280] px-3 py-2.5 text-xs font-semibold text-white";
+export const tdClass = "px-3 py-2.5 align-middle text-[#263449]";

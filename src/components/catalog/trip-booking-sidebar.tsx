@@ -1,5 +1,7 @@
 "use client";
 
+import { LoadMoreButton } from "@/components/ui/pagination";
+
 import { useState, useEffect } from "react";
 import Image from "next/image";
 import { DepartureSeatPicker } from "@/components/booking/departure-seat-picker";
@@ -254,22 +256,9 @@ export function TripBookingSidebar({
                 </div>
               ) : (
                 hasMoreDepartures && onLoadMoreDepartures && (
-                  <div className="text-center pt-2">
-                    <button
-                      type="button"
-                      onClick={onLoadMoreDepartures}
-                      disabled={loadingMoreDepartures}
-                      className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-neutral-100 hover:bg-neutral-200 text-neutral-800 text-xs font-bold rounded-[6px] transition-colors cursor-pointer"
-                    >
-                      {loadingMoreDepartures ? (
-                        <>
-                          <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Đang tải thêm chuyến...
-                        </>
-                      ) : (
-                        <>Xem thêm chuyến ({departuresPageMeta.totalItems - departures.length} chuyến còn lại)</>
-                      )}
-                    </button>
-                  </div>
+                  <LoadMoreButton onClick={onLoadMoreDepartures} pending={loadingMoreDepartures}
+                    pendingLabel="Đang tải thêm chuyến..."
+                    label={`Xem thêm chuyến (${departuresPageMeta.totalItems - departures.length} chuyến còn lại)`} />
                 )
               )}
             </div>

@@ -1,8 +1,6 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Dialog } from "@base-ui/react/dialog";
-import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useResource } from "@/components/staff-ops/shared";
 import { BulkFarePromotionForm } from "./bulk-fare-promotion-form";
@@ -15,30 +13,18 @@ import type { FarePolicy } from "@/schemas/fare";
 import type { TripPromotionDto } from "@/schemas/promotions";
 
 type Kind = "sale" | "group";
-type EditorProps = { kind: Kind; tripId?: number; onClose: () => void; onSaved: () => void };
+type EditorActions = { busy: boolean; setBusy: (value: boolean) => void; onClose: () => void; onSaved: () => void };
 
-export function FarePromotionEditor({ kind, tripId, onClose, onSaved }: EditorProps) {
-  const [busy, setBusy] = useState(false);
+export function FarePromotionEditor({ kind, tripId, ...actions }: EditorActions & { kind: Kind; tripId?: number }) {
   const trip = useResource(tripId ? `fare-detail:${tripId}` : null, () => farePromotionApi.read(tripId!));
 
-  return <Dialog.Root open onOpenChange={open => { if (!open && !busy) onClose(); }}><Dialog.Portal>
-    <Dialog.Backdrop className="fixed inset-0 z-50 bg-black/50" />
-    <Dialog.Popup className="fixed top-1/2 left-1/2 z-50 max-h-[95dvh] w-[min(54rem,calc(100%_-_1rem))] -translate-x-1/2 -translate-y-1/2 space-y-4 overflow-y-auto rounded-lg bg-white p-4 text-neutral-900 shadow-lg sm:p-6">
-      <div className="flex items-center justify-between gap-2">
-        <Dialog.Title className="text-xl font-bold">{kind === "sale" ? "Giảm giá tuyến trekking" : "Giảm khi mua nhiều ghế"}</Dialog.Title>
-        <Button type="button" variant="ghost" size="icon" aria-label="Đóng" onClick={onClose} disabled={busy}><X /></Button>
-      </div>
-      {trip.loading && <p role="status">Đang tải giá tuyến…</p>}
-      {trip.error && <div role="alert">{trip.error} <button type="button" className="underline" onClick={trip.reload}>Thử lại</button></div>}
-      {!tripId && <BulkFarePromotionForm {...{ kind, busy, setBusy, onClose, onSaved }} />}
-      {trip.data && <FareForm key={`${kind}:${trip.data.trip_id}`} trip={trip.data} {...{ kind, busy, setBusy, onClose, onSaved }} />}
-    </Dialog.Popup>
-  </Dialog.Portal></Dialog.Root>;
+  if (!tripId) return <BulkFarePromotionForm kind={kind} {...actions} />;
+  if (trip.error) return <div role="alert" className="space-y-2"><p>{trip.error}</p><Button variant="outline" onClick={trip.reload}>Thử lại</Button></div>;
+  if (!trip.data) return <p role="status">Đang tải giá tuyến…</p>;
+  return <FareForm key={`${kind}:${trip.data.trip_id}`} trip={trip.data} kind={kind} {...actions} />;
 }
 
-function FareForm({ kind, trip, busy, setBusy, onClose, onSaved }: Omit<EditorProps, "tripId"> & {
-  trip: TripPromotionDto; busy: boolean; setBusy: (value: boolean) => void;
-}) {
+function FareForm({ kind, trip, busy, setBusy, onClose, onSaved }: EditorActions & { kind: Kind; trip: TripPromotionDto }) {
   const [basePrice, setBasePrice] = useState(trip.base_price);
   const [draft, setDraft] = useState(() => farePolicyDraft(trip.fare_policy));
   const [error, setError] = useState("");

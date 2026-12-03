@@ -48,8 +48,8 @@ function newTicketCode(): string {
  */
 async function settle(tx: Transaction, paymentCode: string, received: bigint, base: PaymentBase, now?: Date) {
   const found = paymentCode ? await payments.findInvoiceByPaymentCode(tx, paymentCode) : null;
-  const review = (invoice_id: number | null) =>
-    payments.insertPayment(tx, { ...base, invoice_id, status: "NeedsReview" });
+  const review = (invoice_id: number | null, voucherUnavailable = false) =>
+    payments.insertPayment(tx, { ...base, invoice_id, status: "NeedsReview", voucher_unavailable: voucherUnavailable });
   if (!found) return review(null);
 
   const departure = await payments.lockPaymentDeparture(tx, found.departure_id);
@@ -77,7 +77,7 @@ async function settle(tx: Transaction, paymentCode: string, received: bigint, ba
   if (!free) return review(found.invoice_id);
   if (found.voucher_id !== null && (!voucher || ((invoice.status === "Expired" || invoice.expires_at <= at)
     && await vouchers.countVoucherUses(tx, voucher.voucher_id, at) >= voucher.usage_limit))) {
-    return review(found.invoice_id);
+    return review(found.invoice_id, true);
   }
 
   // Under the locks above these cannot fall short; if they ever do, abort rather than half-confirm.

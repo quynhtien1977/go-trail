@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import {
-  AUDIT_ACTIONS, SETTING_FIELDS, auditClient, auditObjectLabel, auditSearchParams, changedSettings, dailySeries,
-  describeAuditChange, describeSettingFailure, formatMillions, formatMoney, growth, isUnauthorizedError, isUnauthorizedLoad,
-  minimumLeaders, parseAuditUserId, percent, periodRange, previousRange, ratioPercent, routeBreakdown, settingValuesFrom,
-  settingsClient, sumVnd, validRecordId, validateSetting, validateSettings, vietnamDate, watchUnauthorized,
+  AUDIT_ACTIONS, DEPARTURE_STATUS_LABELS, FINANCE_CHECKIN_DEFS, FINANCE_DEPARTURE_DEFS, FINANCE_INVOICE_DEFS,
+  FINANCE_STOCK_RECEIPT_DEFS, FINANCE_TICKET_DEFS, FINANCE_TOP_OPTIONS, SETTING_FIELDS, VEHICLE_STATUS_LABELS,
+  auditClient, auditObjectLabel, auditSearchParams, barHeightPercent, buildAnnualDonutSlices, buildChartScale,
+  changedSettings, dailySeries, describeAuditChange, describeSettingFailure, financeWindowLabel, formatMillions,
+  formatMoney, formatStatisticsTripName, formatVndCompact, growth, isUnauthorizedError,
+  isUnauthorizedLoad, minimumLeaders, nextFinanceLimit, normalizeActivityCounts, normalizePaymentActivity,
+  parseAuditUserId, parseVnd, percent, periodRange, previousRange, ratioPercent, routeBreakdown, settingValuesFrom,
+  settingsClient, shortenChartLabel, sumVnd, validRecordId, validateSetting, validateSettings, vietnamDate,
+  watchUnauthorized,
 } from "../src/lib/admin-insights-ui.ts";
+import { dashboardClient } from "../src/lib/admin-insights-ui.ts";
 import { AccountClientError } from "../src/lib/customer-account-ui.ts";
 
 const realFetch = globalThis.fetch;
@@ -13,6 +19,14 @@ afterEach(() => { globalThis.fetch = realFetch; });
 const metrics = (ticket_revenue) => ({
   ticket_revenue, received: ticket_revenue, surplus: "0", needs_review_amount: "0",
   needs_review_count: 0, pending: 0, paid: 0, expired: 0
+});
+
+test("statistics removes known route prefixes while preserving the destination", () => {
+  assert.equal(formatStatisticsTripName("Trekking Núi Bà Đen"), "Núi Bà Đen");
+  assert.equal(formatStatisticsTripName("Hiking & Cycling Vườn Quốc Gia Cát Tiên"), "Vườn Quốc Gia Cát Tiên");
+  assert.equal(formatStatisticsTripName("TRAIL BUS – Trekking Núi Chứa Chan"), "Núi Chứa Chan");
+  assert.equal(formatStatisticsTripName("Đỉnh Lang Biang - Trekking mùa mây"), "Đỉnh Lang Biang - Trekking mùa mây");
+  assert.equal(formatStatisticsTripName("Trekking"), "Trekking");
 });
 
 test("report periods use Vietnam dates and a same-length previous window", () => {
@@ -95,7 +109,7 @@ test("audit labels cover the server allowlist and changes render from the event"
     "AccountStatusChanged", "DepartureOwnerChanged", "DeparturePriceChanged", "DepartureStatusChanged", "FarePolicyChanged", "InternalAccountCreated", "InternalAccountDeleted",
     "InternalAccountUpdated", "LeaderAccountCreated", "MoneyRecorded", "RoleChanged",
     "SettingChanged", "StockReceiptChanged", "SupplierCreated", "SupplyIssued", "SupplyItemCreated", "SupplyItemUpdated", "SupplyReceived", "SupplyReturned",
-    "TripAvailabilityChanged", "TripCreated", "TripPriceChanged", "VehicleStatusChanged",
+    "TripAvailabilityChanged", "TripCreated", "TripPriceChanged", "TripPromotionChanged", "VehicleStatusChanged", "VoucherChanged",
   ]);
   assert.equal(describeAuditChange({ action: "RoleChanged", event: { action: "RoleChanged", from: "Customer", to: "RouteMgr" } }).summary,
     "Khách hàng → Quản lý tuyến");
@@ -242,4 +256,151 @@ test("watchUnauthorized fires on late 401 after 503 rejects Promise.all and resp
   dStale401.reject(err401);
   await assert.rejects(staleAll, { status: 401 });
   assert.equal(callsD, 0);
+});
+
+test("finance chart formatters, scale ticks, label shortening, and activity normalizers", () => {
+  assert.equal(formatVndCompact("0"), "0 ₫");
+  assert.equal(formatVndCompact("750"), "750 ₫");
+  assert.equal(formatVndCompact("150000"), "150 nghìn");
+  assert.equal(formatVndCompact("75542000"), "75,5 tr");
+  assert.equal(formatVndCompact("333331982"), "333,3 tr");
+  assert.equal(formatVndCompact("1250000000"), "1,3 tỷ");
+  assert.equal(formatVndCompact("-2500000"), "-2,5 tr");
+
+  assert.equal(shortenChartLabel("Cát Tiên", 14), "Cát Tiên");
+  assert.equal(
+    shortenChartLabel("Hành trình chinh phục đỉnh Bù Gia Mập và thác Đắk Mai", 16),
+    "Hành trình…",
+  );
+  assert.equal(shortenChartLabel("SieuDaiKhongCoKhoangTrangNaoHet", 10), "SieuDaiKh…");
+
+  const emptyScale = buildChartScale(["0", "0"]);
+  assert.equal(emptyScale.max, BigInt(0));
+  assert.equal(emptyScale.ticks.length, 1);
+  assert.equal(barHeightPercent("0", emptyScale.max), 0);
+
+  const scale = buildChartScale(["333331982", "500000"]);
+  assert.equal(scale.max, BigInt("333331982"));
+  assert.equal(scale.ticks.length, 3);
+  assert.equal(scale.ticks[2].bottomPercent, 100);
+  assert.equal(barHeightPercent("500000", scale.max), 2);
+  assert.equal(barHeightPercent("333331982", scale.max), 100);
+
+  assert.equal(financeWindowLabel({ year: null, period: "year", columns: [] }), "Ba năm gần nhất");
+  assert.equal(financeWindowLabel({ year: 2026, period: "year", columns: [] }), "Cả năm 2026");
+  assert.equal(financeWindowLabel({ year: 2026, period: "quarter", columns: [] }), "Năm 2026 · Theo quý");
+  assert.equal(
+    financeWindowLabel({
+      year: 2026,
+      period: "month",
+      columns: [
+        { label: "Tháng 10", first_month: 10, last_month: 10 },
+        { label: "Tháng 12", first_month: 12, last_month: 12 },
+      ],
+    }),
+    "Năm 2026 · Tháng 10 – Tháng 12",
+  );
+
+  // Missing 0-count statuses must be filled in explicit priority order without losing extra keys.
+  const receipts = normalizeActivityCounts(
+    [{ status: "Draft", count: 2 }, { status: "Posted", count: 4 }],
+    FINANCE_STOCK_RECEIPT_DEFS,
+  );
+  assert.deepEqual(
+    receipts.map((item) => [item.status, item.count]),
+    [["Pending", 0], ["Returned", 0], ["Draft", 2], ["Posted", 4]],
+  );
+
+  const invoices = normalizeActivityCounts(
+    [{ status: "Expired", count: 3 }, { status: "Custom", count: 1 }],
+    FINANCE_INVOICE_DEFS,
+  );
+  assert.deepEqual(
+    invoices.map((item) => [item.status, item.count]),
+    [["Pending", 0], ["Paid", 0], ["Expired", 3], ["Cancelled", 0], ["Custom", 1]],
+  );
+
+  const checkIns = normalizeActivityCounts([{ status: "CheckedIn", count: 5 }], FINANCE_CHECKIN_DEFS);
+  assert.deepEqual(checkIns.map((item) => [item.status, item.count]), [["Pending", 0], ["CheckedIn", 5], ["Absent", 0]]);
+
+  const payments = normalizePaymentActivity([{ status: "Success", count: 9, amount: "9007199254740993" }]);
+  assert.deepEqual(
+    payments.map((item) => ({ status: item.status, count: item.count, amount: item.amount })),
+    [
+      { status: "NeedsReview", count: 0, amount: "0" },
+      { status: "Success", count: 9, amount: "9007199254740993" },
+    ],
+  );
+});
+
+test("finance Top-N helpers step limits cleanly and forward limit query params", async () => {
+  assert.deepEqual([...FINANCE_TOP_OPTIONS], [5, 10, 20]);
+  assert.equal(nextFinanceLimit(5), 10);
+  assert.equal(nextFinanceLimit(10), 20);
+  assert.equal(nextFinanceLimit(20), 30);
+  assert.equal(nextFinanceLimit(30), 40);
+  assert.equal(nextFinanceLimit(40), 50);
+  assert.equal(nextFinanceLimit(50), null);
+
+  let requestedUrl = "";
+  globalThis.fetch = async (url) => {
+    requestedUrl = String(url);
+    return Response.json({ data: { ok: true } });
+  };
+  await dashboardClient.finance({ year: 2026, group: "trip", period: "quarter", startMonth: 1, months: 3, page: 1, limit: 20 });
+  assert.equal(requestedUrl, "/api/admin/reports/finance?year=2026&group_by=trip&period=quarter&page=1&limit=20");
+
+  assert.equal(DEPARTURE_STATUS_LABELS.Closed, "Đã đóng bán");
+  assert.equal(DEPARTURE_STATUS_LABELS.Confirmed, "Đã xác nhận chạy");
+  assert.match(DEPARTURE_STATUS_LABELS.Cancelled, /Dữ liệu cũ/);
+  assert.equal(VEHICLE_STATUS_LABELS.Maintenance, "Bảo dưỡng");
+  assert.equal(FINANCE_TICKET_DEFS.find((d) => d.status === "Pending")?.label, "Giữ ghế · chờ thanh toán");
+  assert.equal(FINANCE_TICKET_DEFS.find((d) => d.status === "Cancelled")?.label, "Không còn hiệu lực");
+  assert.equal(FINANCE_INVOICE_DEFS.find((d) => d.status === "Cancelled")?.omitIfZero, true);
+  assert.equal(FINANCE_DEPARTURE_DEFS.find((d) => d.status === "Cancelled")?.omitIfZero, true);
+  assert.equal(FINANCE_DEPARTURE_DEFS.find((d) => d.status === "Rescheduled")?.omitIfZero, true);
+});
+
+test("buildAnnualDonutSlices uses the active grouping and expanded limit with exact VND totals", () => {
+  const empty = buildAnnualDonutSlices({ label: "2024", total: "0", other_amount: "0", items: [] }, "trip");
+  assert.equal(empty.slices.length, 0);
+
+  const single = buildAnnualDonutSlices({
+    label: "2025",
+    total: "42000000",
+    other_amount: "0",
+    items: [{ id: 1, label: "Trekking Núi Bà Đen", amount: "42000000" }],
+  }, "trip");
+  assert.equal(single.slices.length, 1);
+  assert.equal(single.slices[0].label, "Núi Bà Đen");
+  assert.equal(single.slices[0].percentLabel, "100%");
+
+  const exactFive = buildAnnualDonutSlices({
+    label: "2026",
+    total: "150",
+    other_amount: "0",
+    items: [1, 2, 3, 4, 5].map((id) => ({ id, label: `Tuyến ${id}`, amount: String(id * 10) })),
+  }, "trip");
+  assert.equal(exactFive.slices.length, 5);
+  assert.equal(sumVnd(exactFive.slices.map((s) => s.amount)), "150");
+
+  const many = buildAnnualDonutSlices({
+    label: "2026",
+    total: "9007199254741999",
+    other_amount: "810",
+    items: [
+      { id: 1, label: "Khách 1", amount: "9007199254740000" },
+      { id: 2, label: "Khách 2", amount: "400" },
+      { id: 3, label: "Khách 3", amount: "300" },
+      { id: 4, label: "Khách 4", amount: "200" },
+      { id: 5, label: "Khách 5", amount: "100" },
+      { id: 6, label: "Khách 6", amount: "99" },
+      { id: 7, label: "Khách 7", amount: "90" },
+    ],
+  }, "customer");
+  assert.equal(many.slices.length, 8);
+  assert.equal(many.slices[7].key, "other");
+  assert.equal(many.slices[7].label, "Các khách hàng khác");
+  assert.equal(many.slices[7].amount, "810");
+  assert.equal(parseVnd(sumVnd(many.slices.map((s) => s.amount))), BigInt("9007199254741999"));
 });

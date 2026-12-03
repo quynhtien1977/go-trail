@@ -1,5 +1,7 @@
 "use client";
 
+import { Pagination } from "@/components/ui/pagination";
+
 import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
 
 import { useState, useEffect, useTransition, useRef } from "react";
@@ -37,8 +39,6 @@ import {
   CheckCircle2,
   X,
   ShieldAlert,
-  ChevronLeft,
-  ChevronRight,
   Check,
   TicketPercent,
 } from "lucide-react";
@@ -472,10 +472,10 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
 
   if (!isManager) {
     return (
-      <div className="p-6 rounded-lg bg-neutral-50 border border-neutral-200/80 text-center space-y-2">
-        <ShieldAlert className="w-8 h-8 text-neutral-400 mx-auto" />
-        <h4 className="text-sm font-bold text-neutral-800">Quyền hạn quản lý tuyến</h4>
-        <p className="text-xs text-neutral-500 max-w-md mx-auto">
+      <div className="p-6 rounded-[8px] bg-[#F3F6FB] border border-[#D8E2EF] text-center space-y-2">
+        <ShieldAlert className="w-8 h-8 text-[#3D4E66] mx-auto" />
+        <h4 className="text-sm font-bold text-[#263449]">Quyền hạn quản lý tuyến</h4>
+        <p className="text-xs text-[#3D4E66] max-w-md mx-auto">
           Tài khoản vai trò {actorRole} có quyền xem danh mục tuyến ở chế độ công khai. Chức năng tạo, sửa, ẩn tuyến và quản lý điểm đón chỉ dành cho Quản lý Tuyến (RouteMgr) và Quản trị viên (Admin).
         </p>
       </div>
@@ -488,15 +488,15 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
     <div className="space-y-6">
       {/* Messages */}
       {actionError && (
-        <div className="p-4 rounded-lg bg-red-50 border border-red-200 text-red-800 text-xs flex items-center justify-between gap-3">
+        <div className="p-4 rounded-[8px] bg-[#FFEBEE] border border-[#C62828]/30 text-[#C62828] text-xs flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+            <AlertCircle className="w-4 h-4 text-[#C62828] shrink-0" />
             <span>{actionError}</span>
           </div>
           <button
             type="button"
             onClick={() => setActionError(null)}
-            className="text-red-500 hover:text-red-700"
+            className="text-[#C62828] hover:opacity-80"
             aria-label="Đóng thông báo lỗi"
           >
             <X className="w-4 h-4" />
@@ -505,15 +505,15 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
       )}
 
       {successMsg && (
-        <div className="p-4 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center justify-between gap-3">
+        <div className="p-4 rounded-[8px] bg-[#E8F5E9] border border-[#C8E6C9] text-[#186734] text-xs flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <CheckCircle2 className="w-4 h-4 text-[#186734] shrink-0" />
             <span>{successMsg}</span>
           </div>
           <button
             type="button"
             onClick={() => setSuccessMsg(null)}
-            className="text-emerald-500 hover:text-emerald-700"
+            className="text-[#186734] hover:opacity-80"
             aria-label="Đóng thông báo thành công"
           >
             <X className="w-4 h-4" />
@@ -524,7 +524,7 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
       {/* Header and Actions */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h3 className="text-lg font-bold text-neutral-900">
+          <h3 className="text-lg font-bold text-[#263449]">
             Tuyến trekking{tripPagination && ` (${totalTripsCount})`}
           </h3>
         </div>
@@ -534,11 +534,11 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
             type="button"
             onClick={() => loadTrips(tripPage)}
             disabled={loading || isPending}
-            className="p-2 rounded-xl border border-neutral-300 hover:bg-neutral-100 text-neutral-700 text-xs font-bold transition-colors disabled:opacity-50"
+            className="p-2 rounded-[6px] border border-[#D8E2EF] bg-white hover:bg-[#E8EEF8] text-[#263449] text-xs font-bold transition-colors disabled:opacity-50"
             title="Làm mới"
             aria-label="Làm mới danh sách tuyến"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+            <RefreshCw className={`w-4 h-4 text-[#2458A6] ${loading ? "animate-spin" : ""}`} />
           </button>
 
           <button
@@ -547,7 +547,7 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
               lastTriggerRef.current = (document.activeElement as HTMLElement) || null;
               setShowCreateModal(true);
             }}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#FEBB02] hover:bg-[#e5a800] text-black font-bold text-xs shadow-sm transition-all"
+            className="inline-flex min-h-9 items-center gap-1.5 px-4 py-2 rounded-[6px] bg-[#FEBB02] hover:bg-[#e5a800] text-black font-bold text-xs transition-colors"
           >
             <Plus className="w-4 h-4" /> Thêm tuyến mới
           </button>
@@ -555,10 +555,10 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
       </div>
 
       {/* Trips Table Container */}
-      <div className="rounded-lg border border-neutral-200/90 bg-white shadow-sm overflow-hidden">
+      <div className="rounded-[8px] border border-[#D8E2EF] bg-white overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-neutral-50 border-b border-neutral-200 font-bold text-neutral-500">
+            <thead className="border-b border-[#163669] bg-[#1A4280] font-semibold text-white">
               <tr>
                 <th className="py-3 px-4">ID</th>
                 <th className="py-3 px-4">Tên tuyến</th>
@@ -570,14 +570,14 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
                 <th className="py-3 px-4 text-right">Thao tác</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-neutral-200/70">
+            <tbody className="divide-y divide-[#E8EEF8]">
               {/* F06: Dedicated Loading State */}
               {loading ? (
                 <tr>
                   <td colSpan={8} className="py-14 text-center">
                     <div className="flex flex-col items-center justify-center gap-3">
                       <RefreshCw className="w-6 h-6 animate-spin text-[#FEBB02]" />
-                      <span className="text-xs font-bold text-neutral-600">Đang tải danh sách tuyến trekking...</span>
+                      <span className="text-xs font-bold text-[#3D4E66]">Đang tải danh sách tuyến trekking...</span>
                     </div>
                   </td>
                 </tr>
@@ -586,13 +586,13 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
                 <tr>
                   <td colSpan={8} className="py-12 text-center">
                     <div className="flex flex-col items-center justify-center gap-2 max-w-sm mx-auto">
-                      <AlertCircle className="w-8 h-8 text-red-500" />
-                      <span className="text-sm font-bold text-red-900">Không thể tải danh mục tuyến</span>
-                      <p className="text-xs text-neutral-500">{actionError}</p>
+                      <AlertCircle className="w-8 h-8 text-[#C62828]" />
+                      <span className="text-sm font-bold text-[#C62828]">Không thể tải danh mục tuyến</span>
+                      <p className="text-xs text-[#3D4E66]">{actionError}</p>
                       <button
                         type="button"
                         onClick={() => loadTrips(tripPage)}
-                        className="mt-2 px-4 py-1.5 rounded-xl bg-neutral-900 text-white text-xs font-bold hover:bg-neutral-800 transition-colors"
+                        className="mt-2 px-4 py-1.5 rounded-[6px] bg-[#2458A6] text-white text-xs font-bold hover:bg-[#1A4280] transition-colors"
                       >
                         Thử lại
                       </button>
@@ -604,15 +604,15 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
                 <tr>
                   <td colSpan={8} className="py-14 text-center">
                     <div className="flex flex-col items-center justify-center gap-2.5 max-w-sm mx-auto">
-                      <Bus className="w-10 h-10 text-neutral-300" />
-                      <span className="text-sm font-bold text-neutral-800">Chưa có tuyến trekking nào</span>
-                      <p className="text-xs text-neutral-500">
+                      <Bus className="w-10 h-10 text-[#3D4E66]/60" />
+                      <span className="text-sm font-bold text-[#263449]">Chưa có tuyến trekking nào</span>
+                      <p className="text-xs text-[#3D4E66]">
                         Hệ thống chưa có tuyến dã ngoại nào được kích hoạt. Hãy tạo tuyến đầu tiên để bắt đầu vận hành.
                       </p>
                       <button
                         type="button"
                         onClick={() => setShowCreateModal(true)}
-                        className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#FEBB02] hover:bg-[#e5a800] text-black font-bold text-xs shadow-sm transition-all"
+                        className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-[6px] bg-[#FEBB02] hover:bg-[#e5a800] text-black font-bold text-xs transition-colors"
                       >
                         <Plus className="w-4 h-4" /> Thêm tuyến mới
                       </button>
@@ -622,31 +622,31 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
               ) : (
                 /* Normal Rows */
                 trips.map((trip) => (
-                  <tr key={trip.trip_id} className={recordRowClass} onClick={openRecordFromRow}>
-                    <td className="py-3 px-4 font-mono font-bold text-neutral-600">#{trip.trip_id}</td>
-                    <td className="py-3 px-4 font-bold text-neutral-900 max-w-xs truncate">
+                  <tr key={trip.trip_id} className={`bg-white even:bg-[#F7FAFE] hover:bg-[#EEF4FC] ${recordRowClass}`} onClick={openRecordFromRow}>
+                    <td className="py-3 px-4 font-mono font-bold text-[#3D4E66]">#{trip.trip_id}</td>
+                    <td className="py-3 px-4 font-bold text-[#263449] max-w-xs truncate">
                       <Link
                         href={`/trips/${trip.trip_id}`}
-                        className="hover:text-[#186734] hover:underline"
+                        className="text-[#2458A6] hover:text-[#1A4280] hover:underline"
                         target="_blank"
                       >
                         {trip.name}
                       </Link>
                     </td>
-                    <td className="py-3 px-4 text-neutral-700">{trip.city}</td>
-                    <td className="py-3 px-4 text-neutral-700">{parseFloat(trip.length_km)} km</td>
-                    <td className="py-3 px-4 text-neutral-700">
+                    <td className="py-3 px-4 text-[#263449]">{trip.city}</td>
+                    <td className="py-3 px-4 tabular-nums text-[#263449]">{parseFloat(trip.length_km)} km</td>
+                    <td className="py-3 px-4 tabular-nums text-[#263449]">
                       {trip.peak_height_m !== null ? `${trip.peak_height_m} m` : "Chưa có dữ liệu"}
                     </td>
-                    <td className="py-3 px-4 font-bold text-neutral-900">{formatVnd(trip.base_price)}</td>
+                    <td className="py-3 px-4 font-bold tabular-nums text-[#263449]">{formatVnd(trip.base_price)}</td>
                     <td className="py-3 px-4">
                       {trip.is_active ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" /> Đang mở
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[5px] bg-[#E8F5E9] text-[#186734] text-xs font-semibold">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#186734]" /> Đang mở
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-neutral-200 text-neutral-700 text-[11px] font-bold">
-                          <span className="w-1.5 h-1.5 rounded-full bg-neutral-500" /> Tạm ẩn
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[5px] bg-[#F5F5F5] text-[#616161] text-xs font-semibold">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#616161]" /> Tạm ẩn
                         </span>
                       )}
                     </td>
@@ -656,11 +656,11 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
                           type="button"
                           data-record
                           onClick={() => handleOpenPickups(trip)}
-                          className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-[5px] border border-neutral-200 px-2 text-xs font-semibold text-neutral-700 transition-colors hover:bg-neutral-100"
+                          className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-[6px] border border-[#D8E2EF] bg-white px-2.5 text-xs font-semibold text-[#263449] transition-colors hover:bg-[#E8EEF8]"
                           title="Quản lý điểm đón"
                           aria-label={`Quản lý điểm đón tuyến ${trip.name}`}
                         >
-                          <Bus aria-hidden="true" className="size-3.5" /> Điểm đón
+                          <Bus aria-hidden="true" className="size-3.5 text-[#2458A6]" /> Điểm đón
                         </button>
 
                         <button
@@ -669,7 +669,7 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
                             lastTriggerRef.current = (document.activeElement as HTMLElement) || null;
                             setEditingTrip(trip);
                           }}
-                          className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-[5px] border border-neutral-200 px-2 text-xs font-semibold text-neutral-700 transition-colors hover:bg-neutral-100"
+                          className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-[6px] border border-[#D8E2EF] bg-white px-2.5 text-xs font-semibold text-[#263449] transition-colors hover:bg-[#E8EEF8]"
                           title="Sửa tuyến"
                           aria-label={`Sửa tuyến ${trip.name}`}
                         >
@@ -686,10 +686,10 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
                           type="button"
                           onClick={() => handleToggleTripActive(trip)}
                           disabled={isPending}
-                          className={`inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-[5px] border px-2 text-xs font-semibold transition-colors ${
+                          className={`inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-[6px] border px-2.5 text-xs font-semibold transition-colors ${
                             trip.is_active
-                              ? "border-amber-200 text-amber-700 hover:bg-amber-50"
-                              : "border-emerald-200 text-emerald-700 hover:bg-emerald-50"
+                              ? "border-[#E6C775] bg-white text-[#8A5A00] hover:bg-[#FFF8E1]"
+                              : "border-[#C8E6C9] bg-white text-[#186734] hover:bg-[#E8F5E9]"
                           }`}
                           title={trip.is_active ? "Tạm ẩn tuyến" : "Mở lại tuyến"}
                           aria-label={trip.is_active ? `Tạm ẩn tuyến ${trip.name}` : `Mở lại tuyến ${trip.name}`}
@@ -706,64 +706,8 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
           </table>
         </div>
 
-        {/* F03: Trips Pagination Controls */}
-        {tripPagination && tripPagination.totalPages > 1 && (
-          <div className="p-3.5 px-4 bg-neutral-50/80 border-t border-neutral-200 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-neutral-600">
-            <div>
-              Hiển thị{" "}
-              <span className="font-bold text-neutral-900">
-                {(tripPage - 1) * tripPageSize + 1}
-              </span>{" "}
-              –{" "}
-              <span className="font-bold text-neutral-900">
-                {Math.min(tripPage * tripPageSize, tripPagination.totalItems)}
-              </span>{" "}
-              trong tổng số{" "}
-              <span className="font-bold text-neutral-900">{tripPagination.totalItems}</span> tuyến
-              (Trang {tripPagination.page} / {tripPagination.totalPages})
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => loadTrips(tripPage - 1)}
-                disabled={tripPage <= 1 || loading}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-100 font-bold text-neutral-700 disabled:opacity-40 disabled:pointer-events-none transition-colors"
-                aria-label="Trang trước"
-              >
-                <ChevronLeft className="w-3.5 h-3.5" /> Trước
-              </button>
-
-              <div className="flex items-center gap-1 px-1">
-                {Array.from({ length: tripPagination.totalPages }, (_, i) => i + 1).map((p) => (
-                  <button
-                    key={p}
-                    type="button"
-                    onClick={() => loadTrips(p)}
-                    disabled={loading}
-                    className={`w-7 h-7 rounded-lg text-xs font-bold transition-all ${
-                      tripPage === p
-                        ? "bg-[#FEBB02] text-black shadow-xs font-bold"
-                        : "bg-white border border-neutral-200 text-neutral-700 hover:bg-neutral-100"
-                    }`}
-                  >
-                    {p}
-                  </button>
-                ))}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => loadTrips(tripPage + 1)}
-                disabled={tripPage >= tripPagination.totalPages || loading}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-100 font-bold text-neutral-700 disabled:opacity-40 disabled:pointer-events-none transition-colors"
-                aria-label="Trang sau"
-              >
-                Sau <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-        )}
+        {tripPagination && <Pagination label="Phân trang tuyến" noun="tuyến" {...tripPagination}
+          onChange={loadTrips} disabled={loading} />}
       </div>
 
       {/* CREATE MODAL */}
@@ -813,20 +757,20 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
           ref={pickupsDialogRef}
           className="fixed inset-0 z-[999999] flex justify-end bg-black/50 animate-in fade-in duration-150"
         >
-          <div className="h-dvh w-full max-w-xl space-y-4 overflow-y-auto overscroll-contain border-l border-neutral-200 bg-white px-4 pb-6 shadow-lg sm:px-6">
-            <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-neutral-200 bg-white py-4">
+          <div className="h-dvh w-full max-w-xl space-y-4 overflow-y-auto overscroll-contain border-l border-[#D8E2EF] bg-white px-4 pb-6 sm:px-6">
+            <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-[#D8E2EF] bg-white py-4">
               <div>
-                <h4 id="pickups-drawer-title" className="font-bold text-base text-neutral-900">
+                <h4 id="pickups-drawer-title" className="font-bold text-base text-[#263449]">
                   Điểm đón xe bus: {selectedTripPickups.name}
                 </h4>
-                <p className="text-xs text-neutral-500">Quản lý danh sách các điểm đón khách cố định của tuyến</p>
+                <p className="text-xs text-[#3D4E66]">Quản lý danh sách các điểm đón khách cố định của tuyến</p>
               </div>
               <button
                 type="button"
                 autoFocus
                 ref={pickupsCloseBtnRef}
                 onClick={handleClosePickups}
-                className="inline-flex size-11 shrink-0 items-center justify-center rounded-md border border-neutral-200 text-neutral-600 hover:text-neutral-900 transition-colors focus:ring-2 focus:ring-[#FEBB02] focus:outline-none"
+                className="inline-flex size-11 shrink-0 items-center justify-center rounded-[6px] border border-[#D8E2EF] bg-white text-[#3D4E66] hover:bg-[#E8EEF8] hover:text-[#263449] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2458A6]"
                 aria-label="Đóng cửa sổ điểm đón"
               >
                 <X className="w-5 h-5" />
@@ -835,15 +779,15 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
 
             {/* F02: Drawer-specific Action Alerts */}
             {pickupActionError && (
-              <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs flex items-center justify-between gap-2 animate-in fade-in">
+              <div className="p-3.5 rounded-[8px] bg-[#FFEBEE] border border-[#C62828]/30 text-[#C62828] text-xs flex items-center justify-between gap-2 animate-in fade-in">
                 <div className="flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+                  <AlertCircle className="w-4 h-4 text-[#C62828] shrink-0" />
                   <span>{pickupActionError}</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setPickupActionError(null)}
-                  className="text-red-500 hover:text-red-700"
+                  className="text-[#C62828] hover:opacity-80"
                   aria-label="Đóng thông báo lỗi điểm đón"
                 >
                   <X className="w-4 h-4" />
@@ -852,15 +796,15 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
             )}
 
             {pickupActionSuccess && (
-              <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center justify-between gap-2 animate-in fade-in">
+              <div className="p-3.5 rounded-[8px] bg-[#E8F5E9] border border-[#C8E6C9] text-[#186734] text-xs flex items-center justify-between gap-2 animate-in fade-in">
                 <div className="flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <CheckCircle2 className="w-4 h-4 text-[#186734] shrink-0" />
                   <span>{pickupActionSuccess}</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setPickupActionSuccess(null)}
-                  className="text-emerald-500 hover:text-emerald-700"
+                  className="text-[#186734] hover:opacity-80"
                   aria-label="Đóng thông báo thành công"
                 >
                   <X className="w-4 h-4" />
@@ -871,11 +815,11 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
             {/* Existing Pickups List (F01, F03, F04, R1) */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-neutral-700">
+                <span className="text-xs font-bold text-[#263449]">
                   Danh sách điểm đón ({pickupPagination?.totalItems ?? pickups.length}):
                 </span>
                 {loadingPickups && (
-                  <span className="text-[11px] text-neutral-400 flex items-center gap-1 font-medium">
+                  <span className="text-xs text-[#3D4E66] flex items-center gap-1 font-medium">
                     <RefreshCw className="w-3 h-3 animate-spin" /> Đang cập nhật
                   </span>
                 )}
@@ -883,23 +827,23 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
 
               {/* F01: Error state with retry inside drawer */}
               {pickupFetchError ? (
-                <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-center space-y-2">
-                  <p className="text-xs text-red-800 font-semibold">{pickupFetchError}</p>
+                <div className="p-4 rounded-[8px] bg-[#FFEBEE] border border-[#C62828]/30 text-center space-y-2">
+                  <p className="text-xs text-[#C62828] font-semibold">{pickupFetchError}</p>
                   <button
                     type="button"
                     onClick={() => loadPickupsForTrip(selectedTripPickups.trip_id, pickupPage)}
-                    className="px-3 py-1 bg-red-800 text-white rounded-lg text-xs font-bold hover:bg-red-900 transition-colors"
+                    className="px-3 py-1 bg-[#C62828] text-white rounded-[6px] text-xs font-bold hover:bg-[#A61F1F] transition-colors"
                   >
                     Thử tải lại
                   </button>
                 </div>
               ) : loadingPickups && pickups.length === 0 ? (
-                <div className="text-xs text-neutral-500 text-center py-6 bg-neutral-50 rounded-xl">
+                <div className="text-xs text-[#3D4E66] text-center py-6 bg-[#F3F6FB] rounded-[8px]">
                   <RefreshCw className="w-4 h-4 animate-spin text-[#FEBB02] mx-auto mb-1.5" />
                   Đang tải danh sách điểm đón...
                 </div>
               ) : pickups.length === 0 ? (
-                <div className="text-xs text-neutral-500 text-center py-5 bg-neutral-50 rounded-xl border border-dashed border-neutral-300">
+                <div className="text-xs text-[#3D4E66] text-center py-5 bg-[#F3F6FB] rounded-[8px] border border-dashed border-[#B8C7DC]">
                   Chưa có điểm đón nào cho tuyến này. Thêm điểm đón mới bên dưới.
                 </div>
               ) : (
@@ -910,23 +854,23 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
                     return (
                       <div
                         key={p.pickup_id}
-                        className={`p-3 rounded-xl border transition-all text-xs ${
+                        className={`p-3 rounded-[8px] border transition-colors text-xs ${
                           isEditing
-                            ? "bg-amber-50/70 border-amber-300"
-                            : "bg-neutral-50 border-neutral-200 hover:border-neutral-300"
+                            ? "bg-[#E8EEF8]/70 border-[#2458A6]"
+                            : "bg-[#F3F6FB]/75 border-[#D8E2EF] hover:border-[#B8C7DC]"
                         }`}
                       >
                         {isEditing ? (
                           /* F04: Inline Edit Form */
                           <div className="space-y-2.5">
-                            <div className="font-bold text-neutral-900 text-xs">Sửa điểm đón #{p.pickup_id}</div>
+                            <div className="font-bold text-[#263449] text-xs">Sửa điểm đón #{p.pickup_id}</div>
                             <input
                               type="text"
                               value={editPickupName}
                               onChange={(e) => setEditPickupName(e.target.value)}
                               placeholder="Tên điểm đón"
                               aria-label="Tên điểm đón"
-                              className="w-full px-2.5 py-1.5 rounded-lg border border-neutral-300 text-xs bg-white focus:ring-1 focus:ring-[#FEBB02]"
+                              className="w-full px-2.5 py-1.5 rounded-[6px] border border-[#D8E2EF] text-xs text-[#263449] bg-white focus-visible:outline-2 focus-visible:outline-[#2458A6]"
                               required
                             />
                             <input
@@ -935,7 +879,7 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
                               onChange={(e) => setEditPickupAddress(e.target.value)}
                               placeholder="Địa chỉ cụ thể"
                               aria-label="Địa chỉ cụ thể"
-                              className="w-full px-2.5 py-1.5 rounded-lg border border-neutral-300 text-xs bg-white focus:ring-1 focus:ring-[#FEBB02]"
+                              className="w-full px-2.5 py-1.5 rounded-[6px] border border-[#D8E2EF] text-xs text-[#263449] bg-white focus-visible:outline-2 focus-visible:outline-[#2458A6]"
                               required
                             />
                             <div className="flex items-center justify-end gap-2 pt-1">
@@ -943,7 +887,7 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
                                 type="button"
                                 onClick={handleCancelEditPickup}
                                 disabled={submittingPickup}
-                                className="px-2.5 py-1 rounded-lg border border-neutral-300 text-neutral-600 hover:bg-neutral-100 text-xs font-bold"
+                                className="px-2.5 py-1 rounded-[6px] border border-[#D8E2EF] bg-white text-[#263449] hover:bg-[#E8EEF8] text-xs font-bold"
                               >
                                 Hủy
                               </button>
@@ -951,7 +895,7 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
                                 type="button"
                                 onClick={() => handleSaveEditPickup(p.pickup_id)}
                                 disabled={submittingPickup || !editPickupName.trim() || !editPickupAddress.trim()}
-                                className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-black text-white hover:bg-neutral-800 text-xs font-bold disabled:opacity-50"
+                                className="inline-flex items-center gap-1 px-3 py-1 rounded-[6px] bg-[#2458A6] text-white hover:bg-[#1A4280] text-xs font-bold disabled:opacity-50"
                               >
                                 <Check className="w-3.5 h-3.5" /> Lưu
                               </button>
@@ -961,15 +905,15 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
                           /* View Mode */
                           <div className="flex items-center justify-between gap-3">
                             <div className="space-y-0.5 flex-1 min-w-0">
-                              <div className="font-bold text-neutral-900 flex items-center gap-1.5 truncate">
+                              <div className="font-bold text-[#263449] flex items-center gap-1.5 truncate">
                                 <span>{p.name}</span>
                                 {!p.is_active && (
-                                  <span className="text-[10px] px-1.5 py-0.2 rounded bg-neutral-200 text-neutral-600 font-bold shrink-0">
+                                  <span className="text-xs px-1.5 py-0.5 rounded-[5px] bg-[#F5F5F5] text-[#616161] font-semibold shrink-0">
                                     Ẩn
                                   </span>
                                 )}
                               </div>
-                              <div className="text-neutral-500 text-[11px] truncate">{p.address}</div>
+                              <div className="text-[#3D4E66] text-xs truncate">{p.address}</div>
                             </div>
 
                             <div className="flex items-center gap-1 shrink-0">
@@ -978,7 +922,7 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
                                 type="button"
                                 onClick={() => handleStartEditPickup(p)}
                                 disabled={submittingPickup}
-                                className="p-1 rounded-md text-neutral-500 hover:text-neutral-900 hover:bg-neutral-200/70 transition-colors"
+                                className="p-1.5 rounded-[6px] text-[#3D4E66] hover:text-[#2458A6] hover:bg-[#E8EEF8] transition-colors"
                                 title="Sửa thông tin điểm đón"
                                 aria-label={`Sửa điểm đón ${p.name}`}
                               >
@@ -990,10 +934,10 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
                                 type="button"
                                 onClick={() => handleTogglePickupActive(p)}
                                 disabled={submittingPickup}
-                                className={`p-1 rounded-md transition-colors ${
+                                className={`p-1.5 rounded-[6px] transition-colors ${
                                   p.is_active
-                                    ? "text-amber-700 hover:bg-amber-100"
-                                    : "text-emerald-700 hover:bg-emerald-100"
+                                    ? "text-[#8A5A00] hover:bg-[#FFF8E1]"
+                                    : "text-[#186734] hover:bg-[#E8F5E9]"
                                 }`}
                                 title={p.is_active ? `Tạm ẩn điểm đón ${p.name}` : `Mở lại điểm đón ${p.name}`}
                                 aria-label={p.is_active ? `Tạm ẩn điểm đón ${p.name}` : `Mở lại điểm đón ${p.name}`}
@@ -1009,39 +953,15 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
                 </div>
               )}
 
-              {/* F03: Pickups Pagination Controls */}
-              {pickupPagination && pickupPagination.totalPages > 1 && (
-                <div className="pt-2 flex items-center justify-between border-t border-neutral-200 text-xs text-neutral-600">
-                  <span>
-                    Trang {pickupPage} / {pickupPagination.totalPages}
-                  </span>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => loadPickupsForTrip(selectedTripPickups.trip_id, pickupPage - 1)}
-                      disabled={pickupPage <= 1 || loadingPickups}
-                      className="px-2.5 py-1 rounded-md border border-neutral-300 bg-white hover:bg-neutral-100 font-bold disabled:opacity-40"
-                    >
-                      Trước
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => loadPickupsForTrip(selectedTripPickups.trip_id, pickupPage + 1)}
-                      disabled={pickupPage >= pickupPagination.totalPages || loadingPickups}
-                      className="px-2.5 py-1 rounded-md border border-neutral-300 bg-white hover:bg-neutral-100 font-bold disabled:opacity-40"
-                    >
-                      Sau
-                    </button>
-                  </div>
-                </div>
-              )}
+              {pickupPagination && <Pagination label="Phân trang điểm đón" noun="điểm đón" {...pickupPagination}
+                onChange={page => loadPickupsForTrip(selectedTripPickups.trip_id, page)} disabled={loadingPickups} />}
             </div>
 
             {/* Add Pickup Form */}
-            <form onSubmit={handleCreatePickup} className="p-4 rounded-lg bg-neutral-50 border border-neutral-200 space-y-3">
-              <span className="text-xs font-bold text-neutral-800 block">Thêm điểm đón mới:</span>
+            <form onSubmit={handleCreatePickup} className="p-4 rounded-[8px] bg-[#F3F6FB] border border-[#D8E2EF] space-y-3">
+              <span className="text-xs font-bold text-[#263449] block">Thêm điểm đón mới:</span>
               <div className="space-y-1">
-                <label htmlFor="new-pickup-name" className="text-[11px] font-bold text-neutral-600">
+                <label htmlFor="new-pickup-name" className="text-xs font-semibold text-[#3D4E66]">
                   Tên điểm đón *
                 </label>
                 <input
@@ -1050,12 +970,12 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
                   value={newPickupName}
                   onChange={(e) => setNewPickupName(e.target.value)}
                   placeholder="VD: Cây xăng Comeco Hàng Xanh"
-                  className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs bg-white focus:ring-1 focus:ring-[#FEBB02]"
+                  className="w-full px-3 py-2 rounded-[6px] border border-[#D8E2EF] text-xs text-[#263449] bg-white focus-visible:outline-2 focus-visible:outline-[#2458A6]"
                   required
                 />
               </div>
               <div className="space-y-1">
-                <label htmlFor="new-pickup-address" className="text-[11px] font-bold text-neutral-600">
+                <label htmlFor="new-pickup-address" className="text-xs font-semibold text-[#3D4E66]">
                   Địa chỉ cụ thể *
                 </label>
                 <input
@@ -1064,7 +984,7 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
                   value={newPickupAddress}
                   onChange={(e) => setNewPickupAddress(e.target.value)}
                   placeholder="VD: 178 Điện Biên Phủ, P. 21, Q. Bình Thạnh, TP.HCM"
-                  className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs bg-white focus:ring-1 focus:ring-[#FEBB02]"
+                  className="w-full px-3 py-2 rounded-[6px] border border-[#D8E2EF] text-xs text-[#263449] bg-white focus-visible:outline-2 focus-visible:outline-[#2458A6]"
                   required
                 />
               </div>
@@ -1072,7 +992,7 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
                 <button
                   type="submit"
                   disabled={submittingPickup || !newPickupName.trim() || !newPickupAddress.trim()}
-                  className="px-4 py-2 rounded-xl bg-black text-white hover:bg-neutral-800 text-xs font-bold disabled:opacity-50 transition-colors"
+                  className="px-4 py-2 rounded-[6px] bg-[#2458A6] text-white hover:bg-[#1A4280] text-xs font-bold disabled:opacity-50 transition-colors"
                 >
                   {submittingPickup ? "Đang lưu..." : "Thêm điểm đón"}
                 </button>
@@ -1096,12 +1016,12 @@ function TripDifficultyField({ id, value, onChange }: {
 }) {
   return (
     <div className="space-y-1">
-      <label htmlFor={id} className="font-bold text-neutral-800">Cấp độ khó</label>
+      <label htmlFor={id} className="font-bold text-[#263449]">Cấp độ khó</label>
       <select
         id={id}
         value={value ?? ""}
         onChange={(e) => onChange(tripDifficultyLevelSchema.safeParse(e.target.value).data ?? null)}
-        className="w-full px-3 py-2 rounded-lg border border-neutral-300"
+        className="w-full px-3 py-2 rounded-[6px] border border-[#D8E2EF] bg-white text-[#263449]"
       >
         <option value="">Chưa xác minh</option>
         {tripDifficultyLevels.map((level) => <option key={level} value={level}>Cấp độ {level}/5</option>)}
@@ -1113,16 +1033,16 @@ function TripDifficultyField({ id, value, onChange }: {
 function TripTagsField({ id, value, onChange }: { id: string; value: string; onChange: (value: string) => void }) {
   return (
     <div className="space-y-1">
-      <label htmlFor={id} className="font-bold text-neutral-800">Nhãn tuyến (tùy chọn)</label>
+      <label htmlFor={id} className="font-bold text-[#263449]">Nhãn tuyến (tùy chọn)</label>
       <textarea
         id={id}
         aria-describedby={`${id}-hint`}
         rows={3}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full px-3 py-2 rounded-lg border border-neutral-300"
+        className="w-full px-3 py-2 rounded-[6px] border border-[#D8E2EF] bg-white text-[#263449]"
       />
-      <p id={`${id}-hint`} className="text-xs text-neutral-600">
+      <p id={`${id}-hint`} className="text-xs text-[#3D4E66]">
         Mỗi dòng một nhãn. Tối đa {tripTagLimits.count} nhãn, {tripTagLimits.length} ký tự mỗi nhãn.
       </p>
     </div>
@@ -1244,20 +1164,20 @@ function CreateTripModal({ onClose, onSuccess }: { onClose: () => void; onSucces
       aria-labelledby="create-trip-modal-title"
       className="fixed inset-0 z-[999999] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-150"
     >
-      <div className="bg-white rounded-lg max-w-2xl w-full p-6 sm:p-8 space-y-6 shadow-2xl border border-neutral-200 max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between border-b border-neutral-200 pb-4">
+      <div className="bg-white rounded-[8px] max-w-2xl w-full p-6 sm:p-8 space-y-6 border border-[#D8E2EF] max-h-[90vh] overflow-y-auto">
+        <div className="flex items-center justify-between border-b border-[#D8E2EF] pb-4">
           <div>
-            <h4 id="create-trip-modal-title" className="font-bold text-base text-neutral-900">
+            <h4 id="create-trip-modal-title" className="font-bold text-base text-[#263449]">
               Tạo mới Tuyến Trekking
             </h4>
-            <p className="text-xs text-neutral-500">Nhập đầy đủ thông tin kỹ thuật và nội dung hành trình</p>
+            <p className="text-xs text-[#3D4E66]">Nhập đầy đủ thông tin kỹ thuật và nội dung hành trình</p>
           </div>
           <button
             type="button"
             autoFocus
             ref={closeBtnRef}
             onClick={onClose}
-            className="text-neutral-400 hover:text-neutral-700 p-1 rounded-lg transition-colors focus:ring-2 focus:ring-[#FEBB02] focus:outline-none"
+            className="text-[#3D4E66] hover:text-[#263449] p-1 rounded-[6px] transition-colors focus-visible:outline-2 focus-visible:outline-[#2458A6]"
             aria-label="Đóng biểu mẫu"
           >
             <X className="w-5 h-5" />
@@ -1265,16 +1185,16 @@ function CreateTripModal({ onClose, onSuccess }: { onClose: () => void; onSucces
         </div>
 
         {error && (
-          <div className="p-3.5 rounded-xl bg-red-50 text-red-800 text-xs border border-red-200 flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+          <div className="p-3.5 rounded-[8px] bg-[#FFEBEE] text-[#C62828] text-xs border border-[#C62828]/30 flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-[#C62828] shrink-0" />
             <span>{error}</span>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+        <form onSubmit={handleSubmit} className="space-y-4 text-xs text-[#263449]">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1">
-              <label htmlFor="create-trip-name" className="font-bold text-neutral-800">
+              <label htmlFor="create-trip-name" className="font-bold text-[#263449]">
                 Tên tuyến *
               </label>
               <input
@@ -1284,12 +1204,12 @@ function CreateTripModal({ onClose, onSuccess }: { onClose: () => void; onSucces
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
                 placeholder="VD: Trail Bus – Núi Bà Đen"
-                className="w-full px-3 py-2 rounded-lg border border-neutral-300"
+                className="w-full px-3 py-2 rounded-[6px] border border-[#D8E2EF]"
               />
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="create-location-name" className="font-bold text-neutral-800">
+              <label htmlFor="create-location-name" className="font-bold text-[#263449]">
                 Địa danh *
               </label>
               <input
@@ -1299,12 +1219,12 @@ function CreateTripModal({ onClose, onSuccess }: { onClose: () => void; onSucces
                 value={form.location_name}
                 onChange={(e) => setForm({ ...form, location_name: e.target.value })}
                 placeholder="VD: Cột Điện - Đỉnh Bà Đen"
-                className="w-full px-3 py-2 rounded-lg border border-neutral-300"
+                className="w-full px-3 py-2 rounded-[6px] border border-[#D8E2EF]"
               />
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="create-city" className="font-bold text-neutral-800">
+              <label htmlFor="create-city" className="font-bold text-[#263449]">
                 Tỉnh / Thành phố *
               </label>
               <input
@@ -1314,12 +1234,12 @@ function CreateTripModal({ onClose, onSuccess }: { onClose: () => void; onSucces
                 value={form.city}
                 onChange={(e) => setForm({ ...form, city: e.target.value })}
                 placeholder="VD: Tây Ninh"
-                className="w-full px-3 py-2 rounded-lg border border-neutral-300"
+                className="w-full px-3 py-2 rounded-[6px] border border-[#D8E2EF]"
               />
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="create-district" className="font-bold text-neutral-800">
+              <label htmlFor="create-district" className="font-bold text-[#263449]">
                 Quận / Huyện
               </label>
               <input
@@ -1328,12 +1248,12 @@ function CreateTripModal({ onClose, onSuccess }: { onClose: () => void; onSucces
                 value={form.district || ""}
                 onChange={(e) => setForm({ ...form, district: e.target.value })}
                 placeholder="VD: Thành phố Tây Ninh"
-                className="w-full px-3 py-2 rounded-lg border border-neutral-300"
+                className="w-full px-3 py-2 rounded-[6px] border border-[#D8E2EF]"
               />
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="create-length-km" className="font-bold text-neutral-800">
+              <label htmlFor="create-length-km" className="font-bold text-[#263449]">
                 Cự ly quãng đường (km) *
               </label>
               <input
@@ -1343,12 +1263,12 @@ function CreateTripModal({ onClose, onSuccess }: { onClose: () => void; onSucces
                 value={form.length_km}
                 onChange={(e) => setForm({ ...form, length_km: e.target.value })}
                 placeholder="VD: 11.50"
-                className="w-full px-3 py-2 rounded-lg border border-neutral-300 font-mono"
+                className="w-full px-3 py-2 rounded-[6px] border border-[#D8E2EF] font-mono"
               />
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="create-peak-height" className="font-bold text-neutral-800">
+              <label htmlFor="create-peak-height" className="font-bold text-[#263449]">
                 Độ cao đỉnh (m)
               </label>
               <input
@@ -1362,7 +1282,7 @@ function CreateTripModal({ onClose, onSuccess }: { onClose: () => void; onSucces
                   })
                 }
                 placeholder="VD: 986"
-                className="w-full px-3 py-2 rounded-lg border border-neutral-300 font-mono"
+                className="w-full px-3 py-2 rounded-[6px] border border-[#D8E2EF] font-mono"
               />
             </div>
 
@@ -1373,7 +1293,7 @@ function CreateTripModal({ onClose, onSuccess }: { onClose: () => void; onSucces
             />
 
             <div className="space-y-1">
-              <label htmlFor="create-base-price" className="font-bold text-neutral-800">
+              <label htmlFor="create-base-price" className="font-bold text-[#263449]">
                 Giá vé cơ sở (VND) *
               </label>
               <input
@@ -1383,7 +1303,7 @@ function CreateTripModal({ onClose, onSuccess }: { onClose: () => void; onSucces
                 value={form.base_price}
                 onChange={(e) => setForm({ ...form, base_price: e.target.value })}
                 placeholder="VD: 650000"
-                className="w-full px-3 py-2 rounded-lg border border-neutral-300 font-mono font-bold"
+                className="w-full px-3 py-2 rounded-[6px] border border-[#D8E2EF] font-mono font-bold"
               />
             </div>
           </div>
@@ -1391,7 +1311,7 @@ function CreateTripModal({ onClose, onSuccess }: { onClose: () => void; onSucces
           <TripTagsField id="create-tags" value={tagDraft} onChange={setTagDraft} />
           <TripCoverField id="create-trip-cover" file={cover} onChange={setCover} disabled={submitting} />
           <div className="space-y-1">
-            <label htmlFor="create-description" className="font-bold text-neutral-800">
+            <label htmlFor="create-description" className="font-bold text-[#263449]">
               Mô tả cung đường dã ngoại *
             </label>
             <textarea
@@ -1401,12 +1321,12 @@ function CreateTripModal({ onClose, onSuccess }: { onClose: () => void; onSucces
               value={form.description}
               onChange={(e) => setForm({ ...form, description: e.target.value })}
               placeholder="Chi tiết về thảm thực vật, đặc điểm cung đường, chuẩn bị thể lực..."
-              className="w-full px-3 py-2 rounded-lg border border-neutral-300 font-sans"
+              className="w-full px-3 py-2 rounded-[6px] border border-[#D8E2EF] font-sans"
             />
           </div>
 
           <div className="space-y-1">
-            <label htmlFor="create-schedule-content" className="font-bold text-neutral-800">
+            <label htmlFor="create-schedule-content" className="font-bold text-[#263449]">
               Lịch trình dự kiến (Schedule Content) *
             </label>
             <textarea
@@ -1416,22 +1336,22 @@ function CreateTripModal({ onClose, onSuccess }: { onClose: () => void; onSucces
               value={form.schedule_content}
               onChange={(e) => setForm({ ...form, schedule_content: e.target.value })}
               placeholder="05:30 Đón khách tại TP.HCM&#10;08:30 Khởi hành trekking&#10;17:00 Xe đón về lại Sài Gòn..."
-              className="w-full px-3 py-2 rounded-lg border border-neutral-300 font-sans"
+              className="w-full px-3 py-2 rounded-[6px] border border-[#D8E2EF] font-sans"
             />
           </div>
 
-          <div className="flex items-center justify-end gap-3 pt-4 border-t border-neutral-200">
+          <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#D8E2EF]">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2.5 rounded-xl border border-neutral-300 text-neutral-700 font-bold hover:bg-neutral-50"
+              className="px-4 py-2.5 rounded-[6px] border border-[#D8E2EF] bg-white text-[#263449] font-bold hover:bg-[#E8EEF8]"
             >
               Hủy
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="px-5 py-2.5 rounded-xl bg-[#FEBB02] hover:bg-[#e5a800] text-black font-bold disabled:opacity-50"
+              className="px-5 py-2.5 rounded-[6px] bg-[#FEBB02] hover:bg-[#e5a800] text-black font-bold disabled:opacity-50"
             >
               {submitting ? "Đang xử lý..." : "Lưu Tuyến"}
             </button>
@@ -1558,20 +1478,20 @@ function EditTripModal({
       aria-labelledby="edit-trip-modal-title"
       className="fixed inset-0 z-[999999] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-150"
     >
-      <div className="bg-white rounded-lg max-w-xl w-full p-6 sm:p-8 space-y-6 shadow-2xl border border-neutral-200 max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between border-b border-neutral-200 pb-4">
+      <div className="bg-white rounded-[8px] max-w-xl w-full p-6 sm:p-8 space-y-6 border border-[#D8E2EF] max-h-[90vh] overflow-y-auto">
+        <div className="flex items-center justify-between border-b border-[#D8E2EF] pb-4">
           <div>
-            <h4 id="edit-trip-modal-title" className="font-bold text-base text-neutral-900">
+            <h4 id="edit-trip-modal-title" className="font-bold text-base text-[#263449]">
               Cập nhật tuyến: #{trip.trip_id}
             </h4>
-            <p className="text-xs text-neutral-500">Chỉnh sửa thông số kỹ thuật và giá cơ sở</p>
+            <p className="text-xs text-[#3D4E66]">Chỉnh sửa thông số kỹ thuật và giá cơ sở</p>
           </div>
           <button
             type="button"
             autoFocus
             ref={closeBtnRef}
             onClick={onClose}
-            className="text-neutral-400 hover:text-neutral-700 p-1 rounded-lg transition-colors focus:ring-2 focus:ring-[#FEBB02] focus:outline-none"
+            className="text-[#3D4E66] hover:text-[#263449] p-1 rounded-[6px] transition-colors focus-visible:outline-2 focus-visible:outline-[#2458A6]"
             aria-label="Đóng biểu mẫu"
           >
             <X className="w-5 h-5" />
@@ -1579,15 +1499,15 @@ function EditTripModal({
         </div>
 
         {error && (
-          <div className="p-3.5 rounded-xl bg-red-50 text-red-800 text-xs border border-red-200 flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+          <div className="p-3.5 rounded-[8px] bg-[#FFEBEE] text-[#C62828] text-xs border border-[#C62828]/30 flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-[#C62828] shrink-0" />
             <span>{error}</span>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+        <form onSubmit={handleSubmit} className="space-y-4 text-xs text-[#263449]">
           <div className="space-y-1">
-            <label htmlFor="edit-name" className="font-bold text-neutral-800">
+            <label htmlFor="edit-name" className="font-bold text-[#263449]">
               Tên tuyến
             </label>
             <input
@@ -1596,13 +1516,13 @@ function EditTripModal({
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-neutral-300"
+              className="w-full px-3 py-2 rounded-[6px] border border-[#D8E2EF]"
             />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1">
-              <label htmlFor="edit-city" className="font-bold text-neutral-800">
+              <label htmlFor="edit-city" className="font-bold text-[#263449]">
                 Tỉnh/Thành
               </label>
               <input
@@ -1611,12 +1531,12 @@ function EditTripModal({
                 required
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-neutral-300"
+                className="w-full px-3 py-2 rounded-[6px] border border-[#D8E2EF]"
               />
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="edit-district" className="font-bold text-neutral-800">
+              <label htmlFor="edit-district" className="font-bold text-[#263449]">
                 Quận/Huyện (tùy chọn)
               </label>
               <input
@@ -1625,12 +1545,12 @@ function EditTripModal({
                 value={district}
                 onChange={(e) => setDistrict(e.target.value)}
                 placeholder="VD: Lạc Dương"
-                className="w-full px-3 py-2 rounded-lg border border-neutral-300"
+                className="w-full px-3 py-2 rounded-[6px] border border-[#D8E2EF]"
               />
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="edit-location-name" className="font-bold text-neutral-800">
+              <label htmlFor="edit-location-name" className="font-bold text-[#263449]">
                 Địa danh
               </label>
               <input
@@ -1639,12 +1559,12 @@ function EditTripModal({
                 required
                 value={locationName}
                 onChange={(e) => setLocationName(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-neutral-300"
+                className="w-full px-3 py-2 rounded-[6px] border border-[#D8E2EF]"
               />
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="edit-length-km" className="font-bold text-neutral-800">
+              <label htmlFor="edit-length-km" className="font-bold text-[#263449]">
                 Cự ly (km)
               </label>
               <input
@@ -1653,12 +1573,12 @@ function EditTripModal({
                 required
                 value={lengthKm}
                 onChange={(e) => setLengthKm(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-neutral-300 font-mono"
+                className="w-full px-3 py-2 rounded-[6px] border border-[#D8E2EF] font-mono"
               />
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="edit-base-price" className="font-bold text-neutral-800">
+              <label htmlFor="edit-base-price" className="font-bold text-[#263449]">
                 Giá vé cơ sở (VND)
               </label>
               <input
@@ -1667,14 +1587,14 @@ function EditTripModal({
                 required
                 value={basePrice}
                 onChange={(e) => setBasePrice(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-neutral-300 font-mono font-bold"
+                className="w-full px-3 py-2 rounded-[6px] border border-[#D8E2EF] font-mono font-bold"
               />
             </div>
 
             <TripDifficultyField id="edit-difficulty" value={difficultyLevel} onChange={setDifficultyLevel} />
 
             <div className="space-y-1">
-              <label htmlFor="edit-peak-height" className="font-bold text-neutral-800">
+              <label htmlFor="edit-peak-height" className="font-bold text-[#263449]">
                 Độ cao đỉnh (m, tùy chọn)
               </label>
               <input
@@ -1683,25 +1603,25 @@ function EditTripModal({
                 value={peakHeight}
                 onChange={(e) => setPeakHeight(e.target.value)}
                 placeholder="VD: 2167"
-                className="w-full px-3 py-2 rounded-lg border border-neutral-300 font-mono"
+                className="w-full px-3 py-2 rounded-[6px] border border-[#D8E2EF] font-mono"
               />
             </div>
           </div>
 
           <TripTagsField id="edit-tags" value={tagDraft} onChange={setTagDraft} />
           <TripCoverField id="edit-trip-cover" currentUrl={trip.cover_image_url} file={cover} onChange={setCover} disabled={submitting} />
-          <div className="flex items-center justify-end gap-3 pt-4 border-t border-neutral-200">
+          <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#D8E2EF]">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2.5 rounded-xl border border-neutral-300 text-neutral-700 font-bold hover:bg-neutral-50"
+              className="px-4 py-2.5 rounded-[6px] border border-[#D8E2EF] bg-white text-[#263449] font-bold hover:bg-[#E8EEF8]"
             >
               Hủy
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="px-5 py-2.5 rounded-xl bg-black text-white hover:bg-neutral-800 font-bold disabled:opacity-50"
+              className="px-5 py-2.5 rounded-[6px] bg-[#2458A6] text-white hover:bg-[#1A4280] font-bold disabled:opacity-50"
             >
               {submitting ? "Đang lưu..." : "Lưu thay đổi"}
             </button>

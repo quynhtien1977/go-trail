@@ -53,7 +53,7 @@ export function departuresForTab<T extends { status: string; departure_date: str
 }
 
 export const departureStatusLabel: Record<LeaderDepartureStatus, string> = {
-  Confirmed: "Đã chốt chạy",
+  Confirmed: "Đã xác nhận chạy",
   Running: "Đang chạy",
   Ended: "Đã kết thúc",
 };

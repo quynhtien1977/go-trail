@@ -2,6 +2,17 @@ import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import type { DataClient, Transaction } from "./database";
 
+export async function firstSuccessfulPaymentTimes(db: DataClient, invoiceIds: number[]) {
+  if (invoiceIds.length === 0) return new Map<number | null, Date | null>();
+
+  const rows = await db.payment.groupBy({
+    by: ["invoice_id"],
+    where: { invoice_id: { in: invoiceIds }, status: "Success" },
+    _min: { created_at: true },
+  });
+  return new Map(rows.map(row => [row.invoice_id, row._min.created_at]));
+}
+
 export type PaymentRow = { payment_id: number; invoice_id: number | null; status: "Success" | "NeedsReview" };
 type SeatLock = { dep_seat_id: number; status: "Available" | "Locked" | "Sold"; invoice_id: number | null };
 

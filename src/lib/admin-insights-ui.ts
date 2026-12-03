@@ -5,8 +5,8 @@
 import type { Role } from "@/schemas/auth";
 import type { Page, TripSummaryDto } from "@/schemas/catalog";
 import { settingRanges } from "@/schemas/admin";
-import type { FinanceGroup, FinancePeriod, FinanceReport, QuarterlyRevenueReport } from "@/schemas/report";
-import { AccountClientError, ROLE_LABELS, STATUS_LABELS, formatCount, formatVnd, request, type AccountStatus } from "@/lib/customer-account-ui";
+import type { FinanceActivity, FinanceGroup, FinancePeriod, FinanceReport, FinancePeriodRanking, QuarterlyRevenueReport } from "@/schemas/report";
+import { AccountClientError, ROLE_LABELS, STATUS_LABELS, formatCount, formatVnd, request, type AccountStatus, type Tone } from "@/lib/customer-account-ui";
 
 export function isUnauthorizedError(cause: unknown): boolean {
   return cause instanceof AccountClientError && (cause.status === 401 || cause.code === "UNAUTHENTICATED");
@@ -26,10 +26,10 @@ export function watchUnauthorized<T>(promise: Promise<T>, signal: AbortSignal, o
 // ---------- Shared labels ----------
 
 export const DEPARTURE_STATUS_LABELS = {
-  Draft: "Nháp", Open: "Đang mở bán", Closed: "Đã chốt bán", Confirmed: "Đã xác nhận",
-  Running: "Đang chạy", Ended: "Đã kết thúc", Cancelled: "Đã hủy", Rescheduled: "Đã dời lịch",
+  Draft: "Nháp", Open: "Đang mở bán", Closed: "Đã đóng bán", Confirmed: "Đã xác nhận chạy",
+  Running: "Đang chạy", Ended: "Đã kết thúc", Cancelled: "Đã hủy · Dữ liệu cũ", Rescheduled: "Đã dời lịch · Dữ liệu cũ",
 } as const;
-export const VEHICLE_STATUS_LABELS = { Ready: "Sẵn sàng", Maintenance: "Đang bảo dưỡng", Inactive: "Ngừng hoạt động" } as const;
+export const VEHICLE_STATUS_LABELS = { Ready: "Sẵn sàng", Maintenance: "Bảo dưỡng", Inactive: "Ngừng hoạt động" } as const;
 
 // ---------- Dates (reports take YYYY-MM-DD in Vietnam time) ----------
 
@@ -176,13 +176,259 @@ export function formatMillions(value: number | string | bigint): string {
   return frac === ZERO ? `${sign}${whole.toLocaleString("vi-VN")}tr` : `${sign}${whole.toLocaleString("vi-VN")},${frac}tr`;
 }
 
+const FIFTY = BigInt(50);
+const HUNDRED = BigInt(100);
+const THOUSAND_VND = BigInt(1_000);
+const MILLION_VND = BigInt(1_000_000);
+const FIFTY_M = BigInt(50_000_000);
+const HUNDRED_M = BigInt(100_000_000);
+const BILLION_VND = BigInt(1_000_000_000);
+
+function formatScaledUnit(abs: bigint, halfStep: bigint, step: bigint, unit: string, sign: string): string {
+  const tenths = (abs + halfStep) / step;
+  const whole = tenths / TEN;
+  const frac = tenths % TEN;
+  const numberText = frac === ZERO ? whole.toLocaleString("vi-VN") : `${whole.toLocaleString("vi-VN")},${frac}`;
+  return `${sign}${numberText} ${unit}`;
+}
+
+// Adaptive Y-axis label in VND across ₫ / nghìn / tr / tỷ scales without losing BigInt accuracy.
+export function formatVndCompact(value: number | string | bigint): string {
+  const amount = parseVnd(value);
+  if (amount === ZERO) return "0 ₫";
+  const sign = amount < ZERO ? "-" : "";
+  const abs = amount < ZERO ? -amount : amount;
+  if (abs < THOUSAND_VND) return `${sign}${abs.toString()} ₫`;
+  if (abs < MILLION_VND) return formatScaledUnit(abs, FIFTY, HUNDRED, "nghìn", sign);
+  if (abs < BILLION_VND) return formatScaledUnit(abs, FIFTY_K, HUNDRED_K, "tr", sign);
+  return formatScaledUnit(abs, FIFTY_M, HUNDRED_M, "tỷ", sign);
+}
+
+export function formatStatisticsTripName(name: string): string {
+  const normalized = name.trim().replace(/\s+/g, " ");
+  const withoutPrefixes = normalized.replace(
+    /^(?:(?:Trekking|Hiking & Cycling)(?:\s*[-–—:]\s*|\s+)|Trail Bus\s*[-–—:]\s*)+/i,
+    "",
+  ).trim();
+  return withoutPrefixes || normalized;
+}
+
+export function shortenChartLabel(label: string, maxLength = 16): string {
+  const normalized = label.trim().replace(/\s+/g, " ");
+  if (normalized.length <= maxLength) return normalized;
+  const slice = normalized.slice(0, Math.max(2, maxLength - 1));
+  const lastSpace = slice.lastIndexOf(" ");
+  const boundary = lastSpace >= Math.floor(slice.length * 0.45) ? slice.slice(0, lastSpace) : slice;
+  return `${boundary.replace(/[-–—.,:;\s]+$/, "") || slice}…`;
+}
+
+export type ChartTick = { key: string; value: bigint; bottomPercent: number };
+
+export function buildChartScale(values: readonly (string | number | bigint)[]): { max: bigint; ticks: ChartTick[] } {
+  const max = values.reduce<bigint>((largest, item) => {
+    const current = parseVnd(item);
+    return current > largest ? current : largest;
+  }, ZERO);
+  if (max <= ZERO) return { max: ZERO, ticks: [{ key: "zero", value: ZERO, bottomPercent: 0 }] };
+  if (max === BigInt(1)) {
+    return {
+      max,
+      ticks: [{ key: "zero", value: ZERO, bottomPercent: 0 }, { key: "max", value: max, bottomPercent: 100 }],
+    };
+  }
+  const half = max / TWO;
+  return {
+    max,
+    ticks: [
+      { key: "zero", value: ZERO, bottomPercent: 0 },
+      { key: "half", value: half, bottomPercent: ratioPercent(half, max) },
+      { key: "max", value: max, bottomPercent: 100 },
+    ],
+  };
+}
+
+export function barHeightPercent(value: string | number | bigint, max: bigint): number {
+  const amount = parseVnd(value);
+  if (amount <= ZERO || max <= ZERO) return 0;
+  return Math.max(ratioPercent(amount, max), 2);
+}
+
+export function financeWindowLabel(report: Pick<FinanceReport, "year" | "period" | "columns">): string {
+  if (report.year === null) return "Ba năm gần nhất";
+  if (report.period === "year") return `Cả năm ${report.year}`;
+  if (report.period === "quarter") return `Năm ${report.year} · Theo quý`;
+  const first = report.columns[0]?.label;
+  const last = report.columns[report.columns.length - 1]?.label;
+  if (first && last && first !== last) return `Năm ${report.year} · ${first} – ${last}`;
+  return `Năm ${report.year} · ${first ?? "Theo tháng"}`;
+}
+
+export const FINANCE_TOP_OPTIONS = [5, 10, 20] as const;
+
+const NEXT_FINANCE_LIMIT: Record<number, number> = { 5: 10, 10: 20, 20: 30, 30: 40, 40: 50 };
+
+export function nextFinanceLimit(current: number): number | null {
+  if (current < 5) return 5;
+  if (current >= 50) return null;
+  return NEXT_FINANCE_LIMIT[current] ?? Math.min(50, Math.ceil((current + 1) / 10) * 10);
+}
+
+export const financeGroupNames = {
+  trip: "tuyến",
+  departure: "chuyến",
+  staff: "nhân viên",
+  customer: "khách hàng",
+} satisfies Record<FinanceGroup, string>;
+
+export function financeRankingLabel(group: FinanceGroup, { id, label }: FinancePeriodRanking["items"][number]): string {
+  if (group === "departure") return `#${id} · ${formatStatisticsTripName(label)}`;
+  if (group === "trip") return formatStatisticsTripName(label);
+  return label;
+}
+
+export const ANNUAL_DONUT_COLORS = [
+  "#1A4280",
+  "#2458A6",
+  "#4F7BC0",
+  "#8A5A00",
+  "#186734",
+  "#38738A",
+  "#66549A",
+  "#9C5443",
+  "#455D79",
+  "#767629",
+] as const;
+export const ANNUAL_DONUT_OTHER_COLOR = "#735782";
+
+export type AnnualDonutSlice = {
+  key: string;
+  label: string;
+  amount: string;
+  percentLabel: string;
+  share: number;
+  color: string;
+};
+
+export type AnnualDonutModel = {
+  label: string;
+  total: string;
+  slices: AnnualDonutSlice[];
+};
+
+export function buildAnnualDonutSlices(ranking: FinancePeriodRanking, group: FinanceGroup): AnnualDonutModel {
+  const total = parseVnd(ranking.total);
+  if (total <= ZERO) {
+    return { label: ranking.label, total: "0", slices: [] };
+  }
+
+  const makeSlice = (key: string, label: string, amount: bigint, color: string): AnnualDonutSlice => ({
+      key,
+      label,
+      amount: amount.toString(),
+      percentLabel: percent(amount, total),
+      share: Number(amount) / Number(total),
+      color,
+  });
+  const slices = ranking.items.map((item, index) => makeSlice(
+    String(item.id), financeRankingLabel(group, item), parseVnd(item.amount),
+    ANNUAL_DONUT_COLORS[index % ANNUAL_DONUT_COLORS.length],
+  ));
+  const otherAmount = parseVnd(ranking.other_amount);
+  if (otherAmount > ZERO) {
+    slices.push(makeSlice("other", `Các ${financeGroupNames[group]} khác`, otherAmount, ANNUAL_DONUT_OTHER_COLOR));
+  }
+
+  return {
+    label: ranking.label,
+    total: total.toString(),
+    slices,
+  };
+}
+
+export type ActivityStatusDef = { status: string; label: string; tone: Tone; priority?: boolean; omitIfZero?: boolean };
+export type ActivityStatusItem = ActivityStatusDef & { count: number; amount?: string };
+
+export const FINANCE_PAYMENT_DEFS: readonly ActivityStatusDef[] = [
+  { status: "NeedsReview", label: "Chờ đối soát", tone: "warning", priority: true },
+  { status: "Success", label: "Đã ghi nhận", tone: "success" },
+];
+export const FINANCE_INVOICE_DEFS: readonly ActivityStatusDef[] = [
+  { status: "Pending", label: "Chờ thanh toán", tone: "warning", priority: true },
+  { status: "Paid", label: "Đã thanh toán", tone: "success" },
+  { status: "Expired", label: "Hết hạn giữ ghế", tone: "neutral" },
+  { status: "Cancelled", label: "Đã hủy · Dữ liệu cũ", tone: "danger", omitIfZero: true },
+];
+export const FINANCE_TICKET_DEFS: readonly ActivityStatusDef[] = [
+  { status: "Pending", label: "Giữ ghế · chờ thanh toán", tone: "warning" },
+  { status: "Valid", label: "Vé hợp lệ", tone: "success" },
+  { status: "Cancelled", label: "Không còn hiệu lực", tone: "neutral" },
+];
+export const FINANCE_DEPARTURE_DEFS: readonly ActivityStatusDef[] = [
+  { status: "Draft", label: "Nháp", tone: "warning", priority: true },
+  { status: "Open", label: "Đang mở bán", tone: "success" },
+  { status: "Closed", label: "Đã đóng bán", tone: "warning" },
+  { status: "Confirmed", label: DEPARTURE_STATUS_LABELS.Confirmed, tone: "success" },
+  { status: "Running", label: "Đang chạy", tone: "success" },
+  { status: "Ended", label: "Đã kết thúc", tone: "neutral" },
+  { status: "Cancelled", label: "Đã hủy · Dữ liệu cũ", tone: "danger", omitIfZero: true },
+  { status: "Rescheduled", label: "Đã dời lịch · Dữ liệu cũ", tone: "neutral", omitIfZero: true },
+];
+export const FINANCE_CHECKIN_DEFS: readonly ActivityStatusDef[] = [
+  { status: "Pending", label: "Chưa lên xe", tone: "warning" },
+  { status: "CheckedIn", label: "Đã lên xe", tone: "success" },
+  { status: "Absent", label: "Vắng mặt", tone: "danger" },
+];
+export const FINANCE_STOCK_RECEIPT_DEFS: readonly ActivityStatusDef[] = [
+  { status: "Pending", label: "Chờ duyệt", tone: "warning", priority: true },
+  { status: "Returned", label: "Đã trả lại", tone: "danger", priority: true },
+  { status: "Draft", label: "Nháp", tone: "neutral" },
+  { status: "Posted", label: "Đã nhập kho", tone: "success" },
+];
+
+export function normalizeActivityCounts(
+  entries: readonly { status: string; count: number; amount?: string }[],
+  defs: readonly ActivityStatusDef[],
+): ActivityStatusItem[] {
+  const byStatus = new Map(entries.map((entry) => [entry.status, entry]));
+  const known = new Set(defs.map((def) => def.status));
+  const ordered = defs.map((def) => {
+    const match = byStatus.get(def.status);
+    return {
+      ...def,
+      count: match?.count ?? 0,
+      ...(match?.amount !== undefined ? { amount: match.amount } : {}),
+    };
+  });
+  for (const entry of entries) {
+    if (!known.has(entry.status)) {
+      ordered.push({ status: entry.status, label: entry.status, tone: "neutral", count: entry.count,
+        ...(entry.amount !== undefined ? { amount: entry.amount } : {}) });
+    }
+  }
+  return ordered;
+}
+
+export function normalizePaymentActivity(entries: FinanceActivity["payments"]): (ActivityStatusItem & { amount: string })[] {
+  return normalizeActivityCounts(entries, FINANCE_PAYMENT_DEFS).map((item) => ({
+    ...item,
+    amount: item.amount ?? "0",
+  }));
+}
+
 function rangeParams(range: DateRange, extra: Record<string, string> = {}) {
   return new URLSearchParams({ from_date: range.from, to_date: range.to, ...extra });
 }
 export const dashboardClient = {
-  finance: (params: { year: number; group: FinanceGroup; period: FinancePeriod; startMonth: number; months: number; page: number }, signal?: AbortSignal) => {
-    const query = new URLSearchParams({ year: String(params.year), group_by: params.group, period: params.period, page: String(params.page) });
-    if (params.period === "month") {
+  finance: (
+    params: { year: number | "all"; group: FinanceGroup; period: FinancePeriod; startMonth: number; months: number; page: number; limit?: number },
+    signal?: AbortSignal,
+  ) => {
+    const period = params.year === "all" ? "year" : params.period;
+    const query = new URLSearchParams({ year: String(params.year), group_by: params.group, period, page: String(params.page) });
+    if (params.limit !== undefined) {
+      query.set("limit", String(params.limit));
+    }
+    if (period === "month") {
       query.set("start_month", String(params.startMonth));
       query.set("months", String(params.months));
     }

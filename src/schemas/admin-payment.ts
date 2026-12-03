@@ -17,10 +17,10 @@ export const adminPaymentQuerySchema = z.strictObject({
   to_date: z.string().datetime({ offset: true }).optional(),
 });
 
-// P02 does not store why it held a transfer back. The API replays P02's checks, in P02's order, against the rows as
-// they are now: a hint for the Admin, not a stored fact. A row the current state no longer explains is "unexplained".
+// Voucher unavailability is recorded at settlement. Other reasons use the current rows as a hint for Admin.
 export const reviewReasons = ["confirmed_success", "unmatched_payment_code", "underpaid", "invoice_already_paid",
-  "invoice_not_payable", "departure_not_selling", "no_tickets", "departure_already_started", "seats_taken", "unexplained"] as const;
+  "invoice_not_payable", "departure_not_selling", "no_tickets", "departure_already_started", "seats_taken",
+  "voucher_unavailable", "unexplained"] as const;
 export type ReviewReason = (typeof reviewReasons)[number];
 
 export type AdminPaymentSummaryDto = {

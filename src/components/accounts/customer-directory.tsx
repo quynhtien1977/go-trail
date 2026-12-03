@@ -1,5 +1,7 @@
 "use client";
 
+import { Pagination } from "@/components/ui/pagination";
+
 import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
 
 import Link from "next/link";
@@ -9,12 +11,13 @@ import { ChevronRight, Lock, LockOpen, ReceiptText, RefreshCw, Search, UserRound
 import type { CustomerSummaryDto } from "@/schemas/customer";
 import { cn } from "@/lib/utils";
 import {
+  PAGE_SIZES,
   AccountClientError, INVOICE_STATUS_LABELS, INVOICE_STATUS_TONE, customerClient, describeFailure, describeResponsible,
   describeTicket, directoryCapabilities, formatCount, formatDate, formatDateTime, formatVnd, updateAccountAccess,
   type AccountStatus, type CustomerQuery, type Failure,
 } from "@/lib/customer-account-ui";
 import {
-  Avatar, Dialog, Drawer, EmptyBlock, Notice, Pagination, SkeletonRows, Spinner, StatTile, StatusTag, Tag,
+  Avatar, Dialog, Drawer, EmptyBlock, Notice, SkeletonRows, Spinner, StatTile, StatusTag, Tag,
   buttonDanger, buttonGreen, buttonOutline, buttonOutlineDanger, buttonOutlineGreen,
 } from "./ui-parts";
 import { useLoad } from "./use-load";
@@ -60,8 +63,8 @@ export function CustomerDirectory() {
     <div className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold">Quản lý khách hàng</h1>
-          <p className="mt-1 text-sm text-[#5C636A]">
+          <h1 className="text-2xl font-bold text-[#263449]">Quản lý khách hàng</h1>
+          <p className="mt-1 text-sm text-[#3D4E66]">
             {caps.customerScope === "all" ? "Tra cứu khách hàng và lịch sử đặt vé." : "Khách hàng thuộc các hóa đơn bạn phụ trách."}
           </p>
         </div>
@@ -98,7 +101,7 @@ export function CustomerDirectory() {
         <button type="submit" className={buttonOutline}>Tìm</button>
       </form>
 
-      <section aria-label="Danh sách khách hàng" className="overflow-hidden rounded-[5px] border border-[#E0E0E0] bg-white">
+      <section aria-label="Danh sách khách hàng" className="overflow-hidden rounded-[8px] border border-[#D8E2EF] bg-white">
         {failure && !data ? (
           <div className="p-4"><FailureNotice failure={failure} onRetry={list.reload} /></div>
         ) : !data ? (
@@ -115,8 +118,8 @@ export function CustomerDirectory() {
             <CustomerTable items={data.items} onOpen={setSelected} />
             <CustomerCards items={data.items} onOpen={setSelected} />
             <Pagination page={data.pagination.page} totalPages={data.pagination.totalPages} totalItems={data.pagination.totalItems}
-              pageSize={data.pagination.pageSize} noun="khách hàng"
-              onPage={(page) => setQuery((current) => ({ ...current, page }))}
+              pageSize={data.pagination.pageSize} pageSizes={PAGE_SIZES} label="Phân trang khách hàng" noun="khách hàng"
+              onChange={(page) => setQuery((current) => ({ ...current, page }))}
               onPageSize={(pageSize) => setQuery((current) => ({ ...current, page: 1, pageSize }))} />
           </>
         )}
@@ -144,7 +147,7 @@ function CustomerTable({ items, onOpen }: { items: CustomerSummaryDto[]; onOpen:
   return (
     <div className="hidden overflow-x-auto xl:block">
       <table className="w-full min-w-[760px] text-left text-sm">
-        <thead className="border-b border-[#E0E0E0] bg-[#F8F9FA] text-[13px] font-semibold text-[#5C636A]">
+        <thead className="border-b border-[#163669] bg-[#1A4280] text-xs font-semibold text-white">
           <tr>
             <th scope="col" className="px-4 py-3">Khách hàng</th>
             <th scope="col" className="px-4 py-3">Số điện thoại</th>
@@ -155,26 +158,26 @@ function CustomerTable({ items, onOpen }: { items: CustomerSummaryDto[]; onOpen:
               <th scope="col" className="px-4 py-3 text-right">Thao tác</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-[#E0E0E0]">
+        <tbody className="divide-y divide-[#E8EEF8]">
           {items.map((customer) => (
-            <tr key={customer.user_id} className={recordRowClass} onClick={openRecordFromRow}>
+            <tr key={customer.user_id} className={cn("bg-white even:bg-[#F7FAFE] hover:bg-[#EEF4FC]", recordRowClass)} onClick={openRecordFromRow}>
               <td className="px-4 py-3">
                 <div className="flex items-center gap-3">
                   <Avatar name={customer.full_name} />
                   <div className="min-w-0">
-                    <p className="truncate font-bold">{customer.full_name}</p>
-                    <p className="truncate text-xs text-[#5C636A]">{customer.email}</p>
+                    <p className="truncate font-bold text-[#263449]">{customer.full_name}</p>
+                    <p className="truncate text-xs text-[#3D4E66]">{customer.email}</p>
                   </div>
                 </div>
               </td>
-              <td className="whitespace-nowrap px-4 py-3">{customer.phone}</td>
+              <td className="whitespace-nowrap px-4 py-3 text-[#263449]">{customer.phone}</td>
               <td className="px-4 py-3 text-center"><StatusTag status={customer.status} /></td>
-              <td className="px-4 py-3 text-right tabular-nums">{formatCount(customer.invoice_count)}</td>
-              <td className={cn("whitespace-nowrap px-4 py-3", !customer.last_booking_at && "text-[#5C636A]")}>{formatDate(customer.last_booking_at)}</td>
-              <td className="whitespace-nowrap px-4 py-3 text-[#5C636A]">{formatDate(customer.created_at)}</td>
+              <td className="px-4 py-3 text-right tabular-nums text-[#263449]">{formatCount(customer.invoice_count)}</td>
+              <td className={cn("whitespace-nowrap px-4 py-3", customer.last_booking_at ? "text-[#263449]" : "text-[#3D4E66]")}>{formatDate(customer.last_booking_at)}</td>
+              <td className="whitespace-nowrap px-4 py-3 text-[#3D4E66]">{formatDate(customer.created_at)}</td>
               <td className="px-4 py-3 text-right">
                 <button type="button" data-record onClick={() => onOpen(customer.user_id)}
-                  className="inline-flex min-h-9 items-center gap-1 whitespace-nowrap font-semibold text-[#186734] hover:underline">
+                  className="inline-flex min-h-9 items-center gap-1 whitespace-nowrap font-semibold text-[#2458A6] hover:text-[#1A4280] hover:underline">
                   Xem chi tiết <ChevronRight aria-hidden="true" className="size-4" />
                 </button>
               </td>
@@ -188,20 +191,20 @@ function CustomerTable({ items, onOpen }: { items: CustomerSummaryDto[]; onOpen:
 
 function CustomerCards({ items, onOpen }: { items: CustomerSummaryDto[]; onOpen: (id: number) => void }) {
   return (
-    <ul className="divide-y divide-[#E0E0E0] xl:hidden">
+    <ul className="divide-y divide-[#E8EEF8] xl:hidden">
       {items.map((customer) => (
         <li key={customer.user_id}>
-          <button type="button" onClick={() => onOpen(customer.user_id)} className="flex w-full items-center gap-3 p-4 text-left hover:bg-[#F8F9FA]">
+          <button type="button" onClick={() => onOpen(customer.user_id)} className="flex w-full items-center gap-3 p-4 text-left hover:bg-[#EEF4FC]">
             <Avatar name={customer.full_name} />
             <div className="min-w-0 flex-1 space-y-0.5">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="truncate font-bold">{customer.full_name}</span>
+                <span className="truncate font-bold text-[#263449]">{customer.full_name}</span>
                 <StatusTag status={customer.status} />
               </div>
-              <p className="truncate text-xs text-[#5C636A]">{customer.phone} · {customer.email}</p>
-              <p className="text-xs text-[#5C636A]">{formatCount(customer.invoice_count)} đơn · Đặt gần nhất {formatDate(customer.last_booking_at)}</p>
+              <p className="truncate text-xs text-[#3D4E66]">{customer.phone} · {customer.email}</p>
+              <p className="text-xs text-[#3D4E66]">{formatCount(customer.invoice_count)} đơn · Đặt gần nhất {formatDate(customer.last_booking_at)}</p>
             </div>
-            <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-[#5C636A]" />
+            <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-[#3D4E66]" />
           </button>
         </li>
       ))}
@@ -242,7 +245,7 @@ function CustomerDetailDrawer({ customerId, canManage, onClose, onChanged }: {
           <SkeletonRows rows={4} />
         ) : (
           <div className="space-y-5">
-            <dl className="divide-y divide-[#E0E0E0] rounded-[5px] border border-[#E0E0E0] bg-[#F8F9FA] px-3 text-sm">
+            <dl className="divide-y divide-[#E8EEF8] rounded-[8px] border border-[#D8E2EF] bg-[#F3F6FB]/75 px-3 text-sm">
               {[
                 ["Email", customer.email],
                 ["Số điện thoại", customer.phone],
@@ -251,8 +254,8 @@ function CustomerDetailDrawer({ customerId, canManage, onClose, onChanged }: {
                 ["Lần đặt gần nhất", formatDate(customer.last_booking_at)],
               ].map(([label, value]) => (
                 <div key={label} className="flex justify-between gap-3 py-2.5">
-                  <dt className="text-[#5C636A]">{label}</dt>
-                  <dd className="min-w-0 break-all text-right font-medium">{value}</dd>
+                  <dt className="text-[#3D4E66]">{label}</dt>
+                  <dd className="min-w-0 break-all text-right font-medium text-[#263449]">{value}</dd>
                 </div>
               ))}
             </dl>
@@ -276,21 +279,21 @@ function CustomerDetailDrawer({ customerId, canManage, onClose, onChanged }: {
               ) : data.bookings.map((booking) => {
                 const responsible = describeResponsible(booking);
                 return (
-                  <article key={booking.invoice_id} className="space-y-1.5 rounded-[5px] border border-[#E0E0E0] p-3 text-sm">
+                  <article key={booking.invoice_id} className="space-y-1.5 rounded-[8px] border border-[#D8E2EF] bg-white p-3 text-sm">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-bold">Hóa đơn #{booking.invoice_id}</span>
+                      <span className="font-bold text-[#263449]">Hóa đơn #{booking.invoice_id}</span>
                       <div className="flex items-center gap-2">
-                        <span className="font-bold tabular-nums">{formatVnd(booking.total_amount)}</span>
+                        <span className="font-bold tabular-nums text-[#263449]">{formatVnd(booking.total_amount)}</span>
                         <Tag tone={INVOICE_STATUS_TONE[booking.status]}>{INVOICE_STATUS_LABELS[booking.status]}</Tag>
                       </div>
                     </div>
-                    <p className="font-bold">{booking.trip_name}</p>
-                    <p className="text-xs text-[#5C636A]">Khởi hành {formatDateTime(booking.departure_date)} · Đặt ngày {formatDate(booking.created_at)}</p>
-                    {responsible && <p className="text-xs text-[#5C636A]">Phụ trách: {responsible}</p>}
+                    <p className="font-bold text-[#263449]">{booking.trip_name}</p>
+                    <p className="text-xs text-[#3D4E66]">Khởi hành {formatDateTime(booking.departure_date)} · Đặt ngày {formatDate(booking.created_at)}</p>
+                    {responsible && <p className="text-xs text-[#3D4E66]">Phụ trách: {responsible}</p>}
                     {booking.tickets.length > 0 && (
-                      <ul className="space-y-1 border-t border-[#E0E0E0] pt-2">
+                      <ul className="space-y-1 border-t border-[#E8EEF8] pt-2">
                         {booking.tickets.map((ticket) => (
-                          <li key={ticket.detail_id} className="rounded-[5px] bg-[#F8F9FA] px-2 py-1 text-xs">{describeTicket(ticket)}</li>
+                          <li key={ticket.detail_id} className="rounded-[5px] bg-[#F3F6FB] px-2 py-1 text-xs text-[#263449]">{describeTicket(ticket, booking.status)}</li>
                         ))}
                       </ul>
                     )}

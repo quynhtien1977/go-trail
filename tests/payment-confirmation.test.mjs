@@ -5,6 +5,8 @@ import { describe, before, beforeEach, after, test } from "node:test";
 import { createTestDatabase } from "./helpers/test-database.mjs";
 import { recordSepayPayment } from "../src/server/services/payments.ts";
 import { holdSeats, quoteSeats } from "../src/server/services/bookings.ts";
+import { readAdminPayment } from "../src/server/services/admin-payments.ts";
+import { readFinanceReport } from "../src/server/services/revenue.ts";
 import { SEPAY_TEST_KEY as KEY, sepayAuth as auth } from "./helpers/sepay.mjs";
 
 const FUTURE = new Date("2035-01-01T00:00:00Z");
@@ -99,6 +101,9 @@ beforeEach(async () => {
 });
 
 test("late voucher transfer records the money without issuing tickets when another hold takes the last use", async () => {
+  const admin = await db.user.create({ data: { email: "admin@confirm.example.test", password_hash: "unused",
+    full_name: "Admin", phone: "0901234567", role: "Admin" } });
+  const adminActor = { user_id: admin.user_id, role: "Admin", auth_version: 0 };
   const voucher = await db.voucher.create({ data: { code: "LATE50", kind: "fixed", value: "50000", minimum: "0", usage_limit: 1 } });
   const buyerActor = { user_id: buyer.user_id, role: "Customer", auth_version: 0 };
   const rivalActor = { user_id: rival.user_id, role: "Customer", auth_version: 0 };
@@ -122,6 +127,12 @@ test("late voucher transfer records the money without issuing tickets when anoth
   await pay(second.payment_code, 450000, late);
   assertConfirmed(await state(), second.invoice_id);
   assert.equal(await db.invoice.count({ where: { voucher_id: voucher.voucher_id, status: "Paid" } }), 1);
+  await db.voucher.update({ where: { voucher_id: voucher.voucher_id }, data: { usage_limit: 2 } });
+  assert.equal((await readAdminPayment(db, adminActor, received.payment_id)).review_reason, "voucher_unavailable");
+  const report = await readFinanceReport(db, adminActor, { year: "2035", group_by: "trip", period: "quarter" }, late);
+  assert.equal(report.period_total, "450000");
+  assert.equal(report.period_amounts[0], "450000");
+  assert.equal(report.items[0].total, "450000");
 });
 after(async () => { await database?.close(); });
 

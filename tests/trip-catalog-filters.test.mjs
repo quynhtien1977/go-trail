@@ -26,3 +26,12 @@ test("ranges reject reversed bounds, negative values and excess decimals", () =>
   assert.ok(rangeError("base_price", { min: "-1", max: "" }));
   assert.ok(rangeError("peak_height_m", { min: "x", max: "" }));
 });
+
+test("the price range matches the advertised sale price or the regular price without a sale", () => {
+  const sale = { ...trips[0], sale_price: "450000" };
+  const candidates = [sale, trips[1]];
+  const range = (min, max) => ({ ...filters, ranges: { ...emptyRanges, base_price: { min, max } } });
+  assert.deepEqual(filterCatalogTrips(candidates, range("450000", "450000")), [sale]);
+  assert.deepEqual(filterCatalogTrips(candidates, range("600000", "")), []);
+  assert.deepEqual(filterCatalogTrips(candidates, range("", "90000")), [trips[1]]);
+});

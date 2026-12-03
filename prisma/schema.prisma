@@ -483,6 +483,7 @@ model Payment {
   transaction_id String        @unique
   reference_code String
   status         PaymentStatus
+  voucher_unavailable Boolean   @default(false)
   raw_payload    String
   created_at     DateTime      @default(now()) @db.Timestamptz(6)
   invoice        Invoice?      @relation(fields: [invoice_id], references: [invoice_id], onDelete: Restrict)

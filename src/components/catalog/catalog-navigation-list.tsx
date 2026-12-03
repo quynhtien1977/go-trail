@@ -1,5 +1,7 @@
 "use client";
 
+import { Pagination } from "@/components/ui/pagination";
+
 import Link from "next/link";
 import { groupTripsForNavigation, type NavigationTrip } from "@/lib/catalog-navigation";
 import type { useCatalogNavigation } from "./use-catalog-navigation";
@@ -11,7 +13,7 @@ export function CatalogNavigationList({ catalog, onNavigate, onPreview, selected
   selectedTripId?: number;
   columns?: boolean;
 }) {
-  const { state, page, setPage, reload } = catalog;
+  const { state, setPage, reload } = catalog;
   if (state.phase === "loading") return <p role="status" className="py-2 text-sm text-neutral-400">Đang tải tuyến...</p>;
   if (state.phase === "error") {
     return (
@@ -45,15 +47,7 @@ export function CatalogNavigationList({ catalog, onNavigate, onPreview, selected
           </div>
         ))}
       </div>
-      {(pagination.totalPages > 1 || page > 1) && (
-        <div className="flex flex-wrap items-center gap-4 text-xs">
-          <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}
-            className="font-semibold text-[#FEBB02] disabled:opacity-40">Trang trước</button>
-          <span className="text-neutral-400">Trang {page}</span>
-          <button type="button" disabled={page >= pagination.totalPages} onClick={() => setPage(page + 1)}
-            className="font-semibold text-[#FEBB02] disabled:opacity-40">Trang sau</button>
-        </div>
-      )}
+      <Pagination label="Phân trang tuyến trekking" noun="tuyến" {...pagination} onChange={setPage} dark />
     </div>
   );
 }

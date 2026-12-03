@@ -64,8 +64,10 @@ test("demo source filters accent-insensitively, counts by role and clamps pages"
 });
 
 test("ticket, responsible and money formatting", () => {
-  assert.equal(describeTicket({ detail_id: 1, seat_name: "A1", passenger_name: "An", status: "Valid", check_in_status: "CheckedIn" }), "Ghế A1 · An · Hợp lệ · Đã check-in");
-  assert.equal(describeTicket({ detail_id: 2, seat_name: "B1", passenger_name: "An", status: "Cancelled", check_in_status: "Pending" }), "Ghế B1 · An · Đã hủy");
+  assert.equal(describeTicket({ detail_id: 1, seat_name: "A1", passenger_name: "An", status: "Valid", check_in_status: "CheckedIn" }), "Ghế A1 · An · Vé hợp lệ · Đã lên xe");
+  assert.equal(describeTicket({ detail_id: 2, seat_name: "B1", passenger_name: "An", status: "Cancelled", check_in_status: "Pending" }), "Ghế B1 · An · Không còn hiệu lực");
+  assert.equal(describeTicket({ detail_id: 3, seat_name: "C1", passenger_name: "An", status: "Cancelled", check_in_status: "Pending" }, "Expired"), "Ghế C1 · An · Không còn hiệu lực do hết hạn giữ ghế");
+  assert.equal(describeTicket({ detail_id: 4, seat_name: "D1", passenger_name: "An", status: "Pending", check_in_status: "Pending" }, "Pending"), "Ghế D1 · An · Giữ ghế · chờ thanh toán");
   assert.equal(describeResponsible({ responsible_name_snapshot: "Lê Thị Mai", responsible_role_snapshot: "RouteMgr" }), "Lê Thị Mai · Quản lý tuyến");
   assert.equal(describeResponsible({ responsible_name_snapshot: null, responsible_role_snapshot: null }), null);
   assert.equal(formatVnd("2850000"), "2.850.000 ₫");

@@ -36,16 +36,20 @@ export const STATUS_LABELS: Record<AccountStatus, string> = { Active: "Đang ho�
 export const INVOICE_STATUS_LABELS: Record<CustomerBookingDto["status"], string> = {
   Paid: "Đã thanh toán",
   Pending: "Chờ thanh toán",
-  Expired: "Hết hạn",
-  Cancelled: "Đã hủy",
+  Expired: "Hết hạn giữ ghế",
+  Cancelled: "Đã hủy · Dữ liệu cũ",
 };
 
 type TicketDto = CustomerBookingDto["tickets"][number];
-export const TICKET_STATUS_LABELS: Record<TicketDto["status"], string> = { Valid: "Hợp lệ", Pending: "Chờ", Cancelled: "Đã hủy" };
+export const TICKET_STATUS_LABELS: Record<TicketDto["status"], string> = {
+  Valid: "Vé hợp lệ",
+  Pending: "Giữ ghế · chờ thanh toán",
+  Cancelled: "Không còn hiệu lực",
+};
 export const CHECK_IN_LABELS: Record<TicketDto["check_in_status"], string> = {
-  Pending: "Chưa check-in",
-  CheckedIn: "Đã check-in",
-  Absent: "Vắng",
+  Pending: "Chưa lên xe",
+  CheckedIn: "Đã lên xe",
+  Absent: "Vắng mặt",
 };
 
 export type Tone = "success" | "warning" | "neutral" | "danger";
@@ -53,10 +57,18 @@ export const INVOICE_STATUS_TONE: Record<CustomerBookingDto["status"], Tone> = {
   Paid: "success", Pending: "warning", Expired: "neutral", Cancelled: "danger",
 };
 
-// "Ghế A1 · Nguyễn Văn An · Hợp lệ · Đã check-in"; check-in only matters for a valid ticket.
-export function describeTicket(ticket: TicketDto): string {
-  const parts = [`Ghế ${ticket.seat_name}`, ticket.passenger_name, TICKET_STATUS_LABELS[ticket.status]];
-  if (ticket.status === "Valid") parts.push(CHECK_IN_LABELS[ticket.check_in_status]);
+// "Ghế A1 · Nguyễn Văn An · Vé hợp lệ · Đã lên xe"; check-in only applies to a valid ticket on a Paid invoice.
+export function describeTicket(ticket: TicketDto, invoiceStatus?: CustomerBookingDto["status"]): string {
+  const statusLabel =
+    invoiceStatus === "Expired" && ticket.status !== "Valid"
+      ? "Không còn hiệu lực do hết hạn giữ ghế"
+      : ticket.status === "Pending" && invoiceStatus === "Paid"
+        ? "Chờ phát hành vé"
+        : TICKET_STATUS_LABELS[ticket.status];
+  const parts = [`Ghế ${ticket.seat_name}`, ticket.passenger_name, statusLabel];
+  if (ticket.status === "Valid" && (invoiceStatus === undefined || invoiceStatus === "Paid")) {
+    parts.push(CHECK_IN_LABELS[ticket.check_in_status]);
+  }
   return parts.join(" · ");
 }
 

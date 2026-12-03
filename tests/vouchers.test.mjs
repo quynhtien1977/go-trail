@@ -27,7 +27,8 @@ test("voucher admin persists normalized codes and trip scope, edits and pauses, 
     await assert.rejects(createManagedVoucher(db, actors.Admin, { ...payload, code: "PROMO5" }), { code: "RESOURCE_CONFLICT" });
     assert.deepEqual((await editManagedVoucher(db, actors.Admin, entry.voucher_id, { ...payload, trip_ids: [trip.trip_id] })).trip_ids, [trip.trip_id]);
     assert.equal((await editManagedVoucher(db, actors.Admin, entry.voucher_id, { paused: true })).paused, true);
-    const { paused, ...terms } = payload;
+    const terms = { ...payload };
+    delete terms.paused;
     assert.equal((await editManagedVoucher(db, actors.Admin, entry.voucher_id, { ...terms, value: "6" })).paused, true);
     assert.deepEqual((await listManagedVouchers(db, actors.Admin)).map(row => [row.code, row.paused, row.paid_count, row.held_count]),
       [["PROMO5", true, 0, 0]]);

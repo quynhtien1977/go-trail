@@ -1,5 +1,7 @@
 "use client";
 
+import { Pagination } from "@/components/ui/pagination";
+
 import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
 
 import { useState, type FormEvent } from "react";
@@ -20,7 +22,7 @@ const dateOptions: Intl.DateTimeFormatOptions = { day: "2-digit", month: "2-digi
 // Reads P04 /api/account/tickets by default; tests may inject another source.
 export function CustomerTickets({ source = customerTicketSource }: { source?: PrivatePageSource<TicketView> }) {
   const session = useSession();
-  const identity = privateReadScope(session.status, session.data?.user);
+  const identity = privateReadScope("tickets", session.status, session.data?.user);
   return <CustomerTicketsWorkspace key={`${session.status}:${identity}`} source={source} />;
 }
 
@@ -31,7 +33,7 @@ function CustomerTicketsWorkspace({ source }: { source?: PrivatePageSource<Ticke
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [invoiceId, setInvoiceId] = useState("");
   const [lookupError, setLookupError] = useState("");
-  const read = usePrivatePage(source, { page, filter, query: "" });
+  const read = usePrivatePage("tickets", source, { page, filter, query: "" });
   if (read.data && page > Math.max(1, read.data.totalPages)) {
     setPage(Math.max(1, read.data.totalPages));
     setSelectedId(null);
@@ -53,7 +55,7 @@ function CustomerTicketsWorkspace({ source }: { source?: PrivatePageSource<Ticke
     <Link href="/account" className="inline-flex min-h-11 items-center text-sm font-semibold text-[#186734] underline underline-offset-4">← Tài khoản của tôi</Link>
     <div className="flex flex-wrap items-start justify-between gap-4"><div><p className="text-sm font-semibold text-[#186734]">Go-Trail · Chuyến đi của bạn</p><h1 className="mt-2 text-2xl font-bold sm:text-3xl">Vé của tôi</h1><p className="mt-2 max-w-xl text-sm leading-6 text-[#5C636A]">Xem vé, điểm đón và mã QR đã được hệ thống phát hành. Trạng thái thanh toán được xác nhận trên hóa đơn.</p></div><button type="button" onClick={read.refresh} disabled={!source || !canBrowse} className={control}>Cập nhật vé</button></div>
     <div className="flex flex-wrap items-center justify-between gap-3 border-y border-neutral-300 py-4"><label htmlFor="ticket-filter" className="text-sm font-semibold">Trạng thái vé</label><select id="ticket-filter" value={filter} disabled={!source || read.phase === "loading"} onChange={event => { setFilter(event.target.value); setPage(1); setSelectedId(null); }} className={control}><option value="all">Tất cả</option><option value="valid">Vé hợp lệ</option><option value="pending">Chờ thanh toán / phát hành</option><option value="expired">Hết hạn / không còn hiệu lực</option></select>{read.data && <p className="text-sm text-[#5C636A]">{read.data.totalItems} vé theo bộ lọc</p>}</div>
-    <PrivateReadNotice phase={read.phase} onRetry={read.refresh} />
+    <PrivateReadNotice phase={read.phase} kind="tickets" onRetry={read.refresh} />
     {read.data && (read.data.items.length ? <ul className="grid gap-4 md:grid-cols-2">
       {read.data.items.map(ticket => <li key={ticket.id} className={`min-w-0 rounded-[8px] border border-neutral-300 bg-white p-4 sm:p-5 ${recordRowClass}`}
         onClick={openRecordFromRow}>
@@ -63,7 +65,8 @@ function CustomerTicketsWorkspace({ source }: { source?: PrivatePageSource<Ticke
         <div className="mt-5 flex flex-wrap gap-3"><button type="button" data-record onClick={() => setSelectedId(ticket.id)} className="min-h-11 rounded-[5px] bg-[#186734] px-4 text-sm font-semibold text-white">{issuedTicketCode(ticket) ? "Xem vé QR" : "Xem chi tiết vé"}</button><Link href={`/checkout/invoices/${ticket.invoiceId}`} className="inline-flex min-h-11 items-center text-sm font-semibold text-[#186734] underline underline-offset-4">Xem hóa đơn</Link></div>
       </li>)}
     </ul> : <div className="space-y-3 py-10 text-center"><Ticket aria-hidden="true" className="mx-auto size-9 text-[#5C636A]" /><h2 className="font-bold">{filter === "all" ? "Chưa có vé để hiển thị" : "Chưa có vé khớp bộ lọc"}</h2><p className="text-sm text-[#5C636A]">{filter === "all" ? "Vé sẽ xuất hiện sau khi bạn đặt chuyến và được hệ thống phát hành." : "Bạn có thể chọn trạng thái khác để tìm vé."}</p><Link href="/#system-trailbus" className="inline-flex min-h-11 items-center text-sm font-semibold text-[#186734] underline underline-offset-4">Khám phá chuyến đi</Link></div>)}
-    {read.data && read.data.totalPages > 1 && <nav aria-label="Phân trang vé" className="flex flex-wrap items-center justify-between gap-3"><button type="button" disabled={page <= 1} onClick={() => { setSelectedId(null); setPage(value => value - 1); }} className={control}>Trang trước</button><p className="text-sm">Trang {read.data.page}/{read.data.totalPages}</p><button type="button" disabled={page >= read.data.totalPages} onClick={() => { setSelectedId(null); setPage(value => value + 1); }} className={control}>Trang sau</button></nav>}
+    {read.data && <Pagination label="Phân trang vé" noun="vé" {...read.data}
+      onChange={page => { setSelectedId(null); setPage(page); }} />}
     {canLookup && <section aria-labelledby="invoice-lookup-title" className="border-t border-neutral-300 pt-6"><h2 id="invoice-lookup-title" className="text-lg font-bold">Đã có số hóa đơn?</h2><p className="mt-2 text-sm text-[#5C636A]">Mở hóa đơn để xem trạng thái và hướng dẫn thanh toán. Hệ thống sẽ kiểm tra quyền xem hóa đơn của bạn.</p><form onSubmit={lookup} noValidate className="mt-4 flex flex-wrap items-end gap-3"><div className="min-w-0 flex-1"><label htmlFor="invoice-lookup" className="text-sm font-semibold">Số hóa đơn</label><input id="invoice-lookup" type="text" inputMode="numeric" autoComplete="off" value={invoiceId} onChange={event => setInvoiceId(event.target.value)} aria-invalid={!!lookupError} aria-describedby={lookupError ? "invoice-lookup-error" : undefined} className={`${control} mt-1 w-full`} /></div><button type="submit" className="inline-flex min-h-11 items-center gap-2 rounded-[5px] bg-[#FEBB02] px-4 text-sm font-bold text-black"><Search aria-hidden="true" className="size-4" />Xem hóa đơn</button></form>{lookupError && <p id="invoice-lookup-error" role="alert" className="mt-2 text-sm text-[#C62828]">{lookupError}</p>}</section>}
     <p className="border-t border-neutral-300 pt-5 text-sm text-[#5C636A]">Vé đã mua không hủy, không hoàn và không chuyển chuyến. Cần hỗ trợ? <a href="tel:0972699242" className="font-semibold text-[#186734] underline">0972 699 242</a>.</p>
     {selected && <PaymentDetailsDialog key={`${read.identityKey}:${selected.id}`} title={`Vé #${selected.id}`} onClose={() => setSelectedId(null)}>

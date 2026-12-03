@@ -1,4 +1,4 @@
-import type { Page, TripDto } from "@/schemas/catalog";
+import type { Page } from "@/schemas/catalog";
 import type { MaintenanceDto, SeatDto, VehicleDto, VehicleSummaryDto, vehicleStatuses } from "@/schemas/fleet";
 import type { StaffDto, staffStatuses, staffTypes } from "@/schemas/staff";
 import type { DepartureOptionDto, ManagedDepartureDto, departureStatuses } from "@/schemas/departure";
@@ -110,9 +110,10 @@ export type DepartureInput = {
 };
 
 export const departureApi = {
-  readTrip: (id: number) => get<TripDto>(`/api/staff/trips/${id}`),
-  options: (query: { page?: number; pageSize?: number; status?: DepartureStatus }) =>
+  options: (query: { page?: number; pageSize?: number; trip_id?: number; status?: DepartureStatus }) =>
     get<Page<DepartureOptionDto>>("/api/staff/departures", query),
+  listAll: (query: { page?: number; pageSize?: number; trip_id?: number; status?: DepartureStatus }) =>
+    get<Page<ManagedDepartureDto>>("/api/staff/departures", { ...query, scope: "manage" }),
   async leaderOptions(): Promise<DepartureOptionDto[]> {
     const rows = await get<(Omit<DepartureOptionDto, "trip_name"> & { trip: { name: string } })[]>("/api/leader/departures");
     return rows.map(({ departure_id, departure_date, status, trip }) => ({ departure_id, departure_date, status, trip_name: trip.name }));

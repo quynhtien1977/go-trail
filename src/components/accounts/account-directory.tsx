@@ -1,5 +1,7 @@
 "use client";
 
+import { Pagination } from "@/components/ui/pagination";
+
 import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
 
 import Link from "next/link";
@@ -10,12 +12,13 @@ import type { Role } from "@/schemas/auth";
 import { createInternalAccountSchema, internalAccountRoles, internalProfileFields, updateInternalAccountSchema, type InternalAccountPatch } from "@/schemas/admin";
 import { cn } from "@/lib/utils";
 import {
+  PAGE_SIZES,
   AccountClientError, ROLES, ROLE_LABELS, accountActions, createAccountSource, describeFailure,
   directoryCapabilities, formatDate, internalAccountClient, roleOptions,
   type AccessResult, type AccountMutation, type AccountQuery, type AccountRow, type AccountSource, type AccountStatus, type Failure,
 } from "@/lib/customer-account-ui";
 import {
-  Avatar, Dialog, Drawer, EmptyBlock, Notice, Pagination, RoleTag, SkeletonRows, Spinner, StatusTag, Tag,
+  Avatar, Dialog, Drawer, EmptyBlock, Notice, RoleTag, SkeletonRows, Spinner, StatusTag, Tag,
   buttonDanger, buttonGreen, buttonOutline, buttonOutlineDanger, buttonOutlineGreen, buttonYellow, smallButton,
 } from "./ui-parts";
 import { useLoad } from "./use-load";
@@ -71,8 +74,8 @@ export function AccountDirectory() {
     <div className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold">Quản lý tài khoản</h1>
-          <p className="mt-1 text-sm text-[#5C636A]">Quản lý thông tin và quyền đăng nhập của khách hàng, nhân sự nội bộ.</p>
+          <h1 className="text-2xl font-bold text-[#263449]">Quản lý tài khoản</h1>
+          <p className="mt-1 text-sm text-[#3D4E66]">Quản lý thông tin và quyền đăng nhập của khách hàng, nhân sự nội bộ.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={list.reload} disabled={list.state.phase === "loading"} className={buttonOutline}>
@@ -115,7 +118,7 @@ export function AccountDirectory() {
         <button type="submit" className={buttonOutline}>Tìm</button>
       </form>
 
-      <section aria-label="Danh sách tài khoản" className="overflow-hidden rounded-[5px] border border-[#E0E0E0] bg-white">
+      <section aria-label="Danh sách tài khoản" className="overflow-hidden rounded-[8px] border border-[#D8E2EF] bg-white">
         {failure && !data ? (
           <div className="p-4"><Notice tone="danger" title={failure.title}
             action={failure.signIn ? <Link href="/staff/login" className={buttonOutline}>Đăng nhập lại</Link>
@@ -133,8 +136,8 @@ export function AccountDirectory() {
             <AccountTable rows={data.items} actorId={actorId} onDetail={setDetailId} onAction={setPending} />
             <AccountCards rows={data.items} actorId={actorId} onDetail={setDetailId} onAction={setPending} />
             <Pagination page={data.pagination.page} totalPages={data.pagination.totalPages} totalItems={data.pagination.totalItems}
-              pageSize={data.pagination.pageSize} noun="tài khoản"
-              onPage={(page) => setQuery((current) => ({ ...current, page }))}
+              pageSize={data.pagination.pageSize} pageSizes={PAGE_SIZES} label="Phân trang tài khoản" noun="tài khoản"
+              onChange={(page) => setQuery((current) => ({ ...current, page }))}
               onPageSize={(pageSize) => setQuery((current) => ({ ...current, page: 1, pageSize }))} />
           </>
         )}
@@ -176,12 +179,12 @@ function RowActions({ account, actorId, onDetail, onAction, compact }: { account
     <div className={cn("grid items-center gap-2",
       compact ? "grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]" : "grid-cols-[112px_104px_92px] justify-end")}>
       <button type="button" data-record onClick={() => onDetail(account.user_id)}
-        className={cn("inline-flex min-h-9 items-center gap-1 whitespace-nowrap text-sm font-semibold text-[#186734] hover:underline",
+        className={cn("inline-flex min-h-9 items-center gap-1 whitespace-nowrap text-sm font-semibold text-[#2458A6] hover:text-[#1A4280] hover:underline",
           compact ? "justify-start" : "justify-end")}>
         Xem chi tiết <ChevronRight aria-hidden="true" className="size-4" />
       </button>
       {account.deleted_at || actions.isSelf ? (
-        <span className="col-span-2 text-right text-xs text-[#5C636A]">
+        <span className="col-span-2 text-right text-xs text-[#3D4E66]">
           {account.deleted_at ? "Lưu trữ" : "Tài khoản của bạn"}
         </span>
       ) : (
@@ -208,11 +211,11 @@ function NameCell({ account, actorId }: { account: AccountRow; actorId: number |
     <div className="flex w-full min-w-0 flex-1 items-center gap-3">
       <Avatar name={account.full_name} />
       <div className="min-w-0">
-        <p className="flex items-center gap-1.5 font-bold">
+        <p className="flex items-center gap-1.5 font-bold text-[#263449]">
           <span className="truncate">{account.full_name}</span>
-          {account.user_id === actorId && <span className="rounded-[5px] bg-[#F5F5F5] px-1.5 text-xs font-medium text-[#5C636A]">Bạn</span>}
+          {account.user_id === actorId && <span className="rounded-[5px] bg-[#E8EEF8] px-1.5 text-xs font-medium text-[#2458A6]">Bạn</span>}
         </p>
-        <p className="truncate text-xs text-[#5C636A]">{account.email}</p>
+        <p className="truncate text-xs text-[#3D4E66]">{account.email}</p>
       </div>
     </div>
   );
@@ -226,7 +229,7 @@ function AccountTable({ rows, actorId, onDetail, onAction }: RowProps) {
   return (
     <div className="hidden overflow-x-auto xl:block">
       <table className="w-full min-w-[820px] text-left text-sm">
-        <thead className="border-b border-[#E0E0E0] bg-[#F8F9FA] text-[13px] font-semibold text-[#5C636A]">
+        <thead className="border-b border-[#163669] bg-[#1A4280] text-xs font-semibold text-white">
           <tr>
             <th scope="col" className="px-4 py-3">Tài khoản</th>
             <th scope="col" className="px-4 py-3">Vai trò</th>
@@ -235,13 +238,13 @@ function AccountTable({ rows, actorId, onDetail, onAction }: RowProps) {
             <th scope="col" className="px-4 py-3 text-right">Thao tác</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-[#E0E0E0]">
+        <tbody className="divide-y divide-[#E8EEF8]">
           {rows.map((account) => (
-            <tr key={account.user_id} className={recordRowClass} onClick={openRecordFromRow}>
+            <tr key={account.user_id} className={cn("bg-white even:bg-[#F7FAFE] hover:bg-[#EEF4FC]", recordRowClass)} onClick={openRecordFromRow}>
               <td className="px-4 py-3"><NameCell account={account} actorId={actorId} /></td>
               <td className="px-4 py-3"><RoleTag role={account.role} /></td>
               <td className="px-4 py-3 text-center"><DirectoryStatus account={account} /></td>
-              <td className="whitespace-nowrap px-4 py-3 text-[#5C636A]">{formatDate(account.created_at)}</td>
+              <td className="whitespace-nowrap px-4 py-3 text-[#3D4E66]">{formatDate(account.created_at)}</td>
               <td className="w-[340px] px-4 py-3">
                 <RowActions account={account} actorId={actorId} onDetail={onDetail} onAction={onAction} />
               </td>
@@ -255,20 +258,20 @@ function AccountTable({ rows, actorId, onDetail, onAction }: RowProps) {
 
 function AccountCards({ rows, actorId, onDetail, onAction }: RowProps) {
   return (
-    <ul className="divide-y divide-[#E0E0E0] xl:hidden">
+    <ul className="divide-y divide-[#E8EEF8] xl:hidden">
       {rows.map((account) => {
         const actions = accountActions(account, actorId);
         return (
-          <li key={account.user_id} className={cn("space-y-3 p-4", recordRowClass)} onClick={openRecordFromRow}>
+          <li key={account.user_id} className={cn("space-y-3 p-4 hover:bg-[#EEF4FC]", recordRowClass)} onClick={openRecordFromRow}>
             <div className="flex flex-col items-start gap-2 min-[440px]:flex-row min-[440px]:justify-between">
               <NameCell account={account} actorId={actorId} />
               <RoleTag role={account.role} />
             </div>
-            <div className="flex items-center gap-2 text-xs text-[#5C636A]">
+            <div className="flex items-center gap-2 text-xs text-[#3D4E66]">
               <DirectoryStatus account={account} /> Tạo {formatDate(account.created_at)}
             </div>
             <RowActions account={account} actorId={actorId} onDetail={onDetail} onAction={onAction} compact />
-            {!account.deleted_at && actions.roleChangeHint && !actions.isSelf && <p className="text-xs text-[#5C636A]">Không đổi được vai trò: {actions.roleChangeHint.toLowerCase()}.</p>}
+            {!account.deleted_at && actions.roleChangeHint && !actions.isSelf && <p className="text-xs text-[#3D4E66]">Không đổi được vai trò: {actions.roleChangeHint.toLowerCase()}.</p>}
           </li>
         );
       })}
@@ -289,7 +292,7 @@ function AccountDetailDrawer({ account, actorId, onClose, onAction }: { account:
       </div>}
       footer={<div className="flex justify-end"><button type="button" onClick={onClose} className={buttonOutline}>Đóng</button></div>}>
       <div className="space-y-5">
-        <dl className="divide-y divide-[#E0E0E0] rounded-[5px] border border-[#E0E0E0] bg-[#F8F9FA] px-3 text-sm">
+        <dl className="divide-y divide-[#E8EEF8] rounded-[8px] border border-[#D8E2EF] bg-[#F3F6FB]/75 px-3 text-sm">
           {[
             ["Email", account.email || "Chưa có"],
             ["Số điện thoại", account.phone || "Chưa có"],
@@ -299,14 +302,14 @@ function AccountDetailDrawer({ account, actorId, onClose, onAction }: { account:
             ...(account.deleted_at ? [["Ngày xóa mềm", formatDate(account.deleted_at)]] : []),
           ].map(([label, value]) => (
             <div key={label} className="flex justify-between gap-3 py-2.5">
-              <dt className="text-[#5C636A]">{label}</dt>
-              <dd className="min-w-0 break-all text-right font-medium">{value}</dd>
+              <dt className="text-[#3D4E66]">{label}</dt>
+              <dd className="min-w-0 break-all text-right font-medium text-[#263449]">{value}</dd>
             </div>
           ))}
         </dl>
 
         {account.has_staff_profile && (
-          <div className="rounded-[5px] border border-[#E0E0E0] bg-[#F8F9FA] p-3 text-sm">
+          <div className="rounded-[8px] border border-[#D8E2EF] bg-[#E8EEF8]/55 p-3 text-sm text-[#263449]">
             <p className="font-bold">Hồ sơ nhân sự</p>
             <p className="mt-1">Tài khoản này gắn với hồ sơ nhân sự Leader nên không thể đổi vai trò tại đây.</p>
           </div>
@@ -454,7 +457,7 @@ function RoleDialog({ account, source, onClose, onDone }: { account: AccountRow;
   const options = roleOptions(account);
   return (
     <Dialog labelledBy="role-dialog-title" busy={busy} onClose={onClose}
-      title={<><ShieldCheck aria-hidden="true" className="size-5 text-[#186734]" /> Đổi vai trò</>}
+      title={<><ShieldCheck aria-hidden="true" className="size-5 text-[#2458A6]" /> Đổi vai trò</>}
       actions={<>
         <button type="button" onClick={onClose} disabled={busy} className={buttonOutline}>Hủy</button>
         <button type="button" disabled={busy || role === account.role} className={buttonYellow}
@@ -462,18 +465,18 @@ function RoleDialog({ account, source, onClose, onDone }: { account: AccountRow;
           {busy && <Spinner />} Lưu vai trò
         </button>
       </>}>
-      <p className="text-sm text-[#5C636A]">Tài khoản: <span className="font-semibold text-[#212529]">{account.full_name}</span> ({account.email}) · Vai trò hiện tại: <span className="font-semibold text-[#212529]">{ROLE_LABELS[account.role]}</span></p>
+      <p className="text-sm text-[#3D4E66]">Tài khoản: <span className="font-semibold text-[#263449]">{account.full_name}</span> ({account.email}) · Vai trò hiện tại: <span className="font-semibold text-[#263449]">{ROLE_LABELS[account.role]}</span></p>
       <fieldset className="space-y-2">
         <legend className="sr-only">Chọn vai trò mới</legend>
         {options.map((option) => (
-          <label key={option.role} className={cn("flex items-start gap-3 rounded-[5px] border p-3",
-            option.disabled ? "cursor-not-allowed border-[#E0E0E0] bg-[#F8F9FA] text-[#5C636A]"
-              : role === option.role ? "cursor-pointer border-[#186734] bg-[#E8F5E9]/40" : "cursor-pointer border-[#E0E0E0] hover:bg-[#F8F9FA]")}>
+          <label key={option.role} className={cn("flex items-start gap-3 rounded-[6px] border p-3 transition-colors",
+            option.disabled ? "cursor-not-allowed border-[#D8E2EF] bg-[#F3F6FB] text-[#3D4E66]"
+              : role === option.role ? "cursor-pointer border-[#2458A6] bg-[#E8EEF8]/65" : "cursor-pointer border-[#D8E2EF] hover:bg-[#EEF4FC]")}>
             <input type="radio" name="role" value={option.role} checked={role === option.role} disabled={option.disabled || busy}
-              onChange={() => setRole(option.role)} className="mt-1 size-4 accent-[#186734]" />
+              onChange={() => setRole(option.role)} className="mt-1 size-4 accent-[#2458A6]" />
             <span>
-              <span className="block text-sm font-semibold">{option.label}{option.current && " (hiện tại)"}</span>
-              <span className="block text-xs text-[#5C636A]">{option.description}</span>
+              <span className="block text-sm font-semibold text-[#263449]">{option.label}{option.current && " (hiện tại)"}</span>
+              <span className="block text-xs text-[#3D4E66]">{option.description}</span>
             </span>
           </label>
         ))}

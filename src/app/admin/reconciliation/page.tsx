@@ -1,5 +1,6 @@
-import { redirect } from "next/navigation";
+import { BackOfficeShell } from "@/components/accounts/back-office-shell";
+import { AdminPaymentReview } from "@/components/payments/admin-payment-review";
 
 export default function AdminReconciliationPage() {
-  redirect("/admin");
+  return <BackOfficeShell active="reconciliation" title="Đối soát thanh toán"><AdminPaymentReview /></BackOfficeShell>;
 }

@@ -7,6 +7,7 @@ import { customerQuerySchema, type CustomerBookingDto, type CustomerBookingsDto,
   type CustomerDetailDto, type CustomerSummaryDto } from "@/schemas/customer";
 import { requireActor, requireRole, type Actor, type AuthDatabase } from "@/server/auth/authorization";
 import { AppError } from "@/server/errors";
+import { invoiceStatusAt, ticketStatusForInvoice } from "@/server/invoice-status";
 import { bindDb } from "./bind-db";
 
 // One page of history per customer; the directory is for support lookups, not reporting exports.
@@ -32,14 +33,16 @@ function summary(row: customers.CustomerRow): CustomerSummaryDto {
     invoice_count: row._count.invoices, last_booking_at: row.invoices[0]?.created_at.toISOString() ?? null };
 }
 // Passenger phone/emergency contact stay in the Leader manifest; ticket codes stay in P04.
-function booking(row: customers.CustomerBookingRow): CustomerBookingDto {
-  return { invoice_id: row.invoice_id, departure_id: row.departure_id, status: row.status,
+function booking(row: customers.CustomerBookingRow, at: Date): CustomerBookingDto {
+  const status = invoiceStatusAt(row, at);
+  return { invoice_id: row.invoice_id, departure_id: row.departure_id, status,
     total_amount: row.total_amount.toFixed(0), created_at: row.created_at.toISOString(),
+    paid_at: row.paid_at?.toISOString() ?? null,
     expires_at: row.expires_at.toISOString(), responsible_name_snapshot: row.responsible_name_snapshot,
     responsible_role_snapshot: row.responsible_role_snapshot, trip_name: row.departure.trip.name,
     departure_date: row.departure.departure_date.toISOString(),
     tickets: row.details.map((ticket) => ({ detail_id: ticket.detail_id, seat_name: ticket.seat.seat.seat_name,
-      passenger_name: ticket.passenger_name, status: ticket.status, check_in_status: ticket.check_in_status })) };
+      passenger_name: ticket.passenger_name, status: ticketStatusForInvoice(ticket.status, status), check_in_status: ticket.check_in_status })) };
 }
 
 export async function listCustomers(db: Database, identity: Actor, input: unknown = {}): Promise<Page<CustomerSummaryDto>> {
@@ -60,16 +63,20 @@ export async function readCustomer(db: Database, identity: Actor, userId: number
     const row = await customers.findCustomer(tx, userId, scope);
     if (!row) throw new AppError("NOT_FOUND", 404);
     const history = await customers.findCustomerBookings(tx, userId, scope, historyLimit);
-    return { customer: summary(row), bookings: history.map(booking) };
+    const at = new Date();
+    return { customer: summary(row), bookings: history.map(row => booking(row, at)) };
   }, { isolationLevel: "RepeatableRead" });
 }
 
 // Customers read their own history only; the actor id is the filter, never a client-supplied id.
 export async function listOwnBookings(db: Database, identity: Actor): Promise<CustomerBookingsDto> {
-  const actor = await requireActor(db, identity);
-  requireRole(actor, ["Customer"]);
-  const history = await customers.findCustomerBookings(db, actor.user_id, {}, historyLimit);
-  return { customer_id: actor.user_id, bookings: history.map(booking) };
+  return inTransaction(db, async (tx) => {
+    const actor = await requireActor(tx, identity);
+    requireRole(actor, ["Customer"]);
+    const history = await customers.findCustomerBookings(tx, actor.user_id, {}, historyLimit);
+    const at = new Date();
+    return { customer_id: actor.user_id, bookings: history.map(row => booking(row, at)) };
+  }, { isolationLevel: "RepeatableRead" });
 }
 
 export const customersService = bindDb({ listCustomers, readCustomer, listOwnBookings });

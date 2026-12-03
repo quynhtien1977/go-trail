@@ -12,7 +12,7 @@ export type AssetOption = { value: string; label: string; detail?: string; image
 
 function AssetThumbnail({ src, icon: Icon }: { src?: string | null; icon: LucideIcon }) {
   const [failed, setFailed] = useState(false);
-  return <span aria-hidden="true" className="grid h-9 w-12 shrink-0 place-items-center overflow-hidden rounded-[5px] bg-neutral-100 text-neutral-600">
+  return <span aria-hidden="true" className="grid h-9 w-12 shrink-0 place-items-center overflow-hidden rounded-[6px] bg-[#E8EEF8] text-[#2458A6]">
     {src && !failed ? <Image src={src} alt="" width={48} height={36} unoptimized referrerPolicy="no-referrer"
       onError={() => setFailed(true)} className="h-full w-full object-cover" /> : <Icon className="size-4" />}
   </span>;
@@ -20,8 +20,8 @@ function AssetThumbnail({ src, icon: Icon }: { src?: string | null; icon: Lucide
 
 function AssetText({ option }: { option: AssetOption }) {
   return <span className="block min-w-0 wrap-anywhere">
-    <span className="block text-sm font-semibold">{option.label}</span>
-    {option.detail && <span className="block text-xs text-neutral-600">{option.detail}</span>}
+    <span className="block text-sm font-semibold text-[#263449]">{option.label}</span>
+    {option.detail && <span className="block text-xs text-[#3D4E66]">{option.detail}</span>}
   </span>;
 }
 
@@ -48,13 +48,13 @@ export function AssetSelectField({ id, label, value, onChange, options, icon, pl
       <Select.Portal container={portalContainer}>
         <Select.Positioner positionMethod="fixed" sideOffset={4} align="start" alignItemWithTrigger={false}
           className="z-50 w-(--anchor-width) max-w-(--available-width)">
-          <Select.Popup className="rounded-[5px] border border-neutral-300 bg-white text-[#212529]">
+          <Select.Popup className="rounded-[8px] border border-[#D8E2EF] bg-white text-[#263449]">
             <Select.List aria-label={label} className="max-h-[min(20rem,var(--available-height))] overflow-y-auto overscroll-contain p-1">
               {options.map(option => <Select.Item key={option.value} value={option.value} label={option.label}
-                className="flex min-h-11 cursor-pointer items-center gap-2 rounded-[4px] px-2 py-1.5 outline-none data-highlighted:bg-neutral-100 data-selected:bg-green-50">
+                className="flex min-h-11 cursor-pointer items-center gap-2 rounded-[6px] px-2 py-1.5 outline-none data-highlighted:bg-[#EEF4FC] data-selected:bg-[#E8EEF8]">
                 <AssetThumbnail src={option.imageUrl} icon={icon} />
                 <Select.ItemText className="min-w-0 flex-1"><AssetText option={option} /></Select.ItemText>
-                <Select.ItemIndicator className="shrink-0 text-[#186734]"><Check aria-hidden="true" className="size-4" /></Select.ItemIndicator>
+                <Select.ItemIndicator className="shrink-0 text-[#2458A6]"><Check aria-hidden="true" className="size-4" /></Select.ItemIndicator>
               </Select.Item>)}
             </Select.List>
           </Select.Popup>

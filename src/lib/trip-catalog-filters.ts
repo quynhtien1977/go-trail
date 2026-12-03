@@ -4,7 +4,7 @@ export type Range = { min: string; max: string };
 export const rangeFields = [
   { key: "length_km", label: "Cự ly (km)", step: "0.01" },
   { key: "peak_height_m", label: "Độ cao đỉnh (m)", step: "1" },
-  { key: "base_price", label: "Giá cơ bản (VNĐ)", step: "1" },
+  { key: "base_price", label: "Giá vé hiển thị (VNĐ)", step: "1" },
 ] as const;
 export type RangeField = (typeof rangeFields)[number]["key"];
 export type TripRanges = Record<RangeField, Range>;
@@ -42,7 +42,7 @@ export function filterCatalogTrips(trips: readonly TripSummaryDto[], filters: {
     rangeFields.every(({ key }) => {
       const { min, max } = filters.ranges[key];
       if (min === "" && max === "") return true;
-      const value = trip[key];
+      const value = key === "base_price" ? trip.sale_price ?? trip.base_price : trip[key];
       return value !== null && (min === "" || Number(value) >= Number(min)) && (max === "" || Number(value) <= Number(max));
     })
   );

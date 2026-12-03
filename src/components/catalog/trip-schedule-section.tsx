@@ -1,5 +1,7 @@
 "use client";
 
+import { LoadMoreButton } from "@/components/ui/pagination";
+
 import { useState, useRef, useEffect, useCallback } from "react";
 import Image from "next/image";
 import type { DepartureEquipmentDto, TripDto, PickupDto, Page } from "@/schemas/catalog";
@@ -212,22 +214,9 @@ export function TripScheduleSection({
                       </div>
                     ) : (
                       hasMorePickups && onLoadMorePickups && (
-                        <div className="text-center pt-2">
-                          <button
-                            type="button"
-                            onClick={onLoadMorePickups}
-                            disabled={loadingMorePickups}
-                            className="inline-flex items-center gap-2 px-4 py-2 bg-neutral-100 hover:bg-neutral-200 text-neutral-800 text-xs font-bold rounded-[6px] transition-colors cursor-pointer"
-                          >
-                            {loadingMorePickups ? (
-                              <>
-                                <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Đang tải thêm điểm đón...
-                              </>
-                            ) : (
-                              <>Xem thêm điểm đón ({pickupsPageMeta.totalItems - pickups.length} điểm còn lại)</>
-                            )}
-                          </button>
-                        </div>
+                        <LoadMoreButton onClick={onLoadMorePickups} pending={loadingMorePickups}
+                          pendingLabel="Đang tải thêm điểm đón..."
+                          label={`Xem thêm điểm đón (${pickupsPageMeta.totalItems - pickups.length} điểm còn lại)`} />
                       )
                     )}
                   </div>
