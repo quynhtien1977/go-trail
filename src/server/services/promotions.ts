@@ -8,6 +8,7 @@ import { inTransaction, type Database } from "@/server/repositories/database";
 import { lockTripPromotion, lockTripPromotions, readPromotionPage, readTripPromotion, writeTripPromotion, type PromotionSource } from "@/server/repositories/promotions";
 import { readFarePolicy } from "./fare-pricing";
 import { writeAudit } from "@/server/audit";
+import { routeSalePrice } from "@/lib/route-sale-price";
 import { bindDb } from "./bind-db";
 
 function date(value: Date) {
@@ -34,7 +35,8 @@ function promotionRow(source: PromotionSource): PromotionRow {
   if (source.type === "group") {
     return { ...shared, scope, title: source.name, detail: `Từ ${source.data.min_seats} ghế giảm ${source.data.percent}%` };
   }
-  return { ...shared, scope, title: source.name, detail: `${formatVnd(source.data.regular)} → ${formatVnd(source.data.price)}` };
+  const { regular, price, percent } = source.data;
+  return { ...shared, scope, title: source.name, detail: `${percent ? `Giảm ${percent}% · ` : ""}${formatVnd(regular)} → ${formatVnd(price)}` };
 }
 
 export async function listPromotions(db: Database, identity: Actor, input: unknown = {}, at = new Date()): Promise<Page<PromotionRow>> {
@@ -79,7 +81,7 @@ export async function patchTripPromotion(db: Database, identity: Actor, tripId: 
     const regular = base_price ?? row.base_price.toFixed(0);
     const sale = fare_sale === undefined ? existing?.sale ?? null : fare_sale;
     const tiers = fare_tiers ?? existing?.tiers ?? [];
-    if ((base_price !== undefined || fare_sale !== undefined) && sale && BigInt(sale.price) >= BigInt(regular)) {
+    if ((base_price !== undefined || fare_sale !== undefined) && sale && !routeSalePrice(regular, sale)) {
       throw new AppError("INVALID_INPUT", 422);
     }
     const updated = await writeTripPromotion(tx, tripId, regular, sale || tiers.length ? { sale, tiers } : null);
@@ -103,7 +105,7 @@ export async function applyTripPromotions(db: Database, identity: Actor, input: 
     const rows = await lockTripPromotions(tx, batch.trip_ids);
     if (rows.length !== batch.trip_ids.length) throw new AppError("NOT_FOUND", 404);
     if (rows.some(row => !row.is_active)) throw new AppError("RESOURCE_CONFLICT", 409);
-    if (batch.kind === "sale" && rows.some(row => BigInt(batch.fare_sale.price) >= BigInt(row.base_price.toFixed(0)))) {
+    if (batch.kind === "sale" && rows.some(row => !routeSalePrice(row.base_price.toFixed(0), batch.fare_sale))) {
       throw new AppError("INVALID_INPUT", 422);
     }
     for (const row of rows) {

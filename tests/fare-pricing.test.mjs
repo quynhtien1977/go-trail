@@ -35,6 +35,22 @@ test("policy rejects duplicate tiers and voucher schema canonicalizes codes", ()
     usage_limit: 1, trip_ids: [], paused: false }).code, "TRAIL100");
 });
 
+test("percentage route sale rounds down the discount per seat and runs before group and voucher", () => {
+  const { starts_at, ends_at } = policy.sale;
+  const sale = { percent: 10, starts_at, ends_at };
+  const withPercent = farePolicyWriteSchema.parse({ sale, tiers: [{ min_seats: 2, percent: 5 }] });
+  const fare = calculateFare({ ...input, original: "600009", policy: withPercent, seats: 2,
+    voucher: { ...voucher, minimum: "0", value: "50000" } });
+  assert.deepEqual([fare.sale_unit_price, fare.departure_discount, fare.group_discount, fare.total_amount],
+    ["540009", "120000", "54000", "976018"]);
+  assert.equal(activeSalePrice("650000", withPercent, input.at), "585000");
+  assert.equal(activeSalePrice("9", withPercent, input.at), "9");
+  assert.equal(activeSalePrice("600009", withPercent, new Date(ends_at)), "600009");
+  for (const invalid of [{ ...sale, percent: 0 }, { ...sale, percent: 100 }, { ...sale, price: "550000" }]) {
+    assert.equal(farePolicySchema.safeParse({ ...withPercent, sale: invalid }).success, false);
+  }
+});
+
 test("new group pricing starts at two seats while legacy tiers keep their stored thresholds", () => {
   assert.equal(farePolicySchema.safeParse(policy).success, true);
   assert.equal(farePolicyWriteSchema.safeParse(policy).success, false);

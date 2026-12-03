@@ -1,23 +1,32 @@
 "use client";
 
 import { Input } from "@/components/ui/input";
+import { routeSalePrice } from "@/lib/route-sale-price";
 import { toVietnamLocalInput } from "@/lib/staff-ops-client";
 import { farePolicyWriteSchema, type FarePolicy } from "@/schemas/fare";
 
 export type FarePolicyDraft = {
-  saleEnabled: boolean; price: string; starts: string; ends: string;
+  saleEnabled: boolean; saleMode: "price" | "percent"; price: string; percent: string; starts: string; ends: string;
   groupEnabled: boolean; tiers: { key: number; min: string; percent: string }[];
 };
 
 export function farePolicyDraft(policy?: FarePolicy): FarePolicyDraft {
+  const sale = policy?.sale;
   return {
-    saleEnabled: !!policy?.sale,
-    price: policy?.sale?.price ?? "",
+    saleEnabled: !!sale,
+    saleMode: sale && "percent" in sale ? "percent" : "price",
+    price: sale && "price" in sale ? sale.price : "",
+    percent: sale && "percent" in sale ? String(sale.percent) : "",
     starts: policy?.sale ? toVietnamLocalInput(policy.sale.starts_at) : "",
     ends: policy?.sale ? toVietnamLocalInput(policy.sale.ends_at) : "",
     groupEnabled: !!policy?.tiers.length,
     tiers: policy?.tiers.map((tier, key) => ({ key, min: String(tier.min_seats), percent: String(tier.percent) })) ?? [],
   };
+}
+
+export function fareSaleValue(draft: FarePolicyDraft) {
+  if (draft.saleMode === "percent") return /^[1-9]\d?$/.test(draft.percent) ? { percent: Number(draft.percent) } : null;
+  return /^[1-9]\d{0,12}$/.test(draft.price) ? { price: draft.price } : null;
 }
 
 export function fareSaleInstants(draft: FarePolicyDraft, original?: FarePolicy["sale"]) {
@@ -30,14 +39,15 @@ export function fareSaleInstants(draft: FarePolicyDraft, original?: FarePolicy["
 }
 
 export function parseFarePolicyDraft(draft: FarePolicyDraft, kind: "sale" | "group", original?: FarePolicy["sale"]): FarePolicy | null {
-  const { price, starts, ends, tiers } = draft;
+  const { starts, ends, tiers } = draft;
   const saleEnabled = kind === "sale" && draft.saleEnabled;
   const groupEnabled = kind === "group" && draft.groupEnabled;
   if (!saleEnabled && !groupEnabled) return null;
-  if (saleEnabled && (!price || !starts || !ends)) throw new Error("Nhập đầy đủ giá ưu đãi, giờ bắt đầu và giờ kết thúc.");
+  const sale = saleEnabled ? fareSaleValue(draft) : null;
+  if (saleEnabled && (!sale || !starts || !ends)) throw new Error("Kiểm tra mức giảm, giờ bắt đầu và giờ kết thúc.");
   if (groupEnabled && !tiers.some(tier => Number(tier.min) === 2)) throw new Error("Thêm bậc giảm từ 2 ghế trước khi lưu.");
   const parsed = farePolicyWriteSchema.safeParse({
-    sale: saleEnabled ? { price, ...fareSaleInstants(draft, original) } : null,
+    sale: sale ? { ...sale, ...fareSaleInstants(draft, original) } : null,
     tiers: groupEnabled ? tiers.map(tier => ({ min_seats: Number(tier.min), percent: Number(tier.percent) }))
       .sort((a, b) => a.min_seats - b.min_seats) : [],
   });
@@ -52,7 +62,8 @@ export function SaleFields({ value, basePrice, originalSale, onBasePriceChange, 
   basePrice: string; onBasePriceChange?: (value: string) => void; bulk?: boolean;
   originalSale?: FarePolicy["sale"];
 }) {
-  const invalidPrice = /^\d+$/.test(basePrice) && /^\d+$/.test(value.price) && BigInt(value.price) >= BigInt(basePrice);
+  const sale = fareSaleValue(value);
+  const invalidPrice = /^\d+$/.test(basePrice) && sale !== null && routeSalePrice(basePrice, sale) === null;
   const { starts_at, ends_at } = fareSaleInstants(value, originalSale);
   const validWindow = Date.parse(starts_at) < Date.parse(ends_at);
   return (
@@ -68,9 +79,21 @@ export function SaleFields({ value, basePrice, originalSale, onBasePriceChange, 
         </label>
       </div>}
       {value.saleEnabled && <>
-        <Input id="fare-sale-price" label="Giá ưu đãi mỗi ghế (VNĐ)" inputMode="numeric" pattern="[1-9][0-9]{0,12}"
+        <fieldset className="flex flex-wrap gap-x-5">
+          <legend className="text-sm font-semibold">Cách giảm giá</legend>
+          {(["price", "percent"] as const).map(mode => <label key={mode} className={checkStyle}>
+            <input type="radio" name="fare-sale-mode" value={mode} checked={value.saleMode === mode} className="size-4 accent-forest-dark"
+              onChange={() => onChange({ ...value, saleMode: mode })} />
+            {mode === "price" ? "Đặt giá ưu đãi" : "Giảm theo phần trăm"}
+          </label>)}
+        </fieldset>
+        {value.saleMode === "price" ? <Input id="fare-sale-price" label="Giá ưu đãi mỗi ghế (VNĐ)" inputMode="numeric" pattern="[1-9][0-9]{0,12}"
           value={value.price} required onChange={event => onChange({ ...value, price: event.target.value })}
-          error={invalidPrice ? "Giá ưu đãi phải thấp hơn giá gốc." : undefined} />
+          error={invalidPrice ? "Giá ưu đãi phải thấp hơn giá gốc." : undefined} /> :
+          <Input id="fare-sale-percent" label="Mức giảm (%)" type="number" min={1} max={99} step={1}
+            value={value.percent} required onChange={event => onChange({ ...value, percent: event.target.value })}
+            helperText="Làm tròn xuống số tiền giảm trên mỗi ghế."
+            error={invalidPrice ? "Mức giảm cần giảm ít nhất 1 đ so với giá gốc." : undefined} />}
         <div className="grid gap-3 sm:grid-cols-2">
           <Input id="fare-starts" label="Bắt đầu (giờ Việt Nam)" type="datetime-local" required value={value.starts}
             onChange={event => onChange({ ...value, starts: event.target.value })} />

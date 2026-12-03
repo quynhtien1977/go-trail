@@ -95,8 +95,15 @@ test("bulk promotions preserve route prices and other discounts and reject inval
     await applyTripPromotions(db, admin, { kind: "group", trip_ids: ids, fare_tiers });
     const results = await Promise.all(ids.map(read));
     assert.deepEqual(results.map(row => row.base_price), ["500000", "600000"]);
-    assert.ok(results.every(row => JSON.stringify(row.fare_policy) === JSON.stringify({ sale: lowerSale, tiers: fare_tiers })));
+    for (const row of results) assert.deepEqual(row.fare_policy, { sale: lowerSale, tiers: fare_tiers });
     assert.equal((await read(outside.trip_id)).fare_policy, undefined);
+    const percentSale = { percent: 10, starts_at: sale.starts_at, ends_at: sale.ends_at };
+    await applyTripPromotions(db, admin, { ...request, fare_sale: percentSale });
+    assert.deepEqual((await read(first.trip_id)).fare_policy, { sale: percentSale, tiers: fare_tiers });
+    const percentageOffers = await listPromotions(db, admin, { type: "sale" }, new Date("2030-12-03T00:00:00Z"));
+    assert.deepEqual(new Set(percentageOffers.items.map(row => row.detail)), new Set([
+      "Giảm 10% · 600.000 đ → 540.000 đ", "Giảm 10% · 500.000 đ → 450.000 đ",
+    ]));
     await db.trip.update({ where: { trip_id: second.trip_id }, data: { is_active: false } });
     await assert.rejects(applyTripPromotions(db, admin, { kind: "group", trip_ids: ids, fare_tiers: originalTiers }), { code: "RESOURCE_CONFLICT" });
     assert.deepEqual((await read(first.trip_id)).fare_policy.tiers, fare_tiers);

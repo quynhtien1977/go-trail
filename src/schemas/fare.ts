@@ -7,9 +7,15 @@ const positiveVnd = z.string().regex(/^[1-9]\d{0,12}$/);
 export const voucherCodeSchema = z.string().trim().toUpperCase().regex(/^[A-Z0-9-]{3,24}$/);
 const id = z.number().int().positive().max(2147483647);
 
+const saleWindow = { starts_at: instant, ends_at: instant };
+const fareSaleSchema = z.union([
+  z.strictObject({ ...saleWindow, price: positiveVnd }),
+  z.strictObject({ ...saleWindow, percent: z.number().int().min(1).max(99) }),
+]).refine(sale => Date.parse(sale.starts_at) < Date.parse(sale.ends_at));
+export type FareSale = z.infer<typeof fareSaleSchema>;
+
 export const farePolicySchema = z.strictObject({
-  sale: z.strictObject({ price: positiveVnd, starts_at: instant, ends_at: instant })
-    .refine(sale => Date.parse(sale.starts_at) < Date.parse(sale.ends_at)).nullable(),
+  sale: fareSaleSchema.nullable(),
   tiers: z.array(z.strictObject({
     min_seats: z.number().int().min(2).max(50),
     percent: z.number().int().min(1).max(99),

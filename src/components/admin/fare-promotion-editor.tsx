@@ -6,10 +6,11 @@ import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useResource } from "@/components/staff-ops/shared";
 import { BulkFarePromotionForm } from "./bulk-fare-promotion-form";
-import { farePolicyDraft, fareSaleInstants, parseFarePolicyDraft, GroupFields, SaleFields, type FarePolicyDraft } from "@/components/staff-ops/fare-policy-fields";
+import { farePolicyDraft, fareSaleInstants, fareSaleValue, parseFarePolicyDraft, GroupFields, SaleFields, type FarePolicyDraft } from "@/components/staff-ops/fare-policy-fields";
 import { farePromotionApi, errorMessage, formatVietnamDate } from "@/lib/staff-ops-client";
 import { formatVnd } from "@/lib/catalog-client";
 import { groupFare } from "@/lib/group-fare";
+import { routeSalePrice } from "@/lib/route-sale-price";
 import type { FarePolicy } from "@/schemas/fare";
 import type { TripPromotionDto } from "@/schemas/promotions";
 
@@ -51,13 +52,14 @@ function FareForm({ kind, trip, busy, setBusy, onClose, onSaved }: Omit<EditorPr
     try {
       const baseline = farePolicyDraft(trip.fare_policy);
       const changedSale = kind === "sale" && (draft.saleEnabled !== baseline.saleEnabled || (draft.saleEnabled
-        && (draft.price !== baseline.price || draft.starts !== baseline.starts || draft.ends !== baseline.ends)));
+        && (draft.saleMode !== baseline.saleMode || (draft.saleMode === "price" ? draft.price !== baseline.price : draft.percent !== baseline.percent)
+          || draft.starts !== baseline.starts || draft.ends !== baseline.ends)));
       const changedGroup = kind === "group" && (draft.groupEnabled !== baseline.groupEnabled || (draft.groupEnabled
         && JSON.stringify(draft.tiers) !== JSON.stringify(baseline.tiers)));
       const changedPrice = kind === "sale" && basePrice !== trip.base_price;
       const policy = changedSale || changedGroup ? parseFarePolicyDraft(draft, kind, originalSale) : null;
       const sale = changedSale ? policy?.sale : originalSale;
-      if ((changedSale || changedPrice) && sale && BigInt(sale.price) >= BigInt(basePrice)) {
+      if ((changedSale || changedPrice) && sale && !routeSalePrice(basePrice, sale)) {
         throw new Error("Giá ưu đãi phải thấp hơn giá gốc.");
       }
       if (!changedSale && !changedGroup && !changedPrice) { onClose(); return; }
@@ -94,12 +96,13 @@ function FareForm({ kind, trip, busy, setBusy, onClose, onSaved }: Omit<EditorPr
 function FareSummary({ kind, regular, draft, originalSale }: { kind: Kind; regular: string; draft: FarePolicyDraft; originalSale: FarePolicy["sale"] }) {
   const [now] = useState(Date.now);
   const validRegular = /^\d{1,14}$/.test(regular);
-  const sale = validRegular && draft.saleEnabled && /^[1-9]\d{0,12}$/.test(draft.price) && BigInt(draft.price) < BigInt(regular);
+  const terms = draft.saleEnabled ? fareSaleValue(draft) : null;
+  const sale = validRegular && terms ? routeSalePrice(regular, terms) : null;
   const { starts_at, ends_at } = fareSaleInstants(draft, originalSale);
   const starts = Date.parse(starts_at);
   const ends = Date.parse(ends_at);
   const active = sale && starts <= now && now < ends;
-  const price = (kind === "sale" ? sale : active) ? draft.price : regular;
+  const price = sale && (kind === "sale" || active) ? sale : regular;
   return <aside className="space-y-2 rounded-lg bg-green-50 p-4 text-sm text-forest-dark">
     <h3 className="font-bold">Tóm tắt</h3>
     {validRegular && <p>{kind === "sale" && sale && <del className="mr-2">{formatVnd(regular)}</del>}<strong>{formatVnd(price)}</strong> / ghế</p>}

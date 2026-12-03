@@ -36,7 +36,7 @@ type Source = {
   ends_at: Date | null;
   scope: string;
 } & (
-  | { type: "sale"; data: { regular: string; price: string } }
+  | { type: "sale"; data: { regular: string; price: string; percent: number | null } }
   | { type: "group"; data: { min_seats: number; percent: number } }
   | { type: "voucher"; data: { value: string; kind: string; paid: number; held: number } }
 );
@@ -57,8 +57,11 @@ export async function readPromotionPage(tx: DataClient, query: PromotionQuery, a
       CROSS JOIN LATERAL (
         SELECT 'sale' AS type, (t.fare_policy #>> '{sale,starts_at}')::timestamptz AS starts_at,
           (t.fare_policy #>> '{sale,ends_at}')::timestamptz AS ends_at,
-          jsonb_build_object('regular', t.base_price::text, 'price', t.fare_policy #>> '{sale,price}') AS data
-        WHERE t.fare_policy #>> '{sale,price}' IS NOT NULL
+          jsonb_build_object('regular', t.base_price::text,
+            'price', coalesce(t.fare_policy #>> '{sale,price}',
+              (t.base_price - trunc(t.base_price * (t.fare_policy #>> '{sale,percent}')::numeric / 100))::text),
+            'percent', t.fare_policy #> '{sale,percent}') AS data
+        WHERE t.fare_policy #>> '{sale,price}' IS NOT NULL OR t.fare_policy #>> '{sale,percent}' IS NOT NULL
         UNION ALL
         SELECT 'group', NULL, NULL, t.fare_policy #> '{tiers,0}'
         WHERE t.fare_policy #>> '{tiers,0,min_seats}' IS NOT NULL

@@ -213,6 +213,14 @@ test("the public catalog applies route promotions to the eligible regular fare o
   assert.equal(updated.price, "600000");
   assert.equal(updated.sale, undefined);
   assert.deepEqual(updated.group_tiers, tiers);
+
+  await db.trip.update({ where: { trip_id: trip.trip_id }, data: {
+    fare_policy: { sale: { percent: 10, starts_at: sale.starts_at, ends_at: sale.ends_at }, tiers },
+  } });
+  assert.equal((await listPublicTrips(db, {}, now)).items[0].sale_price, "405000");
+  const percentRows = (await listPublicDepartures(db, trip.trip_id, {}, now)).items;
+  assert.deepEqual(percentRows.map(row => [row.original_price, row.price, row.sale?.price]),
+    [["400000", "360000", "360000"], ["600000", "540000", "540000"]]);
 });
 
 test("trip/price changes roll back if durable audit recording fails", async () => {

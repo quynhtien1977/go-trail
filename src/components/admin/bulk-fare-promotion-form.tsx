@@ -3,11 +3,12 @@
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { GroupFields, SaleFields, farePolicyDraft, parseFarePolicyDraft } from "@/components/staff-ops/fare-policy-fields";
+import { GroupFields, SaleFields, farePolicyDraft, fareSaleValue, parseFarePolicyDraft } from "@/components/staff-ops/fare-policy-fields";
 import { useResource } from "@/components/staff-ops/shared";
 import { fetchStaffTrips, formatVnd } from "@/lib/catalog-client";
 import { errorMessage, farePromotionApi } from "@/lib/staff-ops-client";
 import { maxPromotionTrips } from "@/schemas/promotions";
+import { routeSalePrice } from "@/lib/route-sale-price";
 
 async function loadActiveTrips() {
   const first = await fetchStaffTrips({ pageSize: 50 });
@@ -39,8 +40,8 @@ export function BulkFarePromotionForm({ kind, busy, setBusy, onClose, onSaved }:
   const selected = trips.data?.filter(trip => picked.includes(trip.trip_id)) ?? [];
   const availableMatches = matches.filter(trip => !picked.includes(trip.trip_id));
   const lowestPrice = selected.reduce((lowest, trip) => !lowest || BigInt(trip.base_price) < BigInt(lowest) ? trip.base_price : lowest, "");
-  const invalidSale = kind === "sale" && /^\d+$/.test(draft.price)
-    ? selected.filter(trip => BigInt(draft.price) >= BigInt(trip.base_price)) : [];
+  const sale = kind === "sale" ? fareSaleValue(draft) : null;
+  const invalidSale = sale ? selected.filter(trip => routeSalePrice(trip.base_price, sale) === null) : [];
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -69,7 +70,7 @@ export function BulkFarePromotionForm({ kind, busy, setBusy, onClose, onSaved }:
       <Input id="promotion-trip-search" label="Tìm theo tên tuyến hoặc tỉnh/thành" type="search" value={query}
         onChange={event => setQuery(event.target.value)} />
       <div className="flex flex-wrap items-center gap-x-4 text-sm">
-        <p className="mr-auto font-semibold" role="status">Đã chọn {picked.length}/{maxPromotionTrips} tuyến</p>
+        {trips.data && <p className="mr-auto font-semibold" role="status">Đã chọn {picked.length}/{trips.data.length} tuyến</p>}
         <button type="button" className="min-h-11 font-semibold text-forest-dark underline disabled:opacity-50"
           disabled={!availableMatches.length || picked.length + availableMatches.length > maxPromotionTrips}
           onClick={() => setPicked([...picked, ...availableMatches.map(trip => trip.trip_id)])}>Chọn tất cả kết quả</button>
@@ -96,10 +97,15 @@ export function BulkFarePromotionForm({ kind, busy, setBusy, onClose, onSaved }:
       <aside className="space-y-2 rounded-lg bg-emerald-50 p-4 text-sm text-forest-dark">
         <h3 className="font-bold">Phạm vi áp dụng</h3>
         {selected.length ? <ul className="max-h-36 list-disc overflow-y-auto pl-4">
-          {selected.map(trip => <li key={trip.trip_id} className="break-words">{trip.name}</li>)}
+          {selected.map(trip => {
+            const preview = sale && routeSalePrice(trip.base_price, sale);
+            return <li key={trip.trip_id} className="break-words">{trip.name}
+              {preview && <span className="block"><del>{formatVnd(trip.base_price)}</del> → <strong>{formatVnd(preview)}</strong>/ghế</span>}
+            </li>;
+          })}
         </ul> : <p>Chưa chọn tuyến.</p>}
         <p>Cấu hình mới sẽ thay thế ưu đãi cùng loại trên các tuyến đã chọn.</p>
-        {kind === "sale" && lowestPrice && <p>Giá ưu đãi phải thấp hơn {formatVnd(lowestPrice)}/ghế, mức giá gốc thấp nhất trong các tuyến đã chọn.</p>}
+        {kind === "sale" && draft.saleMode === "price" && lowestPrice && <p>Giá ưu đãi phải thấp hơn {formatVnd(lowestPrice)}/ghế, mức giá gốc thấp nhất trong các tuyến đã chọn.</p>}
       </aside>
     </div>
     {invalidSale.length > 0 && <p role="alert" className="text-sm text-red-700">Giá ưu đãi chưa thấp hơn giá gốc của {invalidSale.map(trip => trip.name).join(", ")}.</p>}

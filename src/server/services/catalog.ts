@@ -11,6 +11,8 @@ import { writeAudit } from "@/server/audit";
 import { AppError } from "@/server/errors";
 import { storeTripCover } from "@/server/trip-cover";
 import { activeSalePrice, readTripFarePolicy } from "./fare-pricing";
+import { routeSalePrice } from "@/lib/route-sale-price";
+import type { FarePolicy } from "@/schemas/fare";
 import { bindDb } from "./bind-db";
 
 const fleetPhoto = storageImageUrl("fleet");
@@ -62,16 +64,18 @@ async function listTrips(db: Database, input: unknown, identity?: Actor, now = n
     const result = await catalog.findTripsPage(tx, query, identity === undefined);
     const salePrices = new Map<number, string>();
     if (identity === undefined) {
-      const activeSales = new Map<number, { price: string; base: string }>();
+      const activeSales = new Map<number, { policy: FarePolicy; price: string; base: string }>();
       for (const trip of result.items) {
         const base = trip.base_price.toFixed(0);
-        const price = activeSalePrice(base, readTripFarePolicy(trip.fare_policy, base), now);
-        if (price !== base) activeSales.set(trip.trip_id, { price, base });
+        const policy = readTripFarePolicy(trip.fare_policy, base);
+        const price = activeSalePrice(base, policy, now);
+        if (policy && price !== base) activeSales.set(trip.trip_id, { policy, price, base });
       }
       const openDepartures = activeSales.size ? await catalog.findPublicTripSaleDepartures(tx, [...activeSales.keys()], now) : [];
       for (const dep of openDepartures) {
         const sale = activeSales.get(dep.trip_id);
-        if (sale && BigInt(sale.price) < BigInt(dep.price_override?.toFixed(0) ?? sale.base)) salePrices.set(dep.trip_id, sale.price);
+        const regular = dep.price_override?.toFixed(0) ?? sale?.base;
+        if (sale && regular && activeSalePrice(regular, sale.policy, now) !== regular) salePrices.set(dep.trip_id, sale.price);
       }
     }
     const items = result.items.map(row => {
@@ -132,10 +136,12 @@ export async function listPublicDepartures(db: Database, tripId: number, input: 
       const regular = (price_override ?? trip.base_price).toFixed(0);
       const price = activeSalePrice(regular, policy, now);
       const sale = policy?.sale;
+      const scheduledPrice = sale && routeSalePrice(regular, sale);
       return { ...row, status: "Open",
       departure_date: row.departure_date.toISOString(), booking_deadline: row.booking_deadline.toISOString(),
       price, ...(price === regular ? {} : { original_price: regular }),
-      ...(sale && BigInt(sale.price) < BigInt(regular) && Date.parse(sale.ends_at) > +now ? { sale } : {}),
+      ...(sale && scheduledPrice && Date.parse(sale.ends_at) > +now
+        ? { sale: { price: scheduledPrice, starts_at: sale.starts_at, ends_at: sale.ends_at } } : {}),
       ...(policy?.tiers.length ? { group_tiers: policy.tiers } : {}),
       equipment: {
         vehicles: vehicles.map(({ vehicle }) => ({ ...vehicle, image_url: fleetPhoto.safeParse(vehicle.image_url).data ?? null })),

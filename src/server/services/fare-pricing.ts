@@ -3,6 +3,7 @@ import { hash } from "node:crypto";
 import { farePolicySchema, maxVietQrAmount, type FareBreakdown, type FarePolicy, type FareQuote, type VoucherWrite } from "@/schemas/fare";
 import { AppError } from "@/server/errors";
 import { groupFare } from "@/lib/group-fare";
+import { routeSalePrice } from "@/lib/route-sale-price";
 
 export type VoucherTerms = Pick<VoucherWrite, "code" | "kind" | "value" | "minimum">;
 
@@ -12,13 +13,13 @@ export function readFarePolicy(value: unknown): FarePolicy | null {
 
 export function readTripFarePolicy(value: unknown, basePrice: string): FarePolicy | null {
   const policy = readFarePolicy(value);
-  return policy?.sale && BigInt(policy.sale.price) >= BigInt(basePrice) ? { ...policy, sale: null } : policy;
+  return policy?.sale && !routeSalePrice(basePrice, policy.sale) ? { ...policy, sale: null } : policy;
 }
 
 export function activeSalePrice(original: string, policy: FarePolicy | null, at: Date) {
   const sale = policy?.sale;
-  return sale && BigInt(sale.price) < BigInt(original) && Date.parse(sale.starts_at) <= +at && +at < Date.parse(sale.ends_at)
-    ? sale.price : original;
+  return sale && Date.parse(sale.starts_at) <= +at && +at < Date.parse(sale.ends_at)
+    ? routeSalePrice(original, sale) ?? original : original;
 }
 
 export function calculateFare(input: {
