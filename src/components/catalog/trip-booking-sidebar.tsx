@@ -283,7 +283,8 @@ export function TripBookingSidebar({
           {selectedDeparture && !departuresLoading && !departuresError ? (
             <DepartureSeatPicker key={selectedDeparture.departure_id} tripId={trip.trip_id} tripName={trip.name}
               departureId={selectedDeparture.departure_id} departureDate={selectedDeparture.departure_date} price={effectivePriceStr}
-              tiers={selectedDeparture.group_tiers ?? []} departurePickups={departurePickups} onBookingLockChange={setBookingLocked} />
+              originalPrice={originalPrice} tiers={selectedDeparture.group_tiers ?? []} departurePickups={departurePickups}
+              onBookingLockChange={setBookingLocked} />
           ) : (
             <p className="text-sm text-[#5C636A]">Vui lòng chọn chuyến để xem sơ đồ ghế.</p>
           )}
