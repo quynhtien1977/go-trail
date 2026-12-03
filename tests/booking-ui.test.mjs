@@ -70,7 +70,7 @@ test("unitPriceDisplay shows struck-through original price only when discounted"
   });
 });
 
-test("voucher entered at seat step carries forward and is replaced when a new voucher is applied at review", () => {
+test("voucher input normalizes codes and an accepted replacement changes the hold attempt", () => {
   const stepOne = applyVoucherSelection(undefined, "  gotrail-50 ");
   assert.deepEqual(stepOne, { voucher: "GOTRAIL-50", draft: "GOTRAIL-50" });
 
@@ -82,7 +82,7 @@ test("voucher entered at seat step carries forward and is replaced when a new vo
     error: VOUCHER_FORMAT_ERROR,
   });
 
-  // Applying a new voucher in review replaces the old voucher completely
+  // Use the normalized code after the fare quote accepts it.
   const replacedInReview = applyVoucherSelection(stepOne.voucher, "trek100");
   assert.deepEqual(replacedInReview, { voucher: "TREK100", draft: "TREK100" });
 

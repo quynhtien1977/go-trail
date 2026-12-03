@@ -13,17 +13,18 @@ import { PassengerFields, type PassengerSeat } from "./passenger-fields";
 import { readCustomerContact } from "@/lib/customer-profile-client";
 import type { CustomerProfileInput } from "@/schemas/auth";
 import type { FareQuote } from "@/schemas/fare";
-import { applyVoucherSelection } from "@/lib/booking-presentation";
 import { FareLines } from "./fare-lines";
+import { useVoucherEntry, VoucherEntry } from "./voucher-entry";
 
 type ReviewPassenger = { seat: PassengerSeat; draft: PassengerDraft; pickup: CheckoutPickup };
 const actionStyle = "inline-flex min-h-11 items-center justify-center rounded-[5px] px-4 py-2 text-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:bg-neutral-200 disabled:text-[#5C636A]";
 
 export function PassengerCheckout({ tripId, tripName, departureId, departureDate, price, seats, available,
-  departurePickups, voucher: controlledVoucher, onVoucherChange, onConflict, onLockChange }: {
+  departurePickups, callbackUrl, voucher: controlledVoucher, voucherChecking, onVoucherChange, onConflict, onLockChange }: {
   tripId: number; tripName: string; departureId: number; departureDate: string; price: string;
   seats: PassengerSeat[]; available: boolean; departurePickups?: DeparturePickupSource;
-  voucher?: string; onVoucherChange?: (voucher: string | undefined) => void;
+  callbackUrl: string; voucher?: string; voucherChecking: boolean;
+  onVoucherChange?: (voucher: string | undefined, quote?: FareQuote) => void;
   onConflict: () => void; onLockChange: (locked: boolean) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -46,19 +47,13 @@ export function PassengerCheckout({ tripId, tripName, departureId, departureDate
   const [internalVoucher, setInternalVoucher] = useState<string>();
   const isVoucherControlled = onVoucherChange !== undefined;
   const voucher = isVoucherControlled ? controlledVoucher : internalVoucher;
-  const [voucherDraft, setVoucherDraft] = useState(voucher ?? "");
   const [prevVoucher, setPrevVoucher] = useState(voucher);
   if (prevVoucher !== voucher) {
     setPrevVoucher(voucher);
-    setVoucherDraft(voucher ?? "");
     setPolicy(false);
     setSubmitError("");
   }
 
-  function updateVoucher(next: string | undefined) {
-    if (!isVoucherControlled) setInternalVoucher(next);
-    onVoucherChange?.(next);
-  }
   const [quoteRevision, setQuoteRevision] = useState(0);
   const [quoteResult, setQuoteResult] = useState<{ key: string; quote?: FareQuote; error?: string }>();
   const [contact, setContact] = useState<{ userId: number; data: CustomerProfileInput | null } | null>(null);
@@ -69,13 +64,28 @@ export function PassengerCheckout({ tripId, tripName, departureId, departureDate
   const canBook = authenticated && (session?.user.role === "Customer" || session?.user.role === "Admin");
   const contactUserId = canBook && session?.user.role === "Customer" ? session.user.user_id : undefined;
   const savedContact = contact?.userId === contactUserId ? contact?.data : undefined;
-  const quoteKey = `${departureId}:${seats.length}:${voucher ?? ""}:${quoteRevision}`;
+  const userId = session?.user.user_id;
+  const quoteScope = `${departureId}:${seats.length}:${price}:${userId ?? ""}:${quoteRevision}`;
+  const quoteKey = `${quoteScope}:${voucher ?? ""}`;
   const currentQuote = quoteResult?.key === quoteKey ? quoteResult : undefined;
   const quote = currentQuote?.quote;
-  const canConfirmQuote = quote && !currentQuote?.error && quote.fare.voucher_code === (voucher ?? null);
+  const voucherEntry = useVoucherEntry({
+    departureId, seatCount: seats.length, voucher, enabled: open && !!review && canBook && !submitting && !uncertain, userId,
+  });
+  const canConfirmQuote = quote && !currentQuote?.error && !voucherEntry.checkingCode
+    && quote.fare.voucher_code === (voucher ?? null);
+
+  function acceptVoucher(next: string | undefined, acceptedQuote?: FareQuote) {
+    attempt.current = null;
+    setQuoteResult(acceptedQuote ? { key: `${quoteScope}:${next ?? ""}`, quote: acceptedQuote } : undefined);
+    if (!isVoucherControlled) setInternalVoucher(next);
+    onVoucherChange?.(next, acceptedQuote);
+    setPolicy(false);
+    setSubmitError("");
+  }
 
   useEffect(() => {
-    if (!open || !review || !canBook || !seats.length || uncertain) return;
+    if (!open || !review || !canBook || !seats.length || uncertain || currentQuote) return;
     const controller = new AbortController();
     async function loadQuote() {
       try {
@@ -94,7 +104,7 @@ export function PassengerCheckout({ tripId, tripName, departureId, departureDate
     }
     void loadQuote();
     return () => controller.abort();
-  }, [open, review, canBook, seats.length, uncertain, departureId, voucher, quoteKey]);
+  }, [open, review, canBook, seats.length, uncertain, departureId, voucher, quoteKey, currentQuote]);
 
   useEffect(() => {
     if (!open || !contactUserId) return;
@@ -141,7 +151,10 @@ export function PassengerCheckout({ tripId, tripName, departureId, departureDate
     let active = true;
     async function resume() {
       const refreshed = await getSession({ broadcast: false });
-      if (active && refreshed?.user) setNeedsLogin(false);
+      if (active && refreshed?.user) {
+        setQuoteRevision(value => value + 1);
+        setNeedsLogin(false);
+      }
     }
     window.addEventListener("focus", resume);
     return () => { active = false; window.removeEventListener("focus", resume); };
@@ -162,7 +175,7 @@ export function PassengerCheckout({ tripId, tripName, departureId, departureDate
       return;
     }
     setReview(seats.map(seat => ({ seat, draft: { ...drafts[seat.id] }, pickup: pickups.find(item => item.key === drafts[seat.id].pickup_key)! })));
-    setVoucherDraft(voucher ?? "");
+    voucherEntry.edit(voucher ?? "");
     setQuoteRevision(value => value + 1);
     setPolicy(false);
     setSubmitError("");
@@ -231,7 +244,11 @@ export function PassengerCheckout({ tripId, tripName, departureId, departureDate
 
   return (
     <>
-      {(canBook || uncertain) && <button type="button" disabled={(!seats.length || !available) && !uncertain} onClick={() => setOpen(true)}
+      {(canBook || uncertain) && <button type="button" disabled={(!seats.length || !available || voucherChecking) && !uncertain} onClick={() => {
+        if (review && !uncertain) setQuoteRevision(value => value + 1);
+        voucherEntry.edit(voucher ?? "");
+        setOpen(true);
+      }}
         className={`${actionStyle} w-full bg-[#FEBB02] text-black hover:bg-[#E5A800]`}>
         {uncertain ? "Kiểm tra yêu cầu giữ ghế" : "Nhập thông tin hành khách"}
       </button>}
@@ -275,34 +292,11 @@ export function PassengerCheckout({ tripId, tripName, departureId, departureDate
               {quote && <dl className="divide-y divide-neutral-200 border-y border-neutral-200 text-sm">
                 <FareLines fare={quote.fare} />
               </dl>}
-              <form className="space-y-2" onSubmit={event => {
-                event.preventDefault();
-                const next = applyVoucherSelection(voucher, voucherDraft);
-                if (next.error) { setSubmitError(next.error); return; }
-                attempt.current = null;
-                updateVoucher(next.voucher);
-                setVoucherDraft(next.draft);
-                setQuoteRevision(value => value + 1);
-                setPolicy(false);
-                setSubmitError("");
-              }}>
-                <label htmlFor={`voucher-${departureId}`} className="block text-sm font-bold">Mã giảm giá</label>
-                <div className="flex flex-wrap gap-2">
-                  <input id={`voucher-${departureId}`} placeholder="Nhập mã giảm giá" className="min-h-11 min-w-0 flex-1 rounded border border-neutral-400 px-3 text-sm"
-                    value={voucherDraft} maxLength={24} onChange={event => setVoucherDraft(event.target.value)} disabled={submitting || uncertain}
-                    aria-describedby={currentQuote?.error ? `quote-error-${departureId}` : undefined} />
-                  <button className={`${actionStyle} border border-neutral-400`} disabled={!voucherDraft.trim() || submitting || uncertain}>Áp dụng</button>
-                  {voucher && <button type="button" className={`${actionStyle} text-forest-dark`} disabled={submitting || uncertain}
-                    onClick={() => { attempt.current = null; updateVoucher(undefined); setVoucherDraft(""); setQuoteRevision(value => value + 1); setPolicy(false); setSubmitError(""); }}>Bỏ mã {voucher}</button>}
-                </div>
-                {voucher && !currentQuote?.error && (
-                  <p role="status" className="text-xs text-[#5C636A]">
-                    Đang áp dụng mã <strong className="text-[#186734]">{voucher}</strong>. Nhập mã mới và bấm Áp dụng để thay thế mã cũ.
-                  </p>
-                )}
-              </form>
+              {open && canBook && <VoucherEntry id={`voucher-${departureId}`} entry={voucherEntry} voucher={voucher} seatCount={seats.length}
+                disabled={submitting || uncertain || !!selectionChanged} applied={!!voucher && quote?.fare.voucher_code === voucher && !currentQuote?.error}
+                onApply={acceptVoucher} onRemove={() => acceptVoucher(undefined)} onUnauthorized={() => setNeedsLogin(true)} />}
               {currentQuote?.error && <p id={`quote-error-${departureId}`} role="alert" className="text-sm text-red-700">{currentQuote.error}{" "}
-                <button type="button" className="min-h-11 font-semibold underline" onClick={() => { setPolicy(false); setQuoteRevision(value => value + 1); }}>Thử lại</button>
+                <button type="button" disabled={!!voucherEntry.checkingCode} className="min-h-11 font-semibold underline" onClick={() => { setPolicy(false); setQuoteRevision(value => value + 1); }}>Thử lại</button>
               </p>}
               {quote ? <>
                 {currentQuote?.error && <p className="text-sm text-neutral-700">Tạm tính trước mã giảm giá. Bỏ mã hoặc áp dụng mã hợp lệ để tiếp tục.</p>}
@@ -316,7 +310,7 @@ export function PassengerCheckout({ tripId, tripName, departureId, departureDate
               {selectionChanged && !uncertain && <p role="alert" className="text-sm text-[#C62828]">Danh sách ghế đã thay đổi. Vui lòng quay lại kiểm tra hành khách trước khi tiếp tục.</p>}
               {submitError && <p role="alert" className="text-sm text-[#C62828]">{submitError}</p>}
               {uncertain && <p role="status" className="text-sm text-[#8A5A00]">Yêu cầu trước vẫn chưa xác định được kết quả. Giữ trang này mở để thử lại cùng yêu cầu; thông tin và chuyến được giữ nguyên. Liên hệ Go-Trail nếu bạn cần hỗ trợ.</p>}
-              {sessionStatus === "loading" ? <p role="status" className="text-sm">Đang kiểm tra đăng nhập…</p> : !authenticated ? <div className="space-y-2"><Link href={`/login?callbackUrl=${encodeURIComponent(`/trips/${tripId}`)}`} target="_blank" rel="noopener noreferrer" className={`${actionStyle} border border-[#186734] text-[#186734]`}>{uncertain ? "Đăng nhập lại ở tab mới" : "Đăng nhập để giữ ghế"}</Link><p className="text-sm text-[#5C636A]">Đăng nhập mở ở tab mới để giữ nguyên thông tin. Sau khi đăng nhập, quay lại đây để tiếp tục cùng yêu cầu.</p></div> : !canBook && <p className="text-sm">Vui lòng dùng tài khoản khách hàng để đặt vé.</p>}
+              {sessionStatus === "loading" ? <p role="status" className="text-sm">Đang kiểm tra đăng nhập…</p> : !authenticated ? <div className="space-y-2"><Link href={`/login?callbackUrl=${encodeURIComponent(callbackUrl)}`} target="_blank" rel="noopener noreferrer" className={`${actionStyle} border border-[#186734] text-[#186734]`}>{uncertain ? "Đăng nhập lại ở tab mới" : "Đăng nhập để giữ ghế"}</Link><p className="text-sm text-[#5C636A]">Đăng nhập mở ở tab mới để giữ nguyên thông tin. Sau khi đăng nhập, quay lại đây để tiếp tục cùng yêu cầu.</p></div> : !canBook && <p className="text-sm">Vui lòng dùng tài khoản khách hàng để đặt vé.</p>}
               {!prepared && !uncertain && <p role="status" className="text-sm text-[#5C636A]">Thông tin đã được chuẩn bị trên trang này, chưa tạo hóa đơn và chưa giữ ghế. {confirmed ? "Vui lòng kiểm tra lại số ghế và điểm đón trước khi gửi." : "Bạn có thể sửa thông tin; gửi giữ ghế sẽ mở khi lịch đón của chuyến sẵn sàng."}</p>}
               <div className="flex flex-wrap justify-between gap-3"><button type="button" disabled={submitting || uncertain} onClick={() => { setReview(null); setSubmitError(""); }} className={`${actionStyle} border border-[#6B7280]`}>Sửa thông tin hành khách</button><button type="button" onClick={() => void submitHold()} disabled={submitting || !canBook || !policy || (!uncertain && (!prepared || !available || !canConfirmQuote || !!selectionChanged))} className={`${actionStyle} bg-[#FEBB02] text-black hover:bg-[#E5A800]`}>{submitting ? "Đang gửi yêu cầu…" : uncertain ? "Thử lại cùng yêu cầu" : "Giữ ghế và thanh toán"}</button></div>
               <p className="text-xs text-[#5C636A]">Không chuyển khoản khi chưa có hóa đơn và hướng dẫn thanh toán từ hệ thống.</p>

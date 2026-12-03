@@ -622,7 +622,7 @@ erDiagram
 - Migration `20261202000000_trekking_route_promotions` chuyển tự động khi tất cả chuyến nháp hoặc đang mở bán của cùng tuyến có một cấu hình giống nhau, loại trừ chuyến demo và cấu hình có giá ưu đãi cao hơn hoặc bằng giá cơ sở tuyến. Cấu hình khác nhau hoặc thiếu ở một số chuyến được giữ trong cột cũ để tra cứu. Quản trị viên chọn mức dùng chung tại mục Khuyến mãi.
 - `VOUCHERS` có mã chuẩn hóa unique, loại giảm, giá trị, đơn tối thiểu, thời hạn, giới hạn lượt và trạng thái tạm dừng. `VOUCHER_TRIPS` liên kết `VOUCHERS` và `TRIPS` qua hai FK với khóa chính ghép. Không có dòng liên kết nghĩa là tất cả tuyến.
 - `INVOICES.voucher_id` là FK tùy chọn đến `VOUCHERS`. `fare_breakdown` lưu giá gốc, giá bán mỗi ghế, số ghế, từng khoản giảm, mã và số tiền phải trả tại thời điểm tạo đơn. `quote_key` phục vụ đối chiếu báo giá và idempotency. Hóa đơn trước migration không có snapshot và vẫn đọc theo `total_amount` cũ.
-- Migration `20261201000200_remove_payment_review_reason` bỏ cột lý do riêng của voucher. Migration dừng nếu cột có dữ liệu tại thời điểm chạy. Trạng thái thanh toán, số tiền thực nhận, payload webhook và liên kết hóa đơn tiếp tục được lưu.
+- Migration `20261201000200_remove_payment_review_reason` bỏ cột lý do cũ của voucher nếu chưa có dữ liệu. Migration `20261203000000_record_unavailable_voucher_payment` thêm `payments.voucher_unavailable` để lưu lý do voucher hết lượt khi đối soát. Trạng thái thanh toán, số tiền thực nhận, payload webhook và liên kết hóa đơn tiếp tục được lưu.
 
 ## 7. Quy tắc dữ liệu và đồng thời
 
@@ -783,7 +783,7 @@ Theo quyết định B04 (10/11/2026), một payment `Success` có thể lớn h
 - Đơn `Pending` chưa hết hạn giữ một lượt, `Paid` tiêu thụ một lượt. Đơn hết TTL trả lượt dù cron chưa đổi trạng thái. Giữ ghế và ghi Paid cùng khóa dòng voucher. Các đường này khóa departure trước voucher và khóa invoice/ghế sau voucher. Cron chỉ khóa invoice/ghế. Đếm lượt theo thời điểm ra quyết định sau khi lấy khóa.
 - Retry cùng idempotency key và cùng dữ liệu trả đúng hóa đơn đã tạo. Đổi mã, báo giá hoặc thông tin ghế/hành khách dưới cùng key trả conflict.
 - Khi chuyển tiền sau TTL, sử dụng giá hóa đơn và các điều kiện B04 hiện có. Với voucher, hệ thống kiểm tra còn lượt để dùng lại. Nếu hết lượt, lưu `NeedsReview`, số tiền thực nhận và cờ `payments.voucher_unavailable` để Admin thấy lý do trên màn Đối soát. Không phát thêm vé hoặc tiêu thụ thêm lượt khi webhook được gửi lại.
-- Trang chuyến hiển thị các bậc đã cấu hình và giá gốc bị gạch khi giá ưu đãi đang áp dụng. Bước chọn ghế hiển thị mức giảm theo nhóm trên số ghế đã chọn. Checkout hiển thị riêng giảm giá tuyến, giảm mua nhiều ghế và mã giảm giá. Nếu voucher bị từ chối, khách vẫn thấy tạm tính với hai loại giảm tự động và cần bỏ hoặc đổi mã để tiếp tục. VietQR lấy `total_amount` sau giảm. Doanh thu vé dựa trên giá đã chốt của đơn Paid.
+- Trang chuyến hiển thị các bậc đã cấu hình và giá gốc bị gạch khi giá ưu đãi đang áp dụng. Khách cần đăng nhập trước khi nhập mã giảm giá. Sau khi đăng nhập, trang mở lại đúng chuyến ở phần chọn ghế. Bước chọn ghế hiển thị giảm giá theo số ghế đã chọn. Checkout hiển thị riêng giảm giá tuyến, giảm mua nhiều ghế và mã giảm giá. Mã mới thay mã đang dùng khi báo giá xác nhận hợp lệ. Nếu mã mới bị từ chối, giao diện báo lỗi và giữ báo giá đang áp dụng. Khi mã đang dùng hết hiệu lực, khách cần bỏ hoặc đổi mã trước khi giữ ghế. VietQR lấy `total_amount` sau giảm. Doanh thu vé dựa trên giá đã chốt của đơn Paid.
 
 ## 8. Thanh toán và hoàn tiền
 
