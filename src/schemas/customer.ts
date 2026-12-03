@@ -23,6 +23,7 @@ export type CustomerTicketDto = {
 export type CustomerBookingDto = {
   invoice_id: number; departure_id: number; status: "Pending" | "Paid" | "Expired" | "Cancelled";
   total_amount: string; created_at: string; expires_at: string;
+  paid_at: string | null;
   responsible_name_snapshot: string | null; responsible_role_snapshot: string | null;
   trip_name: string; departure_date: string; tickets: CustomerTicketDto[];
 };

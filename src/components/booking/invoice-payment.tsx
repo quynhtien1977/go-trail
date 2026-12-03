@@ -9,7 +9,7 @@ import { BookingClientError, fetchInvoice } from "@/lib/booking-client";
 import { formatVietnamDateTime, formatVnd } from "@/lib/catalog-client";
 import { remainingInvoiceSeconds } from "@/lib/booking-presentation";
 
-const invoiceLabels = { Pending: "Chờ thanh toán", Paid: "Đã thanh toán", Expired: "Đã hết hạn", Cancelled: "Đơn không còn hiệu lực" };
+const invoiceLabels = { Pending: "Chờ thanh toán", Paid: "Đã thanh toán", Expired: "Hết hạn giữ ghế", Cancelled: "Đã hủy · Dữ liệu cũ" };
 const dateOptions: Intl.DateTimeFormatOptions = { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" };
 
 export function InvoicePayment({ invoiceId }: { invoiceId: string }) {
@@ -136,7 +136,7 @@ export function InvoicePayment({ invoiceId }: { invoiceId: string }) {
                     <p className="font-semibold">Ghế {ticket.seat_name} · {ticket.passenger_name}</p>
                     <p>{ticket.pickup_name}</p><p className="text-[#5C636A]">{ticket.pickup_address}</p>
                     <p>Giờ đón: {formatVietnamDateTime(ticket.pickup_time, dateOptions)}</p>
-                    <p>{formatVnd(ticket.unit_price)} · {ticket.status === "Valid" ? "Vé hợp lệ" : ticket.status === "Pending" ? "Chờ thanh toán" : "Vé không còn hiệu lực"}</p>
+                    <p>{formatVnd(ticket.unit_price)} · {ticket.status === "Valid" ? "Vé hợp lệ" : invoice.status === "Expired" ? "Không còn hiệu lực do hết hạn giữ ghế" : ticket.status === "Pending" ? "Giữ ghế · chờ thanh toán" : "Không còn hiệu lực"}</p>
                   </li>
                 ))}
               </ul>

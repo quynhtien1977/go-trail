@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, before, beforeEach, after, test } from "node:test";
 import { createTestDatabase } from "./helpers/test-database.mjs";
+import { readFinanceReport } from "../src/server/services/revenue.ts";
 import {
   listStaffInvoices,
   readStaffInvoice,
@@ -165,6 +166,7 @@ describe("M01 staff invoices and ticket lookup (SCRUM-72)", () => {
         reference_code: "REF-1001",
         status: "Success",
         raw_payload: "{}",
+        created_at: new Date("2026-11-24T18:30:00Z"),
       },
     });
 
@@ -192,11 +194,13 @@ describe("M01 staff invoices and ticket lookup (SCRUM-72)", () => {
     assert.equal(result1.items[0].payment_code, "TB1001");
     assert.equal(result1.items[0].responsible_name_snapshot, "Route Manager 1");
     assert.equal(result1.items[0].total_amount, "1500000");
+    assert.equal(result1.items[0].paid_at, "2026-11-24T18:30:00.000Z");
 
     const result2 = await listStaffInvoices(db, routeMgr2);
     assert.equal(result2.items.length, 1);
     assert.equal(result2.items[0].invoice_id, invoice2.invoice_id);
     assert.equal(result2.items[0].payment_code, "TB1002");
+    assert.equal(result2.items[0].paid_at, null);
   });
 
   test("Admin can see all invoices and filter by responsible_user_id or status", async () => {
@@ -220,6 +224,30 @@ describe("M01 staff invoices and ticket lookup (SCRUM-72)", () => {
     assert.equal(await db.invoice.count(), 2);
   });
 
+  test("expired holds leave waiting filters at the deadline before storage is cleaned", async () => {
+    const at = invoice2.expires_at;
+    const before = new Date(at.getTime() - 1);
+    await db.invoice.update({ where: { invoice_id: invoice2.invoice_id }, data: { created_at: new Date("2026-11-25T23:45:00Z") } });
+    const list = (status, now) => listStaffInvoices(db, routeMgr2, { status, search: "TB1002" }, now);
+    assert.equal((await list("Pending", before)).pagination.totalItems, 1);
+    assert.equal((await list("Pending", at)).pagination.totalItems, 0);
+    const expired = await list("Expired", at);
+    assert.equal(expired.pagination.totalItems, 1);
+    assert.equal(expired.items[0].status, "Expired");
+    const detail = await readStaffInvoice(db, routeMgr2, invoice2.invoice_id, at);
+    assert.equal(detail.status, "Expired");
+    assert.equal(detail.tickets[0].status, "Cancelled");
+    const inactive = await searchStaffTickets(db, routeMgr2, { status: "Cancelled" }, at);
+    assert.deepEqual(inactive.items.map(item => [item.detail_id, item.status, item.invoice.status]),
+      [[ticket2.detail_id, "Cancelled", "Expired"]]);
+    assert.equal((await searchStaffTickets(db, routeMgr2, { status: "Pending" }, at)).pagination.totalItems, 0);
+    const report = await readFinanceReport(db, adminUser, { year: "2026", period: "month", start_month: "10", months: "3" }, at);
+    assert.ok(report.activity.invoices.some(row => row.status === "Expired" && row.count === 1));
+    assert.ok(report.activity.tickets.some(row => row.status === "Cancelled" && row.count === 1));
+    assert.equal((await db.invoice.findUniqueOrThrow({ where: { invoice_id: invoice2.invoice_id } })).status, "Pending");
+    assert.equal((await db.invoiceDetail.findUniqueOrThrow({ where: { detail_id: ticket2.detail_id } })).status, "Pending");
+  });
+
   test("RouteMgr can read details of an invoice they are responsible for, but gets 404 for another manager's invoice", async () => {
     const ownDetail = await readStaffInvoice(db, routeMgr1, invoice1.invoice_id);
     assert.equal(ownDetail.invoice_id, invoice1.invoice_id);
@@ -227,6 +255,7 @@ describe("M01 staff invoices and ticket lookup (SCRUM-72)", () => {
     assert.equal(ownDetail.tickets.length, 1);
     assert.equal(ownDetail.tickets[0].seat_name, "A01");
     assert.equal(ownDetail.payments.length, 1);
+    assert.equal(ownDetail.paid_at, "2026-11-24T18:30:00.000Z");
     assert.deepEqual(Object.keys(ownDetail.payments[0]).sort(), ["amount", "created_at", "payment_id", "status"],
       "status-level payment view: no bank transaction or reference ids for RouteMgr (PRD 3.2)");
     assert.deepEqual(Object.keys(ownDetail.tickets[0]).sort(), ["check_in_status", "check_in_time", "dep_seat_id", "detail_id",

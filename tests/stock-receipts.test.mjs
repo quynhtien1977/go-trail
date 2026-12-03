@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createTestDatabase } from "./helpers/test-database.mjs";
 import { getItemStock } from "../src/server/repositories/inventory.ts";
-import { financeYears } from "../src/server/repositories/revenue.ts";
+import { financeTotals } from "../src/server/repositories/revenue.ts";
 import { changeStockReceipt, createReceiptDraft, editReceiptDraft, listStockReceipts, readStockReceipt } from "../src/server/services/stock-receipts.ts";
 
 test("warehouse draft needs no supplier invoice and admin approval records a simulated payment and stock once", async t => {
@@ -92,7 +92,7 @@ test("stock receipt approval reconciles invoices, enforces role and ownership, a
   const pending = await move(warehouse, "submit", draft.version);
   await assert.rejects(move(warehouse, "approve", pending.version), { code: "FORBIDDEN" });
   assert.equal(await getItemStock(db, water.item_id), 1);
-  assert.equal((await financeYears(db, 2026))[0].supplies_cost, "10000");
+  assert.equal((await financeTotals(db, 2026)).annual[0].supplies_cost, "10000");
   const returned = await move(admin, "return", pending.version, { reason: "Bổ sung ghi chú" });
   assert.equal(returned.review_note, "Bổ sung ghi chú");
   const edited = await editReceiptDraft(db, warehouse, draft.receipt_id, { ...fields, version: returned.version, note: "Đã bổ sung" });
@@ -112,7 +112,7 @@ test("stock receipt approval reconciles invoices, enforces role and ownership, a
   assert.equal(await getItemStock(db, kit.item_id), 2);
   assert.equal(await db.supplyTransaction.count({ where: { receipt_line_id: { not: null } } }), 2);
   assert.equal(await db.auditLog.count({ where: { action: "MoneyRecorded", table_name: "stock_receipts" } }), 1);
-  assert.equal((await financeYears(db, 2026))[0].supplies_cost, "85000");
+  assert.equal((await financeTotals(db, 2026)).annual[0].supplies_cost, "85000");
   assert.equal((await listStockReceipts(db, admin, { source: "legacy" })).page.items.length, 1);
   await assert.rejects(editReceiptDraft(db, warehouse, draft.receipt_id, { ...fields, version: posted.version }), { code: "RESOURCE_CONFLICT" });
 });

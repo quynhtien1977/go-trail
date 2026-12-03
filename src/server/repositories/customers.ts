@@ -1,6 +1,7 @@
 import "server-only";
 import type { Prisma, UserStatus } from "@/generated/prisma/client";
 import type { DataClient } from "./database";
+import { firstSuccessfulPaymentTimes } from "./payments";
 
 // RouteMgr reads the current invoices they are responsible for; Admin passes an empty owner scope.
 export type InvoiceScope = { responsible_user_id?: number };
@@ -19,7 +20,7 @@ const bookingSelect = {
       seat: { select: { seat: { select: { seat_name: true } } } } },
   },
 } satisfies Prisma.InvoiceSelect;
-export type CustomerBookingRow = Prisma.InvoiceGetPayload<{ select: typeof bookingSelect }>;
+export type CustomerBookingRow = Prisma.InvoiceGetPayload<{ select: typeof bookingSelect }> & { paid_at: Date | null };
 
 // Never selects password_hash or auth_version; the directory is a read-only projection.
 const customerSelect = (scope: InvoiceScope) => ({
@@ -54,7 +55,10 @@ export function findCustomer(db: DataClient, userId: number, scope: InvoiceScope
   return db.user.findFirst({ where: { user_id: userId, ...customerWhere(scope) }, select: customerSelect(scope) });
 }
 
-export function findCustomerBookings(db: DataClient, userId: number, scope: InvoiceScope, take: number) {
-  return db.invoice.findMany({ where: { customer_id: userId, ...operationalInvoices(scope) }, select: bookingSelect,
+export async function findCustomerBookings(db: DataClient, userId: number, scope: InvoiceScope, take: number): Promise<CustomerBookingRow[]> {
+  const rows = await db.invoice.findMany({ where: { customer_id: userId, ...operationalInvoices(scope) }, select: bookingSelect,
     orderBy: [{ created_at: "desc" }, { invoice_id: "desc" }], take });
+  const paidTimes = await firstSuccessfulPaymentTimes(db,
+    rows.filter(row => row.status === "Paid").map(row => row.invoice_id));
+  return rows.map(row => ({ ...row, paid_at: paidTimes.get(row.invoice_id) ?? null }));
 }

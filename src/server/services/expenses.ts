@@ -5,7 +5,7 @@ import { requireActor, requireRole, type Actor } from "@/server/auth/authorizati
 import { AppError } from "@/server/errors";
 import { inTransaction, type Database } from "@/server/repositories/database";
 import { findDeparture, lockDeparture } from "@/server/repositories/departures";
-import { findExpenseRetry, insertExpense, isStaffAssigned, pageDepartureExpenses, recordedStaffFee, staffFeeTotals } from "@/server/repositories/expenses";
+import { findExpenseRetry, insertExpense, pageDepartureExpenses, staffFeeTotals } from "@/server/repositories/expenses";
 import { bindDb } from "./bind-db";
 
 function expenseDto(row: Awaited<ReturnType<typeof insertExpense>>): DepartureExpenseDto {
@@ -27,7 +27,7 @@ export async function readDepartureExpenses(db: Database, identity: Actor, input
     const direct = (type: string) => BigInt(groups.find(group => group.cost_type === type)?._sum.amount?.toFixed(0) ?? "0");
     const materialCost = supplies.every(row => row.amount !== null)
       ? supplies.reduce((sum, row) => sum + BigInt(row.amount!), BigInt(0)) : null;
-    return { items: items.map(expenseDto), staff, total, supplies,
+    return { items: items.map(expenseDto), staff, total, supplies, can_record_expense: departure.status === "Ended",
       breakdown: { staff: String(direct("Staff")), vehicle: String(direct("Fuel") + direct("Toll")), other: String(direct("Other")),
         supplies: materialCost?.toString() ?? null, allocated_total: materialCost === null ? null : String(BigInt(total) + materialCost) },
       pagination: { page, pageSize, totalItems: totals._count, totalPages: Math.ceil(totals._count / pageSize) } };
@@ -51,16 +51,7 @@ export async function recordDepartureExpense(db: Database, identity: Actor, inpu
         previous.description === data.description) return expenseDto(previous);
       throw new AppError("RESOURCE_CONFLICT", 409);
     }
-    if (data.staff_id != null) {
-      const assignment = await isStaffAssigned(tx, data.departure_id, data.staff_id);
-      if (!assignment) throw new AppError("INVALID_INPUT", 422);
-      if (assignment.agreed_fee != null) {
-        if (departure.status === "Ended") throw new AppError("RESOURCE_CONFLICT", 409);
-        const prior = await recordedStaffFee(tx, data.departure_id, data.staff_id);
-        const paid = BigInt(prior._sum.amount?.toFixed(0) ?? "0");
-        if (paid + BigInt(data.amount) > BigInt(assignment.agreed_fee.toFixed(0))) throw new AppError("RESOURCE_CONFLICT", 409);
-      }
-    }
+    if (departure.status !== "Ended" || data.cost_type === "Staff") throw new AppError("RESOURCE_CONFLICT", 409);
     try {
       const saved = await insertExpense(tx, data);
       await writeAudit(tx, actor.user_id, { action: "MoneyRecorded", table_name: "departure_costs", record_id: saved.cost_id, amount: data.amount });

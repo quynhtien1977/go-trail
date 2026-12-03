@@ -24,15 +24,16 @@ function SupplyWorkspaceView({ portal, role }: { portal: "staff" | "leader"; rol
   const capability = supplyRoleCapabilities(role);
   const manage = portal === "staff" && capability.canManageCatalog;
   const [tab, setTab] = useState("catalog");
+  const tabTone = portal === "staff" ? "backoffice" : "default";
   return <div className="space-y-5">
     {portal === "staff" && <div className="flex flex-wrap items-center justify-between gap-3">
-      <h1 className="text-2xl font-bold">{manage ? "Kho vật tư" : "Vật tư theo chuyến"}</h1>
+      <h1 className="text-2xl font-bold text-[#263449]">{manage ? "Kho vật tư" : "Vật tư theo chuyến"}</h1>
       {manage && <Link href="/staff/supplies/receipts" className={buttonOutline}>Phiếu nhập kho</Link>}
     </div>}
     {manage ? <Tabs value={tab} onValueChange={setTab}>
-      <TabsList className="max-w-full" aria-label="Nghiệp vụ vật tư">
-        <TabsTrigger value="catalog">Danh mục và tồn kho</TabsTrigger>
-        <TabsTrigger value="departures">Theo chuyến</TabsTrigger>
+      <TabsList tone={tabTone} className="max-w-full" aria-label="Nghiệp vụ vật tư">
+        <TabsTrigger tone={tabTone} value="catalog">Danh mục và tồn kho</TabsTrigger>
+        <TabsTrigger tone={tabTone} value="departures">Theo chuyến</TabsTrigger>
       </TabsList>
       <TabsContent value="catalog"><InventoryCatalog /></TabsContent>
       <TabsContent value="departures"><DepartureSuppliesPanel portal={portal} canEdit /></TabsContent>

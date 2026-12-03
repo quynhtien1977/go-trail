@@ -31,8 +31,16 @@ export type ManagedTicketView = {
   unitPrice?: string | null;
   status: ManagedTicketStatus;
   checkInStatus: ManagedCheckInStatus;
+  checkInTime?: string | null;
   responsibleNameSnapshot: string | null;
   responsibleRoleSnapshot: string | null;
+};
+
+export type ManagedInvoicePayment = {
+  paymentId: number;
+  amount: string;
+  status: "Success" | "NeedsReview";
+  createdAt: string;
 };
 
 export type ManagedInvoiceView = {
@@ -48,10 +56,12 @@ export type ManagedInvoiceView = {
   status: ManagedInvoiceStatus;
   totalAmount: string;
   createdAt: string;
+  paidAt?: string | null;
   expiresAt: string;
   responsibleNameSnapshot: string | null;
   responsibleRoleSnapshot: string | null;
   ticketCount?: number;
+  payments?: ManagedInvoicePayment[];
   tickets: {
     detailId: number;
     seatName: string;
@@ -62,6 +72,7 @@ export type ManagedInvoiceView = {
     unitPrice?: string | null;
     status: ManagedTicketStatus;
     checkInStatus: ManagedCheckInStatus;
+    checkInTime?: string | null;
   }[];
 };
 
@@ -256,6 +267,7 @@ export function describeInvoicePaymentAndCheckIn(input: {
   invoiceStatusTone: StatusBadgeTone;
   ticketStatusLabel: string;
   ticketStatusTone: StatusBadgeTone;
+  checkInApplicable: boolean;
   checkInStatusLabel: string;
   checkInStatusTone: StatusBadgeTone;
 } {
@@ -263,32 +275,80 @@ export function describeInvoicePaymentAndCheckIn(input: {
     Paid: { label: "Đã thanh toán", tone: "success" },
     Pending: { label: "Chờ thanh toán", tone: "warning" },
     Expired: { label: "Hết hạn giữ ghế", tone: "neutral" },
-    Cancelled: { label: "Đã hủy giữ ghế", tone: "danger" },
+    Cancelled: { label: "Đã hủy · Dữ liệu cũ", tone: "danger" },
   };
 
-  const ticketMap: Record<ManagedTicketStatus, { label: string; tone: StatusBadgeTone }> = {
-    Valid: { label: "Vé hợp lệ", tone: "success" },
-    Pending: { label: "Chờ phát hành vé", tone: "warning" },
-    Cancelled: { label: "Vé không còn hiệu lực", tone: "neutral" },
-  };
+  let ticketInfo: { label: string; tone: StatusBadgeTone };
+  if (input.ticketStatus === "Valid") {
+    ticketInfo = { label: "Vé hợp lệ", tone: "success" };
+  } else if (input.invoiceStatus === "Expired") {
+    ticketInfo = { label: "Không còn hiệu lực do hết hạn giữ ghế", tone: "neutral" };
+  } else if (input.ticketStatus === "Pending") {
+    ticketInfo =
+      input.invoiceStatus === "Paid"
+        ? { label: "Chờ phát hành vé", tone: "warning" }
+        : { label: "Giữ ghế · chờ thanh toán", tone: "warning" };
+  } else {
+    ticketInfo = { label: "Không còn hiệu lực", tone: "neutral" };
+  }
 
+  const checkInApplicable = input.invoiceStatus === "Paid" && input.ticketStatus === "Valid";
   const checkInMap: Record<ManagedCheckInStatus, { label: string; tone: StatusBadgeTone }> = {
     CheckedIn: { label: "Đã lên xe", tone: "success" },
-    Pending: { label: "Chưa điểm danh", tone: "neutral" },
+    Pending: { label: "Chưa lên xe", tone: "neutral" },
     Absent: { label: "Vắng mặt", tone: "danger" },
   };
 
   const inv = invoiceMap[input.invoiceStatus];
-  const tkt = ticketMap[input.ticketStatus];
-  const chk = checkInMap[input.checkInStatus];
+  const chk = checkInApplicable
+    ? checkInMap[input.checkInStatus]
+    : { label: "Không áp dụng", tone: "neutral" as StatusBadgeTone };
 
   return {
     invoiceStatusLabel: inv.label,
     invoiceStatusTone: inv.tone,
-    ticketStatusLabel: tkt.label,
-    ticketStatusTone: tkt.tone,
+    ticketStatusLabel: ticketInfo.label,
+    ticketStatusTone: ticketInfo.tone,
+    checkInApplicable,
     checkInStatusLabel: chk.label,
     checkInStatusTone: chk.tone,
+  };
+}
+
+export function summarizeInvoicePayments(
+  invoice: Pick<ManagedInvoiceView, "status" | "totalAmount" | "payments" | "paidAt">,
+): {
+  ticketAmount: string;
+  paidAt: string | null;
+  receivedAmount: string | null;
+  needsReviewCount: number;
+  needsReviewAmount: string | null;
+  needsReviewPayments: ManagedInvoicePayment[];
+} {
+  const hasPayments = invoice.payments !== undefined;
+  const payments = invoice.payments ?? [];
+  const successPayments = payments
+    .filter((payment) => payment.status === "Success")
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const needsReviewPayments = payments
+    .filter((payment) => payment.status === "NeedsReview")
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+
+  const zero = BigInt(0);
+  const sumAmounts = (rows: readonly ManagedInvoicePayment[]) =>
+    rows.reduce<bigint>((total, item) => total + BigInt(item.amount), zero).toString();
+
+  const resolvedPaidAt = invoice.status === "Paid"
+    ? (hasPayments ? (successPayments[0]?.createdAt ?? null) : (invoice.paidAt ?? null))
+    : null;
+
+  return {
+    ticketAmount: invoice.totalAmount,
+    paidAt: resolvedPaidAt,
+    receivedAmount: successPayments.length > 0 ? sumAmounts(successPayments) : null,
+    needsReviewCount: needsReviewPayments.length,
+    needsReviewAmount: needsReviewPayments.length > 0 ? sumAmounts(needsReviewPayments) : null,
+    needsReviewPayments,
   };
 }
 
@@ -308,6 +368,7 @@ export function mapCustomerDetailToManagedInvoices(
     status: booking.status,
     totalAmount: booking.total_amount,
     createdAt: booking.created_at,
+    paidAt: booking.paid_at ?? null,
     expiresAt: booking.expires_at,
     responsibleNameSnapshot: booking.responsible_name_snapshot,
     responsibleRoleSnapshot: booking.responsible_role_snapshot,
@@ -322,6 +383,7 @@ export function mapCustomerDetailToManagedInvoices(
       unitPrice: null,
       status: ticket.status,
       checkInStatus: ticket.check_in_status,
+      checkInTime: null,
     })),
   }));
 }
@@ -426,6 +488,7 @@ function mapStaffInvoiceBase(dto: StaffInvoiceSummaryDto): Omit<ManagedInvoiceVi
     status: dto.status,
     totalAmount: dto.total_amount,
     createdAt: dto.created_at,
+    paidAt: dto.paid_at ?? null,
     expiresAt: dto.expires_at,
     responsibleNameSnapshot: dto.responsible_name_snapshot,
     responsibleRoleSnapshot: dto.responsible_role_snapshot,
@@ -441,11 +504,22 @@ export function mapStaffInvoiceSummaryToView(dto: StaffInvoiceSummaryDto): Manag
   };
 }
 
-/** Maps a staff invoice detail DTO including per-ticket status, check-in status, and pickup point. */
+/** Maps a staff invoice detail DTO including per-ticket status, check-in status, pickup point, and payments. */
 export function mapStaffInvoiceDetailToView(dto: StaffInvoiceDetailDto): ManagedInvoiceView {
+  const base = mapStaffInvoiceBase(dto);
+  const earliestSuccess = dto.payments
+    .filter((payment) => payment.status === "Success")
+    .sort((a, b) => a.created_at.localeCompare(b.created_at))[0]?.created_at ?? null;
   return {
-    ...mapStaffInvoiceBase(dto),
+    ...base,
+    paidAt: dto.status === "Paid" ? (base.paidAt ?? earliestSuccess) : null,
     ticketCount: dto.tickets.length,
+    payments: dto.payments.map((payment) => ({
+      paymentId: payment.payment_id,
+      amount: payment.amount,
+      status: payment.status,
+      createdAt: payment.created_at,
+    })),
     tickets: dto.tickets.map((ticket) => ({
       detailId: ticket.detail_id,
       seatName: ticket.seat_name,
@@ -456,6 +530,7 @@ export function mapStaffInvoiceDetailToView(dto: StaffInvoiceDetailDto): Managed
       unitPrice: ticket.unit_price,
       status: ticket.status,
       checkInStatus: ticket.check_in_status,
+      checkInTime: ticket.check_in_time,
     })),
   };
 }
@@ -481,6 +556,7 @@ export function mapStaffTicketToView(dto: StaffTicketSearchResultDto): ManagedTi
     unitPrice: dto.unit_price,
     status: dto.status,
     checkInStatus: dto.check_in_status,
+    checkInTime: dto.check_in_time,
     responsibleNameSnapshot: dto.invoice.responsible_name_snapshot,
     responsibleRoleSnapshot: null,
   };

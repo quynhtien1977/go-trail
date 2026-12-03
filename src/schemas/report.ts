@@ -16,11 +16,12 @@ export const quarterlyRevenueQuery = z.strictObject({
   year: reportYear,
 });
 export const financeReportQuery = z.strictObject({
-  year: reportYear.optional(),
+  year: z.union([reportYear, z.literal("all")]).optional(),
   group_by: z.enum(["trip", "departure", "staff", "customer"]).default("departure"),
   period: z.enum(["year", "quarter", "month"]).default("quarter"),
   start_month: z.enum(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"]).default("1").transform(Number),
   months: z.enum(["3", "6", "9", "12"]).default("3").transform(Number),
+  limit: z.enum(["5", "10", "20", "30", "40", "50"]).default("10").transform(Number),
   page: z.string().regex(/^[1-9]\d{0,3}$/).default("1").transform(Number),
 });
 export type FinanceGroup = z.infer<typeof financeReportQuery>["group_by"];
@@ -36,17 +37,38 @@ export type FinanceYear = {
   balance: string;
   expense_entries: number;
 };
+export type FinanceMonth = FinanceYear & { month: number };
+export type FinancePeriodRanking = {
+  label: string;
+  total: string;
+  other_amount: string;
+  items: { id: number; label: string; amount: string }[];
+};
+type StatusCount = { status: string; count: number };
+export type FinanceActivity = {
+  departures: StatusCount[];
+  invoices: StatusCount[];
+  tickets: StatusCount[];
+  check_in: StatusCount[];
+  stock_receipts: StatusCount[];
+  payments: (StatusCount & { amount: string })[];
+};
 export type FinanceReport = {
   annual: FinanceYear[];
-  year: number;
+  monthly: FinanceMonth[];
+  year: number | null;
   group_by: FinanceGroup;
   period: FinancePeriod;
-  columns: { label: string; first_month: number; last_month: number }[];
+  columns: { label: string; first_month: number; last_month: number; year?: number }[];
   items: { id: number; label: string; departure_at: string | null; amounts: string[]; total: string }[];
   period_amounts: string[];
   period_total: string;
+  period_rankings: FinancePeriodRanking[];
+  activity: FinanceActivity;
+  limit: number;
   page: number;
   has_more: boolean;
+  can_load_more: boolean;
 };
 export type QuarterlyAmounts = [string, string, string, string];
 export type QuarterlyRevenueReport = {

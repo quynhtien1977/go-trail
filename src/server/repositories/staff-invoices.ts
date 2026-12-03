@@ -1,8 +1,10 @@
 import "server-only";
 import type { Prisma, InvoiceStatus, TicketStatus, CheckInStatus } from "@/generated/prisma/client";
 import type { DataClient } from "./database";
+import { firstSuccessfulPaymentTimes } from "./payments";
 
 export type InvoiceFilters = {
+  at: Date;
   responsibleUserId?: number;
   status?: InvoiceStatus;
   departureId?: number;
@@ -14,6 +16,7 @@ export type InvoiceFilters = {
 };
 
 export type TicketFilters = {
+  at: Date;
   responsibleUserId?: number;
   ownedDepartureUserId?: number;
   ticketCode?: string;
@@ -26,11 +29,24 @@ export type TicketFilters = {
   pageSize: number;
 };
 
+function invoiceStatusFilter(status: InvoiceStatus, at: Date): Prisma.InvoiceWhereInput {
+  if (status === "Pending") return { status, expires_at: { gt: at } };
+  if (status === "Expired") return { OR: [{ status }, { status: "Pending", expires_at: { lte: at } }] };
+  return { status };
+}
+
+function ticketStatusFilter(status: TicketStatus, at: Date): Prisma.InvoiceDetailWhereInput {
+  const expired = invoiceStatusFilter("Expired", at);
+  if (status === "Pending") return { status, NOT: { invoice: expired } };
+  if (status === "Cancelled") return { OR: [{ status }, { status: "Pending", invoice: expired }] };
+  return { status };
+}
+
 export async function pageStaffInvoices(db: DataClient, filters: InvoiceFilters) {
   const where: Prisma.InvoiceWhereInput = {
     departure: { is_demo: false },
     ...(filters.responsibleUserId !== undefined ? { responsible_user_id: filters.responsibleUserId } : {}),
-    ...(filters.status ? { status: filters.status } : {}),
+    ...(filters.status ? { AND: [invoiceStatusFilter(filters.status, filters.at)] } : {}),
     ...(filters.departureId ? { departure_id: filters.departureId } : {}),
     ...(filters.fromDate || filters.toDate ? {
       created_at: {
@@ -75,7 +91,12 @@ export async function pageStaffInvoices(db: DataClient, filters: InvoiceFilters)
   });
 
   const totalItems = await db.invoice.count({ where });
-  return { rows, totalItems };
+  const paidTimes = await firstSuccessfulPaymentTimes(db,
+    rows.filter(row => row.status === "Paid").map(row => row.invoice_id));
+  return {
+    rows: rows.map(row => ({ ...row, paid_at: paidTimes.get(row.invoice_id) ?? null })),
+    totalItems,
+  };
 }
 
 export function findStaffInvoiceDetail(db: DataClient, invoiceId: number, responsibleUserId?: number) {
@@ -153,7 +174,7 @@ export async function pageStaffTickets(db: DataClient, filters: TicketFilters) {
     ...(filters.passengerPhone ? { passenger_phone: { contains: filters.passengerPhone } } : {}),
     ...(filters.passengerName ? { passenger_name: { contains: filters.passengerName, mode: "insensitive" } } : {}),
     ...(filters.checkInStatus ? { check_in_status: filters.checkInStatus } : {}),
-    ...(filters.status ? { status: filters.status } : {}),
+    ...(filters.status ? { AND: [ticketStatusFilter(filters.status, filters.at)] } : {}),
   };
 
   const rows = await db.invoiceDetail.findMany({
@@ -172,6 +193,7 @@ export async function pageStaffTickets(db: DataClient, filters: TicketFilters) {
         select: {
           payment_code: true,
           status: true,
+          expires_at: true,
           responsible_name_snapshot: true,
           departure: {
             select: {

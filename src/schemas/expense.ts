@@ -29,6 +29,7 @@ export type DepartureExpenseDto = {
   description: string; created_at: string | null; staff: { staff_id: number; full_name: string } | null;
 };
 export type DepartureExpensesDto = Page<DepartureExpenseDto> & {
+  can_record_expense: boolean;
   total: string;
   breakdown: { staff: string; vehicle: string; other: string; supplies: string | null; allocated_total: string | null };
   supplies: { item_id: number; name: string; unit: string; issued: string; returned: string; used: string; amount: string | null }[];

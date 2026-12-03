@@ -5,7 +5,7 @@ import * as departures from "@/server/repositories/departures";
 import { agreedCrewFees, insertExpense, recordedStaffFee } from "@/server/repositories/expenses";
 import { assertConfirmingAssignments, assertOpeningAssignments } from "./assignments";
 import type { Page } from "@/schemas/catalog";
-import { createDepartureSchema, departureQuerySchema, updateDepartureSchema, type DepartureOptionDto, type EndedDepartureDto, type ManagedDepartureDto } from "@/schemas/departure";
+import { createDepartureSchema, departureOptionsQuerySchema, departureQuerySchema, updateDepartureSchema, type DepartureOptionDto, type EndedDepartureDto, type ManagedDepartureDto } from "@/schemas/departure";
 import { requireActor, requireRole, type Actor, type AuthDatabase } from "@/server/auth/authorization";
 import { writeAudit } from "@/server/audit";
 import { AppError } from "@/server/errors";
@@ -29,7 +29,7 @@ function assertId(id: number) {
 }
 function dto(row: departures.DepartureRow): ManagedDepartureDto {
   const { trip, pickups, ...fields } = row;
-  return { ...fields, departure_date: row.departure_date.toISOString(), booking_deadline: row.booking_deadline.toISOString(),
+  return { ...fields, trip_name: trip.name, departure_date: row.departure_date.toISOString(), booking_deadline: row.booking_deadline.toISOString(),
     price_override: row.price_override?.toFixed(0) ?? null, price: (row.price_override ?? trip.base_price).toFixed(0),
     pickups: pickups.map(({ pickup, ...item }) => ({ ...item, ...pickup, pickup_time: item.pickup_time.toISOString() })) };
 }
@@ -111,6 +111,16 @@ export async function listManagedDepartures(db: Database, identity: Actor, tripI
     await routeManager(tx, identity);
     if (!await departures.countTrip(tx, tripId)) throw new AppError("NOT_FOUND", 404);
     const { rows, totalItems } = await departures.pageDepartures(tx, tripId, query);
+    return { items: rows.map(dto), pagination: { page: query.page, pageSize: query.pageSize, totalItems,
+      totalPages: Math.ceil(totalItems / query.pageSize) } };
+  }, { isolationLevel: "RepeatableRead" });
+}
+
+export async function listAllManagedDepartures(db: Database, identity: Actor, input: unknown = {}): Promise<Page<ManagedDepartureDto>> {
+  const query = parse(departureQuerySchema, input);
+  return inTransaction(db, async (tx) => {
+    await routeManager(tx, identity);
+    const { rows, totalItems } = await departures.pageAllManagedDepartures(tx, query);
     return { items: rows.map(dto), pagination: { page: query.page, pageSize: query.pageSize, totalItems,
       totalPages: Math.ceil(totalItems / query.pageSize) } };
   }, { isolationLevel: "RepeatableRead" });
@@ -212,7 +222,7 @@ export async function endLeaderDeparture(db: Database, identity: Actor, departur
 }
 
 export async function listDepartureOptions(db: Database, identity: Actor, input: unknown = {}): Promise<Page<DepartureOptionDto>> {
-  const query = parse(departureQuerySchema, input);
+  const query = parse(departureOptionsQuerySchema, input);
   return inTransaction(db, async (tx) => {
     const actor = await requireActor(tx, identity);
     requireRole(actor, ["HRMgr", "RouteMgr"]);
@@ -223,4 +233,4 @@ export async function listDepartureOptions(db: Database, identity: Actor, input:
   }, { isolationLevel: "RepeatableRead" });
 }
 
-export const departureService = bindDb({ createDeparture, endLeaderDeparture, listManagedDepartures, listDepartureOptions, readManagedDeparture, updateDeparture });
+export const departureService = bindDb({ createDeparture, endLeaderDeparture, listAllManagedDepartures, listManagedDepartures, listDepartureOptions, readManagedDeparture, updateDeparture });

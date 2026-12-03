@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  formatVietnamTimestamp,
+  formatVietnamTimestampParts,
+} from "../src/lib/vietnam-time.ts";
+import {
   buildStaffInvoiceSearchParams,
   buildStaffTicketSearchParams,
   clampPageNumber,
@@ -15,6 +19,7 @@ import {
   mapStaffTicketToView,
   normalizeInvoiceManagementQuery,
   staffInvoiceSource,
+  summarizeInvoicePayments,
 } from "../src/lib/invoice-management-ui.ts";
 
 test("invoiceManagementCapabilities enforces PRD 3.2/3.3 matrix for Admin, RouteMgr and other roles", () => {
@@ -112,7 +117,8 @@ test("describeInvoicePaymentAndCheckIn strictly separates payment, ticket validi
   });
   assert.equal(paidPendingCheckIn.invoiceStatusLabel, "Đã thanh toán");
   assert.equal(paidPendingCheckIn.ticketStatusLabel, "Vé hợp lệ");
-  assert.equal(paidPendingCheckIn.checkInStatusLabel, "Chưa điểm danh");
+  assert.equal(paidPendingCheckIn.checkInApplicable, true);
+  assert.equal(paidPendingCheckIn.checkInStatusLabel, "Chưa lên xe");
   assert.equal(paidPendingCheckIn.invoiceStatusTone, "success");
   assert.equal(paidPendingCheckIn.checkInStatusTone, "neutral");
 
@@ -123,6 +129,7 @@ test("describeInvoicePaymentAndCheckIn strictly separates payment, ticket validi
   });
   assert.equal(paidAbsent.invoiceStatusLabel, "Đã thanh toán");
   assert.equal(paidAbsent.ticketStatusLabel, "Vé hợp lệ");
+  assert.equal(paidAbsent.checkInApplicable, true);
   assert.equal(paidAbsent.checkInStatusLabel, "Vắng mặt");
   assert.equal(paidAbsent.invoiceStatusTone, "success");
   assert.equal(paidAbsent.checkInStatusTone, "danger");
@@ -133,8 +140,30 @@ test("describeInvoicePaymentAndCheckIn strictly separates payment, ticket validi
     checkInStatus: "Pending",
   });
   assert.equal(pendingHold.invoiceStatusLabel, "Chờ thanh toán");
-  assert.equal(pendingHold.ticketStatusLabel, "Chờ phát hành vé");
+  assert.equal(pendingHold.ticketStatusLabel, "Giữ ghế · chờ thanh toán");
+  assert.equal(pendingHold.checkInApplicable, false);
+  assert.equal(pendingHold.checkInStatusLabel, "Không áp dụng");
   assert.equal(pendingHold.invoiceStatusTone, "warning");
+
+  const expiredHold = describeInvoicePaymentAndCheckIn({
+    invoiceStatus: "Expired",
+    ticketStatus: "Cancelled",
+    checkInStatus: "Pending",
+  });
+  assert.equal(expiredHold.invoiceStatusLabel, "Hết hạn giữ ghế");
+  assert.equal(expiredHold.ticketStatusLabel, "Không còn hiệu lực do hết hạn giữ ghế");
+  assert.equal(expiredHold.checkInApplicable, false);
+  assert.equal(expiredHold.checkInStatusLabel, "Không áp dụng");
+
+  const legacyCancelled = describeInvoicePaymentAndCheckIn({
+    invoiceStatus: "Cancelled",
+    ticketStatus: "Cancelled",
+    checkInStatus: "Pending",
+  });
+  assert.equal(legacyCancelled.invoiceStatusLabel, "Đã hủy · Dữ liệu cũ");
+  assert.equal(legacyCancelled.ticketStatusLabel, "Không còn hiệu lực");
+  assert.equal(legacyCancelled.checkInApplicable, false);
+  assert.equal(legacyCancelled.checkInStatusLabel, "Không áp dụng");
 });
 
 test("mapCustomerDetailToManagedInvoices maps CustomerDetailDto bookings while preserving snapshots and states", () => {
@@ -302,7 +331,20 @@ test("M01 DTO mappers map invoice summary, detail, ticket results, departures, a
         },
       },
     ],
-    payments: [],
+    payments: [
+      {
+        payment_id: 77,
+        amount: "1050000",
+        status: "Success",
+        created_at: "2026-11-23T15:36:00.000Z",
+      },
+      {
+        payment_id: 78,
+        amount: "100000",
+        status: "NeedsReview",
+        created_at: "2026-11-23T15:37:00.000Z",
+      },
+    ],
   };
   const detailView = mapStaffInvoiceDetailToView(detailDto);
   assert.equal(detailView.tickets.length, 1);
@@ -311,6 +353,46 @@ test("M01 DTO mappers map invoice summary, detail, ticket results, departures, a
   assert.equal(detailView.tickets[0].pickupAddress, "177 Phan Chu Trinh");
   assert.equal(detailView.tickets[0].pickupAt, "2026-12-19T23:00:00.000Z");
   assert.equal(detailView.tickets[0].unitPrice, "493000");
+  assert.equal(detailView.payments?.length, 2);
+
+  assert.equal(summaryView.paidAt, null);
+  const summaryWithPaidAt = mapStaffInvoiceSummaryToView({ ...summaryDto, paid_at: "2026-11-23T18:30:00.000Z" });
+  assert.equal(summaryWithPaidAt.paidAt, "2026-11-23T18:30:00.000Z");
+
+  const customerWithPaidAt = mapCustomerDetailToManagedInvoices({
+    customer: {
+      user_id: 21, full_name: "Khách", email: "a@b.c", phone: "0901234567",
+      status: "Active", created_at: "2026-10-01T00:00:00.000Z", invoice_count: 1, last_booking_at: null,
+    },
+    bookings: [{
+      invoice_id: 11, departure_id: 5, status: "Paid", total_amount: "500000",
+      created_at: "2026-11-10T18:30:00.000Z", paid_at: "2026-11-10T18:45:00.000Z",
+      expires_at: "2026-11-10T18:45:00.000Z", responsible_name_snapshot: null, responsible_role_snapshot: null,
+      trip_name: "Bà Đen", departure_date: "2026-11-20T00:00:00.000Z", tickets: [],
+    }],
+  });
+  assert.equal(customerWithPaidAt[0].paidAt, "2026-11-10T18:45:00.000Z");
+
+  const paidSummary = summarizeInvoicePayments(detailView);
+  assert.equal(paidSummary.ticketAmount, "986000");
+  assert.equal(paidSummary.paidAt, "2026-11-23T15:36:00.000Z");
+  assert.equal(paidSummary.receivedAmount, "1050000");
+  assert.equal(paidSummary.needsReviewCount, 1);
+  assert.equal(paidSummary.needsReviewAmount, "100000");
+  assert.equal(paidSummary.needsReviewPayments.length, 1);
+  assert.equal(paidSummary.needsReviewPayments[0].createdAt, "2026-11-23T15:37:00.000Z");
+
+  const paidWithoutSuccess = summarizeInvoicePayments({
+    status: "Paid",
+    totalAmount: "500000",
+    paidAt: null,
+    payments: [],
+  });
+  assert.equal(paidWithoutSuccess.paidAt, null);
+
+  const unpaidSummary = summarizeInvoicePayments({ ...summaryView, status: "Pending" });
+  assert.equal(unpaidSummary.paidAt, null);
+  assert.equal(unpaidSummary.receivedAmount, null);
 
   const ticketDto = {
     detail_id: 8,
@@ -319,8 +401,8 @@ test("M01 DTO mappers map invoice summary, detail, ticket results, departures, a
     passenger_phone: "0901234567",
     unit_price: "493000",
     status: "Valid",
-    check_in_status: "Pending",
-    check_in_time: null,
+    check_in_status: "CheckedIn",
+    check_in_time: "2026-12-19T18:15:00.000Z",
     seat_name: "A1",
     departure: summaryDto.departure,
     invoice: {
@@ -336,6 +418,7 @@ test("M01 DTO mappers map invoice summary, detail, ticket results, departures, a
   assert.equal(ticketView.pickupName, null);
   assert.equal(ticketView.pickupAddress, null);
   assert.equal(ticketView.pickupAt, null);
+  assert.equal(ticketView.checkInTime, "2026-12-19T18:15:00.000Z");
   assert.equal(ticketView.responsibleNameSnapshot, "Demo RouteMgr");
   assert.equal("ticket_code" in ticketView, false);
 
@@ -386,4 +469,12 @@ test("staffInvoiceSource queries M01 list and detail endpoints with strict param
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("formatVietnamTimestamp formats Asia/Ho_Chi_Minh dd/MM/yyyy HH:mm and handles UTC rollover", () => {
+  const parts = formatVietnamTimestampParts("2026-11-10T18:30:00.000Z");
+  assert.deepEqual(parts, { date: "11/11/2026", time: "01:30", full: "11/11/2026 01:30" });
+  assert.equal(formatVietnamTimestamp("2026-11-10T17:05:00.000Z"), "11/11/2026 00:05");
+  assert.equal(formatVietnamTimestamp(null), "—");
+  assert.equal(formatVietnamTimestamp("invalid"), "—");
 });

@@ -1,7 +1,10 @@
 "use client";
 
+import { Pagination } from "@/components/ui/pagination";
+
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { MasterDetailSplit, useMasterColumnWidths } from "@/components/ui/master-detail-split";
 import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
@@ -14,7 +17,9 @@ import {
   Ticket,
   Users,
 } from "lucide-react";
-import { formatVietnamDateTime, formatVnd } from "@/lib/catalog-client";
+import { formatVnd } from "@/lib/catalog-client";
+import { formatVietnamTimestamp } from "@/lib/vietnam-time";
+import { VietnamTimeCell } from "@/components/ui/vietnam-time-cell";
 import { BookingClientError } from "@/lib/booking-client";
 import { fetchRouteManagerOptions } from "@/lib/customer-account-ui";
 import { useResource } from "@/components/staff-ops/shared";
@@ -25,7 +30,6 @@ import {
   clampPageNumber,
   fetchStaffCustomerDetail,
   fetchStaffCustomersPage,
-  formatResponsibleStaffSnapshot,
   invoiceManagementReadScope,
   mapCustomerDetailToManagedInvoices,
   type InvoiceManagementSource,
@@ -40,28 +44,23 @@ import {
 } from "./use-invoice-management";
 import {
   CheckInStatusBadge,
-  InvoiceDetailDialog,
+  InvoiceDetailPanel,
   InvoiceStatusBadge,
   TicketStatusBadge,
 } from "./invoice-detail-dialog";
+import { cn } from "@/lib/utils";
 
+const focusBlue = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2458A6]";
 const controlClass = filterControlClass;
-const recordButtonClass = "text-left font-semibold text-[#186734] underline-offset-4 hover:underline focus-visible:underline";
+const recordButtonClass =
+  "text-left font-semibold text-[#2458A6] underline-offset-4 hover:text-[#1A4280] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2458A6] focus-visible:underline";
 
 const secondaryButtonClass =
-  "inline-flex min-h-11 items-center justify-center gap-2 rounded-[5px] border border-[#6B7280] bg-white px-4 text-sm font-semibold text-[#212529] hover:bg-neutral-50 disabled:bg-neutral-100 disabled:text-[#5C636A]";
+  "inline-flex min-h-11 items-center justify-center gap-2 rounded-[6px] border border-[#D8E2EF] bg-white px-4 text-sm font-semibold text-[#263449] transition-colors hover:bg-[#E8EEF8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2458A6] disabled:bg-[#F3F6FB] disabled:text-[#5C636A]";
 const brandButtonClass =
-  "inline-flex min-h-11 items-center justify-center gap-2 rounded-[5px] bg-[#186734] px-4 text-sm font-semibold text-white hover:bg-[#125228] disabled:bg-neutral-200 disabled:text-[#5C636A]";
+  "inline-flex min-h-11 items-center justify-center gap-2 rounded-[6px] bg-[#2458A6] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#1A4280] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2458A6] disabled:bg-[#D8E2EF] disabled:text-[#5C636A]";
 const primaryYellowButtonClass =
-  "inline-flex min-h-11 items-center justify-center gap-2 rounded-[5px] bg-[#FEBB02] px-4 text-sm font-bold text-black hover:bg-[#E5A800] disabled:bg-neutral-200 disabled:text-[#5C636A]";
-
-const dateOptions: Intl.DateTimeFormatOptions = {
-  day: "2-digit",
-  month: "2-digit",
-  year: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-};
+  "inline-flex min-h-11 items-center justify-center gap-2 rounded-[6px] bg-[#FEBB02] px-4 text-sm font-bold text-black transition-colors hover:bg-[#E5A800] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2458A6] disabled:bg-[#D8E2EF] disabled:text-[#5C636A]";
 
 type WorkspaceTab = "invoices" | "tickets" | "customers";
 
@@ -93,7 +92,7 @@ function PhaseNotice({
 
   if (phase === "auth-loading" || phase === "loading") {
     return (
-      <p role="status" className="py-12 text-center text-sm text-[#5C636A]">
+      <p role="status" className="py-12 text-center text-sm text-[#3D4E66]">
         {phase === "auth-loading"
           ? "Đang kiểm tra phiên đăng nhập…"
           : "Đang tải danh sách hóa đơn và vé…"}
@@ -103,8 +102,8 @@ function PhaseNotice({
 
   if (phase === "sign-in") {
     return (
-      <div className="space-y-4 rounded-[6px] border border-[#E0E0E0] bg-white p-8 text-center">
-        <p className="text-sm text-[#212529]">
+      <div className="space-y-4 rounded-[8px] border border-[#D8E2EF] bg-white p-8 text-center">
+        <p className="text-sm text-[#263449]">
           Vui lòng đăng nhập cổng nội bộ để xem danh sách hóa đơn và tra cứu vé.
         </p>
         <Link
@@ -121,13 +120,13 @@ function PhaseNotice({
     return (
       <div
         role="alert"
-        className="space-y-3 rounded-[6px] border border-[#E0E0E0] bg-white p-8 text-center"
+        className="space-y-3 rounded-[8px] border border-[#D8E2EF] bg-white p-8 text-center"
       >
-        <ShieldCheck aria-hidden="true" className="mx-auto size-8 text-[#5C636A]" />
-        <h2 className="text-base font-bold text-[#212529]">
+        <ShieldCheck aria-hidden="true" className="mx-auto size-8 text-[#3D4E66]" />
+        <h2 className="text-base font-bold text-[#263449]">
           Bạn không có quyền truy cập màn hình quản lý hóa đơn
         </h2>
-        <p className="mx-auto max-w-md text-sm leading-6 text-[#5C636A]">
+        <p className="mx-auto max-w-md text-sm leading-6 text-[#3D4E66]">
           Chỉ Quản lý Tuyến (đối với hóa đơn được giao phụ trách) và Quản trị viên mới được xem thông tin hóa đơn và vé tại đây.
         </p>
       </div>
@@ -138,7 +137,7 @@ function PhaseNotice({
     return (
       <div
         role="alert"
-        className="space-y-4 rounded-[6px] border border-[#E0E0E0] bg-white p-8 text-center"
+        className="space-y-4 rounded-[8px] border border-[#D8E2EF] bg-white p-8 text-center"
       >
         <p className="text-sm font-semibold text-[#C62828]">
           Không thể tải danh sách hóa đơn và vé lúc này. Dữ liệu cũ đã được ẩn để tránh nhầm lẫn.
@@ -151,12 +150,12 @@ function PhaseNotice({
   }
 
   return (
-    <div className="space-y-3 rounded-[6px] border border-[#E0E0E0] bg-white p-8 text-center">
-      <FileClock aria-hidden="true" className="mx-auto size-9 text-[#5C636A]" />
-      <h2 className="text-base font-bold text-[#212529]">
+    <div className="space-y-3 rounded-[8px] border border-[#D8E2EF] bg-white p-8 text-center">
+      <FileClock aria-hidden="true" className="mx-auto size-9 text-[#3D4E66]" />
+      <h2 className="text-base font-bold text-[#263449]">
         Danh sách hóa đơn tổng hợp chưa sẵn sàng
       </h2>
-      <p className="mx-auto max-w-lg text-sm leading-6 text-[#5C636A]">
+      <p className="mx-auto max-w-lg text-sm leading-6 text-[#3D4E66]">
         Dịch vụ tra cứu hóa đơn và vé tổng hợp theo chuyến hiện chưa được kết nối. Màn hình không hiển thị hóa đơn mẫu để đảm bảo tính chính xác của dữ liệu tài chính và vận hành.
       </p>
       {onOpenCustomerLookup && (
@@ -200,6 +199,9 @@ function InvoiceManagementWorkspaceInner({
   customerSource: CustomerDirectorySource;
 }) {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("invoices");
+  const detailTrigger = useRef<HTMLElement | null>(null);
+  const savedScrollYRef = useRef<number | null>(null);
+  const [lastOpenedInvoiceId, setLastOpenedInvoiceId] = useState<number | null>(null);
 
   // Applied M01 query
   const [query, setQuery] = useState<{
@@ -260,6 +262,9 @@ function InvoiceManagementWorkspaceInner({
   }>({ status: "idle" });
 
   const [selectedCustomerId, setSelectedCustomerId] = useState<number | null>(null);
+  const invoiceColumns = useMasterColumnWidths({ invoice: 98, booked: 150, paid: 150 });
+  const ticketColumns = useMasterColumnWidths({ departure: 150, boarded: 150 });
+  const historyColumns = useMasterColumnWidths({ invoice: 98, booked: 150, paid: 150 });
   const [customerDetailState, setCustomerDetailState] = useState<{
     status: "idle" | "loading" | "ready" | "error";
     detail?: CustomerDetailDto;
@@ -277,9 +282,13 @@ function InvoiceManagementWorkspaceInner({
           { page: customerAppliedQuery.page, q: customerAppliedQuery.q },
           controller.signal,
         );
-        if (!controller.signal.aborted) {
-          setCustomerPageState({ status: "ready", data: res });
+        if (controller.signal.aborted) return;
+        const lastPage = Math.max(1, res.pagination.totalPages);
+        if (customerAppliedQuery.page > lastPage) {
+          setCustomerAppliedQuery(current => ({ ...current, page: lastPage }));
+          return;
         }
+        setCustomerPageState({ status: "ready", data: res });
       } catch (err) {
         if (controller.signal.aborted) return;
         if (err instanceof BookingClientError && err.status === 401) {
@@ -320,12 +329,7 @@ function InvoiceManagementWorkspaceInner({
     return () => controller.abort();
   }, [activeTab, selectedCustomerId, capabilities.canAccessWorkspace, customerSource]);
 
-  const detailFetchInvoiceId =
-    selectedModal &&
-    source?.readInvoiceDetail &&
-    (!selectedModal.preview || selectedModal.preview.tickets.length === 0)
-      ? selectedModal.invoiceId
-      : null;
+  const detailFetchInvoiceId = source?.readInvoiceDetail ? selectedModal?.invoiceId ?? null : null;
 
   useEffect(() => {
     if (!detailFetchInvoiceId || !source?.readInvoiceDetail) return;
@@ -357,22 +361,40 @@ function InvoiceManagementWorkspaceInner({
   }, [detailFetchInvoiceId, detailRevision, source]);
 
   function openInvoiceDetail(invoiceId: number, preview: ManagedInvoiceView | null = null) {
+    if (selectedModal?.invoiceId === invoiceId) return;
+    if (selectedModal === null) savedScrollYRef.current = window.scrollY;
+    detailTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setDetailState(null);
+    setLastOpenedInvoiceId(invoiceId);
     setSelectedModal({ invoiceId, preview });
   }
 
-  const needsDetailFetch = Boolean(
-    selectedModal &&
-      source?.readInvoiceDetail &&
-      (!selectedModal.preview || selectedModal.preview.tickets.length === 0),
-  );
+  function closeInvoiceDetail(restoreFocus = true) {
+    const trigger = detailTrigger.current;
+    const scrollY = savedScrollYRef.current;
+    detailTrigger.current = null;
+    savedScrollYRef.current = null;
+    setDetailState(null);
+    setSelectedModal(null);
+    if (typeof window !== "undefined" && window.matchMedia("(min-width: 80rem)").matches) {
+      setLastOpenedInvoiceId(null);
+    }
+    if (restoreFocus) {
+      requestAnimationFrame(() => {
+        if (scrollY !== null) window.scrollTo(0, scrollY);
+        trigger?.focus({ preventScroll: true });
+      });
+    }
+  }
+
   const isDetailLoading =
-    needsDetailFetch &&
+    detailFetchInvoiceId !== null &&
     (!detailState ||
       detailState.invoiceId !== selectedModal?.invoiceId ||
       detailState.status === "loading");
 
   const hasOpenModal = selectedModal !== null;
+  const highlightedInvoiceId = selectedModal?.invoiceId ?? lastOpenedInvoiceId;
   const managers = useResource(capabilities.canFilterByResponsibleStaff && activeTab === "invoices"
     ? `invoice-managers:${read.identityKey}` : null, () => fetchRouteManagerOptions());
   const staffOptions = managers.data ?? [];
@@ -382,6 +404,7 @@ function InvoiceManagementWorkspaceInner({
     event.preventDefault();
     if (!canFilterM01) return;
     setSelectedModal(null);
+    setLastOpenedInvoiceId(null);
     setQuery({
       page: 1,
       q: qDraft.trim(),
@@ -406,6 +429,7 @@ function InvoiceManagementWorkspaceInner({
     setDepartureDraft("all");
     setResponsibleDraft("all");
     setSelectedModal(null);
+    setLastOpenedInvoiceId(null);
     setQuery({
       page: 1,
       q: "",
@@ -418,11 +442,14 @@ function InvoiceManagementWorkspaceInner({
   }
 
   function handleJumpToDeparture(departureId: number) {
+    setLastOpenedInvoiceId(null);
     setDepartureDraft(departureId);
     setQuery((prev) => ({ ...prev, page: 1, departureId }));
   }
 
   function handleJumpToCustomer(customerId: number, customerName: string) {
+    closeInvoiceDetail(false);
+    setLastOpenedInvoiceId(null);
     setActiveTab("customers");
     setCustomerSearchDraft(customerName);
     setCustomerAppliedQuery({ page: 1, q: customerName });
@@ -431,17 +458,49 @@ function InvoiceManagementWorkspaceInner({
 
   function handleCustomerFilterSubmit(event: FormEvent) {
     event.preventDefault();
+    closeInvoiceDetail(false);
     setSelectedCustomerId(null);
     setCustomerDetailState({ status: "idle" });
     setCustomerAppliedQuery({ page: 1, q: customerSearchDraft.trim() });
   }
 
+  const detail = selectedModal && (
+    <InvoiceDetailPanel
+      key={`${read.identityKey}:${selectedModal.invoiceId}`}
+      invoiceId={selectedModal.invoiceId}
+      invoice={
+        detailState?.invoiceId === selectedModal.invoiceId && detailState.status === "ready"
+          ? (detailState.invoice ?? selectedModal.preview)
+          : selectedModal.preview
+      }
+      loading={isDetailLoading}
+      error={
+        !isDetailLoading &&
+        detailState?.invoiceId === selectedModal.invoiceId &&
+        detailState.status === "error"
+          ? (detailState.errorMessage ?? "Không thể tải chi tiết hóa đơn.")
+          : null
+      }
+      onRetry={() => setDetailRevision((value) => value + 1)}
+      onClose={() => closeInvoiceDetail()}
+      onSelectDeparture={depId => {
+        closeInvoiceDetail(false);
+        setActiveTab("invoices");
+        handleJumpToDeparture(depId);
+      }}
+      onSelectCustomer={handleJumpToCustomer}
+    />
+  );
+
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-4 print:hidden">
+      <div className={cn("flex flex-wrap items-center justify-between gap-3 print:hidden", hasOpenModal && "hidden xl:flex")}>
         <div>
-          <h1 className="text-2xl font-bold">Hóa đơn và vé</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-[#263449]">Hóa đơn và vé</h1>
+          <p className="mt-1 text-sm text-[#3D4E66]">
+            Tra cứu trạng thái thanh toán, vé hành khách và lịch sử đặt vé theo từng chuyến.
+          </p>
         </div>
 
         <button
@@ -460,8 +519,8 @@ function InvoiceManagementWorkspaceInner({
           }}
           className={secondaryButtonClass}
         >
-          <RefreshCw aria-hidden="true" className="size-4" />
-          Làm mới danh sách
+          <RefreshCw aria-hidden="true" className="size-4 text-[#2458A6]" />
+          Làm mới
         </button>
       </div>
 
@@ -482,23 +541,27 @@ function InvoiceManagementWorkspaceInner({
         read.phase !== "sign-in" &&
         read.phase !== "forbidden" && (
           <Tabs value={activeTab} onValueChange={value => {
+            closeInvoiceDetail(false);
+            setLastOpenedInvoiceId(null);
             setActiveTab(value as WorkspaceTab);
             setQuery(prev => ({ ...prev, page: 1 }));
           }}>
-            <TabsList aria-label="Chế độ tra cứu hóa đơn và vé" className="print:hidden">
-              <TabsTrigger value="invoices"><FileSpreadsheet aria-hidden />Hóa đơn</TabsTrigger>
-              <TabsTrigger value="tickets"><Ticket aria-hidden />Tra cứu vé</TabsTrigger>
-              <TabsTrigger value="customers"><Users aria-hidden />Theo khách hàng</TabsTrigger>
-            </TabsList>
+            <div className={cn("print:hidden", hasOpenModal && "hidden xl:block")}>
+              <TabsList tone="backoffice" aria-label="Chế độ tra cứu hóa đơn và vé">
+                <TabsTrigger tone="backoffice" value="invoices"><FileSpreadsheet aria-hidden />Hóa đơn</TabsTrigger>
+                <TabsTrigger tone="backoffice" value="tickets"><Ticket aria-hidden />Tra cứu vé</TabsTrigger>
+                <TabsTrigger tone="backoffice" value="customers"><Users aria-hidden />Theo khách hàng</TabsTrigger>
+              </TabsList>
+            </div>
             <TabsContent key={activeTab} value={activeTab} className="space-y-4">
             {/* M01 TABS: INVOICES & TICKETS */}
             {(activeTab === "invoices" || activeTab === "tickets") && (
               <>
                 <form
                   onSubmit={handleApplyM01Filter}
-                  className={`${filterToolbarClass} space-y-4 print:hidden`}
+                  className={cn(filterToolbarClass, "space-y-3 print:hidden", hasOpenModal && "hidden xl:block")}
                 >
-                  <div className="grid items-stretch gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-[minmax(0,1.45fr)_repeat(3,minmax(0,1fr))_auto]">
                     <div className="flex min-w-0 flex-col justify-between gap-1.5">
                       <label htmlFor="m01-search" className="text-sm font-semibold">
                         {activeTab === "invoices" ? "Tìm hóa đơn" : "Tìm vé"}
@@ -509,7 +572,7 @@ function InvoiceManagementWorkspaceInner({
                         value={qDraft}
                         maxLength={100}
                         disabled={!canFilterM01}
-                        placeholder={activeTab === "invoices" ? "Mã thanh toán, tên hoặc SĐT khách" : "Mã vé, tên hoặc SĐT hành khách"}
+                        placeholder={activeTab === "invoices" ? "Mã thanh toán, tên, số điện thoại" : "Mã vé, tên, số điện thoại"}
                         onChange={(e) => setQDraft(e.target.value)}
                         className={`${controlClass} w-full`}
                       />
@@ -541,8 +604,7 @@ function InvoiceManagementWorkspaceInner({
                           )}
                         {(data?.departures ?? []).map((dep) => (
                           <option key={dep.departureId} value={String(dep.departureId)}>
-                            #{dep.departureId} · {dep.tripName} (
-                            {formatVietnamDateTime(dep.departureAt, dateOptions)})
+                            #{dep.departureId} · {dep.tripName} ({formatVietnamTimestamp(dep.departureAt)})
                           </option>
                         ))}
                       </select>
@@ -552,7 +614,7 @@ function InvoiceManagementWorkspaceInner({
                       <>
                         <div className="flex min-w-0 flex-col justify-between gap-1.5">
                           <label htmlFor="m01-invoice-status" className="text-sm font-semibold">
-                            Trạng thái hóa đơn (Thanh toán)
+                            Thanh toán
                           </label>
                           <select
                             id="m01-invoice-status"
@@ -569,14 +631,13 @@ function InvoiceManagementWorkspaceInner({
                             <option value="Paid">Đã thanh toán</option>
                             <option value="Pending">Chờ thanh toán</option>
                             <option value="Expired">Hết hạn giữ ghế</option>
-                            <option value="Cancelled">Đã hủy giữ ghế</option>
                           </select>
                         </div>
 
                         {capabilities.canFilterByResponsibleStaff ? (
                           <div className="flex min-w-0 flex-col justify-between gap-1.5">
                             <label htmlFor="m01-responsible-staff" className="text-sm font-semibold">
-                              Nhân viên phụ trách hóa đơn
+                              Nhân viên phụ trách
                             </label>
                             <select
                               id="m01-responsible-staff"
@@ -602,10 +663,9 @@ function InvoiceManagementWorkspaceInner({
                           </div>
                         ) : (
                           <div className="flex min-w-0 flex-col justify-between gap-1.5">
-                            <span className="text-sm font-semibold">Phạm vi phụ trách</span>
-                            <div className="flex min-h-11 items-center rounded-[5px] border border-[#E0E0E0] bg-[#F8F9FA] px-3 text-xs font-semibold text-[#5C636A]">
-                              Chỉ hóa đơn do bạn đứng tên phụ trách
-                            </div>
+                            <p className="flex min-h-11 items-center text-xs text-[#5C636A]">
+                              Hóa đơn bạn phụ trách
+                            </p>
                           </div>
                         )}
                       </>
@@ -613,7 +673,7 @@ function InvoiceManagementWorkspaceInner({
                       <>
                         <div className="flex min-w-0 flex-col justify-between gap-1.5">
                           <label htmlFor="m01-ticket-status" className="text-sm font-semibold">
-                            Trạng thái vé (Thanh toán)
+                            Trạng thái vé
                           </label>
                           <select
                             id="m01-ticket-status"
@@ -628,14 +688,14 @@ function InvoiceManagementWorkspaceInner({
                           >
                             <option value="all">Tất cả trạng thái vé</option>
                             <option value="Valid">Vé hợp lệ</option>
-                            <option value="Pending">Chờ phát hành vé</option>
-                            <option value="Cancelled">Vé không còn hiệu lực</option>
+                            <option value="Pending">Giữ ghế · chờ thanh toán</option>
+                            <option value="Cancelled">Không còn hiệu lực</option>
                           </select>
                         </div>
 
                         <div className="flex min-w-0 flex-col justify-between gap-1.5">
                           <label htmlFor="m01-checkin-status" className="text-sm font-semibold">
-                            Điểm danh lên xe (Check-in)
+                            Lên xe
                           </label>
                           <select
                             id="m01-checkin-status"
@@ -649,39 +709,35 @@ function InvoiceManagementWorkspaceInner({
                             className={`${controlClass} w-full`}
                           >
                             <option value="all">Tất cả trạng thái điểm danh</option>
-                            <option value="Pending">Chưa điểm danh</option>
+                            <option value="Pending">Chưa lên xe</option>
                             <option value="CheckedIn">Đã lên xe</option>
                             <option value="Absent">Vắng mặt</option>
                           </select>
                         </div>
                       </>
                     )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E0E0E0] pt-3">
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2 sm:col-span-2 lg:col-span-4 xl:col-span-1 xl:flex-nowrap">
+                      <button
+                        type="submit"
+                        disabled={!canFilterM01}
+                        className={primaryYellowButtonClass}
+                      >
+                        <Search aria-hidden="true" className="size-4" />
+                        Lọc
+                      </button>
                       <button
                         type="button"
                         disabled={!canFilterM01}
                         onClick={handleResetM01Filters}
-                        className={secondaryButtonClass}
+                        className={cn(secondaryButtonClass, "whitespace-nowrap")}
                       >
-                        Xóa bộ lọc
-                      </button>
-                      <button
-                        type="submit"
-                        disabled={!canFilterM01}
-                        className={
-                          hasOpenModal ? brandButtonClass : primaryYellowButtonClass
-                        }
-                      >
-                        <Search aria-hidden="true" className="size-4" />
-                        Áp dụng bộ lọc
+                        Xóa lọc
                       </button>
                     </div>
                   </div>
                 </form>
 
+                <MasterDetailSplit detail={detail} onClose={() => closeInvoiceDetail()}>
                 <PhaseNotice
                   phase={read.phase}
                   hasModal={hasOpenModal}
@@ -692,130 +748,130 @@ function InvoiceManagementWorkspaceInner({
                 {read.phase === "ready" && data && (
                   <>
                     {activeTab === "invoices" ? (
-                      <section aria-label="Danh sách hóa đơn" className="space-y-4">
-                        <p role="status" className="text-sm text-[#5C636A]">
-                          Tìm thấy {data.totalInvoices} hóa đơn theo bộ lọc hiện tại · Trang{" "}
-                          {data.page}/{Math.max(1, data.invoiceTotalPages)}
-                        </p>
+                      <section aria-label="Danh sách hóa đơn" className="rounded-[8px] border border-[#D8E2EF] bg-white">
+                        <div className="flex items-baseline justify-between gap-2 rounded-t-[8px] bg-[#E8EEF8] px-3 py-3 text-[#1A4280]">
+                          <h2 className="text-sm font-bold">Danh sách hóa đơn</h2>
+                          <p role="status" className="text-xs font-medium tabular-nums text-[#3D4E66]">{data.totalInvoices} hóa đơn</p>
+                        </div>
 
                         {data.invoices.length > 0 ? (
                           <div
                             role="region"
                             aria-label="Bảng danh sách hóa đơn"
                             tabIndex={0}
-                            className="relative overflow-x-auto rounded-[6px] border border-[#E0E0E0] bg-white focus-visible:outline-2 focus-visible:outline-offset-2"
+                            className={`relative overflow-x-auto rounded-b-[8px] border-t border-[#D8E2EF] ${focusBlue}`}
                           >
-                            <table className="w-full min-w-[640px] border-collapse text-sm">
+                            <table className="w-full table-fixed border-separate border-spacing-0 text-sm [&_tbody_tr:not(:last-child)>*]:border-b [&_tbody_tr>*]:border-[#E8EEF8]"
+                              style={hasOpenModal ? undefined : { minWidth: 970 + invoiceColumns.addedWidth }}>
                               <caption className="sr-only">
-                                Danh sách hóa đơn, người mua và trạng thái thanh toán
+                                Danh sách hóa đơn, mốc đặt vé, mốc thanh toán, khách và trạng thái
                               </caption>
-                              <thead className="border-b border-[#E0E0E0] bg-[#F8F9FA] text-left">
+                              <colgroup>
+                                <col className={hasOpenModal ? "w-[4.55rem] 2xl:w-[4.95rem]" : undefined}
+                                  style={hasOpenModal ? undefined : { width: invoiceColumns.widths.invoice }} />
+                                {!hasOpenModal && <col className="w-28" />}
+                                <col className={hasOpenModal ? "w-[4.65rem] 2xl:w-[5rem]" : undefined}
+                                  style={hasOpenModal ? undefined : { width: invoiceColumns.widths.booked }} />
+                                <col className={hasOpenModal ? "w-[4.65rem] 2xl:w-[5rem]" : undefined}
+                                  style={hasOpenModal ? undefined : { width: invoiceColumns.widths.paid }} />
+                                {!hasOpenModal && <col className="w-[14%]" />}
+                                <col />
+                                <col className={hasOpenModal ? "w-[5.25rem] 2xl:w-[6rem]" : "w-24"} />
+                                <col className={hasOpenModal ? "w-[5.75rem] 2xl:w-[6.75rem]" : "w-28"} />
+                              </colgroup>
+                              <thead className="bg-[#1A4280] text-left text-white">
                                 <tr>
-                                  <th scope="col" className="px-3 py-3 font-semibold">
+                                  <th scope="col" className="sticky left-0 z-20 border-b border-r border-[#2E5CA5] bg-[#1A4280] px-1.5 py-2.5 text-xs font-semibold 2xl:px-2">
                                     Hóa đơn
+                                    {!hasOpenModal && invoiceColumns.handle("invoice", "Hóa đơn")}
                                   </th>
-                                  <th scope="col" className="px-3 py-3 font-semibold">
-                                    Khách & chuyến
+                                  {!hasOpenModal && <th scope="col" className="border-b border-[#163669] px-2 py-2.5 text-xs font-semibold">Mã thanh toán</th>}
+                                  <th scope="col" className="relative border-b border-[#163669] px-1 py-2.5 pr-4 text-xs font-semibold 2xl:pl-1.5">
+                                    Đặt lúc
+                                    {!hasOpenModal && invoiceColumns.handle("booked", "Đặt lúc")}
                                   </th>
-                                  <th scope="col" className="px-3 py-3 font-semibold">
-                                    Nhân viên phụ trách
+                                  <th
+                                    scope="col"
+                                    title="Thời điểm hệ thống ghi nhận giao dịch thành công đầu tiên (giờ Việt Nam)"
+                                    className="relative border-b border-[#163669] px-1 py-2.5 pr-4 text-xs font-semibold 2xl:pl-1.5"
+                                  >
+                                    Thanh toán lúc
+                                    {!hasOpenModal && invoiceColumns.handle("paid", "Thanh toán lúc")}
                                   </th>
-                                  <th scope="col" className="px-3 py-3 text-center font-semibold">
-                                    Số vé
+                                  <th scope="col" className="border-b border-[#163669] px-1.5 py-2.5 text-xs font-semibold 2xl:px-2.5">
+                                    {hasOpenModal ? "Khách & chuyến" : "Khách hàng"}
                                   </th>
-                                  <th scope="col" className="px-3 py-3 text-right font-semibold">
-                                    Tổng tiền & thanh toán
+                                  {!hasOpenModal && <th scope="col" className="border-b border-[#163669] px-2 py-2.5 text-xs font-semibold">Chuyến</th>}
+                                  <th scope="col" className="border-b border-[#163669] px-1 py-2.5 text-right text-xs font-semibold 2xl:px-1.5">
+                                    Tổng tiền
+                                  </th>
+                                  <th scope="col" className="border-b border-[#163669] px-1 py-2.5 text-center text-xs font-semibold 2xl:px-1.5">
+                                    Trạng thái
                                   </th>
                                 </tr>
                               </thead>
-                              <tbody className="divide-y divide-[#E0E0E0]">
+                              <tbody>
                                 {data.invoices.map((invoice) => {
-                                  const snap = formatResponsibleStaffSnapshot(invoice);
-                                  const checkedInCount = invoice.tickets.filter(
-                                    (t) => t.checkInStatus === "CheckedIn",
-                                  ).length;
-                                  const absentCount = invoice.tickets.filter(
-                                    (t) => t.checkInStatus === "Absent",
-                                  ).length;
+                                  const isOpen = invoice.invoiceId === selectedModal?.invoiceId;
+                                  const isHighlighted = invoice.invoiceId === highlightedInvoiceId;
                                   return (
-                                    <tr key={invoice.invoiceId} className={recordRowClass}
+                                    <tr key={invoice.invoiceId}
+                                      data-highlighted={isHighlighted ? "true" : undefined}
+                                      className={cn(
+                                        "group",
+                                        recordRowClass,
+                                        isHighlighted
+                                          ? "bg-[#E8EEF8] hover:bg-[#E8EEF8] focus-within:bg-[#E8EEF8]"
+                                          : "bg-white even:bg-[#F7FAFE] hover:bg-[#EEF4FC] focus-within:bg-[#EEF4FC]",
+                                      )}
                                       onClick={openRecordFromRow}>
                                       <th
                                         scope="row"
-                                        className="px-3 py-3 text-left font-normal"
+                                        className="sticky left-0 z-10 border-r border-[#E8EEF8] bg-inherit px-1.5 py-2.5 text-left align-top font-normal 2xl:px-2"
                                       >
                                         <button type="button" data-record className={recordButtonClass + " font-mono"}
                                           onClick={() => openInvoiceDetail(invoice.invoiceId, invoice)}
+                                          aria-current={isOpen ? "true" : undefined}
                                           aria-label={`Xem hóa đơn #${invoice.invoiceId}`}>
                                           #{invoice.invoiceId}
                                         </button>
-                                        {invoice.paymentCode && (
-                                          <p className="mt-0.5 font-mono text-xs text-[#5C636A]">
+                                        {hasOpenModal && invoice.paymentCode && (
+                                          <p className="mt-0.5 wrap-anywhere font-mono text-xs text-[#3D4E66]">
                                             {invoice.paymentCode}
                                           </p>
                                         )}
-                                        <p className="mt-0.5 text-xs text-[#5C636A] whitespace-nowrap">
-                                          {formatVietnamDateTime(
-                                            invoice.createdAt,
-                                            dateOptions,
-                                          )}
-                                        </p>
                                       </th>
-                                      <td className="px-3 py-3">
-                                        <p className="font-semibold">{invoice.customerName}</p>
-                                        <p className="mt-0.5 text-xs font-medium text-[#212529]">
-                                          {invoice.tripName}
-                                        </p>
-                                        <p className="mt-0.5 text-xs text-[#5C636A]">
-                                          #{invoice.departureId} ·{" "}
-                                          {formatVietnamDateTime(
-                                            invoice.departureAt,
-                                            dateOptions,
-                                          )}
-                                        </p>
-                                        {invoice.customerId && (
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              handleJumpToCustomer(
-                                                invoice.customerId!,
-                                                invoice.customerName,
-                                              )
-                                            }
-                                            className="mt-0.5 text-xs font-semibold text-[#186734] underline underline-offset-4"
-                                          >
-                                            Lịch sử khách #{invoice.customerId}
-                                          </button>
+                                      {!hasOpenModal && <td className="wrap-anywhere px-2 py-2.5 align-top font-mono text-xs text-[#3D4E66]">
+                                        {invoice.paymentCode ?? "—"}
+                                      </td>}
+                                      <td className="px-1 py-2.5 align-top 2xl:px-1.5">
+                                        <VietnamTimeCell iso={invoice.createdAt} emphasize className={hasOpenModal ? undefined : "flex-nowrap"} />
+                                      </td>
+                                      <td className="px-1 py-2.5 align-top 2xl:px-1.5">
+                                        {invoice.status === "Paid" && invoice.paidAt ? (
+                                          <VietnamTimeCell iso={invoice.paidAt} className={hasOpenModal ? undefined : "flex-nowrap"} />
+                                        ) : (
+                                          <span className="text-xs tabular-nums text-[#3D4E66]">—</span>
                                         )}
                                       </td>
-                                      <td className="px-3 py-3">
-                                        <p className="font-medium">{snap.nameLabel}</p>
-                                        {snap.roleLabel && (
-                                          <p className="mt-0.5 text-xs text-[#5C636A]">
-                                            {snap.roleLabel}
-                                          </p>
-                                        )}
+                                      <td className="wrap-anywhere px-1.5 py-2.5 align-top 2xl:px-2.5">
+                                        <p className="text-xs font-semibold text-[#263449] 2xl:text-sm">{invoice.customerName}</p>
+                                        {hasOpenModal && <>
+                                          <p className="mt-0.5 text-xs font-medium text-[#263449]">{invoice.tripName}</p>
+                                          <p className="mt-0.5 text-xs tabular-nums text-[#3D4E66]">Chuyến #{invoice.departureId}</p>
+                                        </>}
                                       </td>
-                                       <td className="px-3 py-3 text-center text-xs">
-                                         <p className="font-mono font-semibold text-[#212529] whitespace-nowrap">
-                                           {invoice.ticketCount ?? invoice.tickets.length} vé
-                                         </p>
-                                         <p className="mt-0.5 text-[#5C636A]">
-                                           {invoice.tickets.length > 0
-                                             ? `Lên xe: ${checkedInCount} · Vắng: ${absentCount}`
-                                             : (invoice.ticketCount ?? 0) > 0
-                                               ? "Xem chi tiết để xem điểm danh"
-                                               : "Chưa có vé"}
-                                         </p>
-                                       </td>
-                                       <td className="px-3 py-3 text-right">
-                                         <p className="font-mono font-semibold whitespace-nowrap">
-                                           {formatVnd(invoice.totalAmount)}
-                                         </p>
-                                         <div className="mt-1">
-                                           <InvoiceStatusBadge status={invoice.status} />
-                                         </div>
-                                       </td>
+                                      {!hasOpenModal && <td className="wrap-anywhere px-2 py-2.5 align-top text-xs font-medium text-[#263449] 2xl:text-sm">
+                                        #{invoice.departureId} · {invoice.tripName}
+                                      </td>}
+                                      <td className="px-1 py-2.5 text-right align-top 2xl:px-1.5">
+                                        <p className="whitespace-nowrap text-xs font-semibold tabular-nums text-[#263449] 2xl:text-sm">
+                                          {formatVnd(invoice.totalAmount)}
+                                        </p>
+                                      </td>
+                                      <td className="px-1 py-2.5 text-center align-top 2xl:px-1.5">
+                                        <InvoiceStatusBadge status={invoice.status} wrap />
+                                      </td>
                                     </tr>
                                   );
                                 })}
@@ -823,13 +879,13 @@ function InvoiceManagementWorkspaceInner({
                             </table>
                           </div>
                         ) : (
-                          <div className="space-y-3 rounded-[6px] border border-[#E0E0E0] bg-white py-10 text-center">
+                          <div className="space-y-3 border-t border-[#D8E2EF] px-3 py-10 text-center">
                             <FileSpreadsheet
                               aria-hidden="true"
-                              className="mx-auto size-9 text-[#5C636A]"
+                              className="mx-auto size-9 text-[#3D4E66]"
                             />
-                            <h2 className="font-bold">Không có hóa đơn khớp bộ lọc</h2>
-                            <p className="text-sm text-[#5C636A]">
+                            <h2 className="font-bold text-[#263449]">Không có hóa đơn khớp bộ lọc</h2>
+                            <p className="text-sm text-[#3D4E66]">
                               Hãy thử đổi trạng thái thanh toán, chọn chuyến khác hoặc xóa từ khóa tìm kiếm.
                             </p>
                           </div>
@@ -837,9 +893,8 @@ function InvoiceManagementWorkspaceInner({
                       </section>
                     ) : (
                       <section aria-label="Danh sách tra cứu vé" className="space-y-4">
-                        <p role="status" className="text-sm text-[#5C636A]">
-                          Tìm thấy {data.totalTickets} vé theo bộ lọc hiện tại · Trang{" "}
-                          {data.page}/{Math.max(1, data.ticketTotalPages)}
+                        <p role="status" className="text-sm text-[#3D4E66]">
+                          Tìm thấy <strong className="font-semibold text-[#263449] tabular-nums">{data.totalTickets}</strong> vé theo bộ lọc hiện tại
                         </p>
 
                         {data.tickets.length > 0 ? (
@@ -847,84 +902,121 @@ function InvoiceManagementWorkspaceInner({
                             role="region"
                             aria-label="Bảng tra cứu vé theo chuyến và khách"
                             tabIndex={0}
-                            className="relative overflow-x-auto rounded-[6px] border border-[#E0E0E0] bg-white focus-visible:outline-2 focus-visible:outline-offset-2"
+                            className={`relative overflow-x-auto rounded-[8px] border border-[#D8E2EF] bg-white ${focusBlue}`}
                           >
-                            <table className="w-full min-w-[640px] border-collapse text-sm">
+                            <table className="w-full border-separate border-spacing-0 text-sm [&_tbody_tr:not(:last-child)>*]:border-b [&_tbody_tr>*]:border-[#E8EEF8]"
+                              style={{ minWidth: hasOpenModal ? 640 : 1190 + ticketColumns.addedWidth }}>
                               <caption className="sr-only">
                                 Bảng tra cứu vé hành khách tách biệt trạng thái thanh toán và trạng thái điểm danh lên xe
                               </caption>
-                              <thead className="border-b border-[#E0E0E0] bg-[#F8F9FA] text-left">
+                              <thead className="bg-[#1A4280] text-left text-xs font-semibold text-white">
                                 <tr>
-                                  <th scope="col" className="px-3 py-3 font-semibold">
-                                    Ghế & hành khách
+                                  <th scope="col" className="sticky left-0 z-20 min-w-[132px] border-b border-r border-[#2E5CA5] bg-[#1A4280] px-2.5 py-2.5">
+                                    {hasOpenModal ? "Ghế & hành khách" : "Ghế"}
                                   </th>
-                                  <th scope="col" className="px-3 py-3 font-semibold">
-                                    Hóa đơn & chuyến
+                                  {!hasOpenModal && <>
+                                    <th scope="col" className="px-2.5 py-2.5">Hành khách</th>
+                                    <th scope="col" className="px-2.5 py-2.5">Số điện thoại</th>
+                                    <th scope="col" className="px-2.5 py-2.5">ID chi tiết vé</th>
+                                  </>}
+                                  <th scope="col" className="relative border-b border-[#163669] px-2.5 py-2.5 pr-4"
+                                    style={hasOpenModal ? undefined : { minWidth: ticketColumns.widths.departure }}>
+                                    Khởi hành lúc
+                                    {!hasOpenModal && ticketColumns.handle("departure", "Khởi hành lúc")}
                                   </th>
-                                  <th scope="col" className="px-3 py-3 text-right font-semibold">
+                                  <th scope="col" className="relative border-b border-[#163669] px-2.5 py-2.5 pr-4"
+                                    style={hasOpenModal ? undefined : { minWidth: ticketColumns.widths.boarded }}>
+                                    Lên xe lúc
+                                    {!hasOpenModal && ticketColumns.handle("boarded", "Lên xe lúc")}
+                                  </th>
+                                  <th scope="col" className="border-b border-[#163669] px-2.5 py-2.5">
+                                    {hasOpenModal ? "Hóa đơn & chuyến" : "Hóa đơn"}
+                                  </th>
+                                  {!hasOpenModal && <>
+                                    <th scope="col" className="px-2.5 py-2.5">Mã thanh toán</th>
+                                    <th scope="col" className="px-2.5 py-2.5">Chuyến</th>
+                                  </>}
+                                  <th scope="col" className="border-b border-[#163669] px-2.5 py-2.5 text-right">
                                     Đơn giá
                                   </th>
-                                  <th scope="col" className="px-3 py-3 text-center font-semibold">
+                                  <th scope="col" className="border-b border-[#163669] px-2.5 py-2.5 text-center">
                                     Trạng thái vé
                                   </th>
-                                  <th scope="col" className="px-3 py-3 text-center font-semibold">
+                                  <th scope="col" className="border-b border-[#163669] px-2.5 py-2.5 text-center">
                                     Điểm danh
                                   </th>
                                 </tr>
                               </thead>
-                              <tbody className="divide-y divide-[#E0E0E0]">
+                              <tbody>
                                 {data.tickets.map((ticket) => {
                                   const parentInvoice = data.invoices.find(
                                     (inv) => inv.invoiceId === ticket.invoiceId,
                                   );
                                   const canOpen = !!(parentInvoice || source?.readInvoiceDetail);
                                   const open = () => openInvoiceDetail(ticket.invoiceId, parentInvoice ?? null);
+                                  const isHighlighted = ticket.invoiceId === highlightedInvoiceId;
                                   return (
-                                    <tr key={ticket.detailId} className={canOpen ? recordRowClass : undefined}
+                                    <tr key={ticket.detailId}
+                                      data-highlighted={isHighlighted ? "true" : undefined}
+                                      className={cn(
+                                        "group",
+                                        canOpen && recordRowClass,
+                                        isHighlighted
+                                          ? "bg-[#E8EEF8] hover:bg-[#E8EEF8] focus-within:bg-[#E8EEF8]"
+                                          : "bg-white even:bg-[#F7FAFE] hover:bg-[#EEF4FC] focus-within:bg-[#EEF4FC]",
+                                      )}
                                       onClick={canOpen ? openRecordFromRow : undefined}>
                                       <th
                                         scope="row"
-                                        className="px-3 py-3 text-left font-normal"
+                                        className="sticky left-0 z-10 min-w-[132px] border-r border-[#E8EEF8] bg-inherit px-2.5 py-2.5 text-left font-normal"
                                       >
-                                        <p className="font-semibold">
+                                        <p className="font-semibold text-[#263449]">
                                           {canOpen ? <button type="button" data-record className={recordButtonClass + " font-mono"}
                                             onClick={open} aria-label={`Xem hóa đơn #${ticket.invoiceId} của vé #${ticket.detailId}`}>
                                             {ticket.seatName}
                                           </button> : <span className="font-mono">{ticket.seatName}</span>}{" "}
-                                          · {ticket.passengerName}
+                                          {hasOpenModal && `· ${ticket.passengerName}`}
                                         </p>
-                                        <p className="mt-0.5 font-mono text-xs text-[#5C636A]">
+                                        {hasOpenModal && <p className="mt-0.5 font-mono text-xs text-[#3D4E66]">
                                           Chi tiết vé #{ticket.detailId}
                                           {ticket.passengerPhone ? ` · ${ticket.passengerPhone}` : ""}
-                                        </p>
+                                        </p>}
                                       </th>
-                                      <td className="px-3 py-3">
-                                        <p className="font-mono text-xs font-semibold">
+                                      {!hasOpenModal && <>
+                                        <td className="px-2.5 py-2.5 align-top font-semibold">{ticket.passengerName}</td>
+                                        <td className="whitespace-nowrap px-2.5 py-2.5 align-top tabular-nums">{ticket.passengerPhone ?? "—"}</td>
+                                        <td className="px-2.5 py-2.5 align-top font-mono text-xs">#{ticket.detailId}</td>
+                                      </>}
+                                      <td className="px-2.5 py-2.5 align-top">
+                                        <VietnamTimeCell iso={ticket.departureAt} emphasize className={hasOpenModal ? undefined : "flex-nowrap"} />
+                                      </td>
+                                      <td className="px-2.5 py-2.5 align-top">
+                                        <VietnamTimeCell iso={ticket.checkInTime} className={hasOpenModal ? undefined : "flex-nowrap"} />
+                                      </td>
+                                      <td className="px-2.5 py-2.5 align-top">
+                                        <p className="font-mono text-xs font-semibold text-[#263449]">
                                           #{ticket.invoiceId}
-                                          {ticket.paymentCode ? ` (${ticket.paymentCode})` : ""} ·{" "}
-                                          <span className="font-sans font-normal text-[#5C636A]">
-                                            {ticket.customerName}
-                                          </span>
+                                          {hasOpenModal && ticket.paymentCode ? ` (${ticket.paymentCode})` : ""}
                                         </p>
-                                        <p className="mt-0.5 text-xs font-semibold text-[#212529]">
+                                        {hasOpenModal && <><p className="mt-0.5 text-xs font-semibold text-[#263449]">
                                           {ticket.tripName}
                                         </p>
-                                        <p className="mt-0.5 text-xs text-[#5C636A]">
-                                          {ticket.pickupName ? `${ticket.pickupName} · ` : ""}
-                                          {formatVietnamDateTime(
-                                            ticket.pickupAt ?? ticket.departureAt,
-                                            dateOptions,
-                                          )}
-                                        </p>
+                                        <p className="mt-0.5 text-xs tabular-nums text-[#3D4E66]">
+                                          Chuyến #{ticket.departureId}
+                                        </p></>}
                                       </td>
-                                      <td className="px-3 py-3 text-right font-mono font-semibold whitespace-nowrap">
+                                      {!hasOpenModal && <>
+                                        <td className="px-2.5 py-2.5 align-top font-mono text-xs">{ticket.paymentCode ?? "—"}</td>
+                                        <td className="px-2.5 py-2.5 align-top text-xs font-semibold">#{ticket.departureId} · {ticket.tripName}</td>
+                                      </>}
+                                      <td className="whitespace-nowrap px-3 py-3 text-right font-semibold tabular-nums text-[#263449]">
                                         {ticket.unitPrice ? formatVnd(ticket.unitPrice) : "—"}
                                       </td>
                                       <td className="px-3 py-3 text-center">
-                                        <TicketStatusBadge status={ticket.status} />
+                                        <TicketStatusBadge status={ticket.status} invoiceStatus={ticket.invoiceStatus} />
                                       </td>
                                       <td className="px-3 py-3 text-center">
-                                        <CheckInStatusBadge status={ticket.checkInStatus} />
+                                        <CheckInStatusBadge status={ticket.checkInStatus} ticketStatus={ticket.status} invoiceStatus={ticket.invoiceStatus} />
                                       </td>
                                     </tr>
                                   );
@@ -933,13 +1025,13 @@ function InvoiceManagementWorkspaceInner({
                             </table>
                           </div>
                         ) : (
-                          <div className="space-y-3 rounded-[6px] border border-[#E0E0E0] bg-white py-10 text-center">
+                          <div className="space-y-3 rounded-[8px] border border-[#D8E2EF] bg-white py-10 text-center">
                             <Ticket
                               aria-hidden="true"
-                              className="mx-auto size-9 text-[#5C636A]"
+                              className="mx-auto size-9 text-[#3D4E66]"
                             />
-                            <h2 className="font-bold">Không tìm thấy vé khớp bộ lọc</h2>
-                            <p className="text-sm text-[#5C636A]">
+                            <h2 className="font-bold text-[#263449]">Không tìm thấy vé khớp bộ lọc</h2>
+                            <p className="text-sm text-[#3D4E66]">
                               Bạn có thể đổi trạng thái vé, trạng thái điểm danh hoặc chọn chuyến khởi hành khác.
                             </p>
                           </div>
@@ -947,38 +1039,20 @@ function InvoiceManagementWorkspaceInner({
                       </section>
                     )}
 
-                    {totalPages !== undefined && totalPages > 1 && (
-                      <nav
-                        aria-label={activeTab === "tickets" ? "Phân trang vé" : "Phân trang hóa đơn"}
-                        className="flex flex-wrap items-center justify-between gap-3 print:hidden"
-                      >
-                        <button
-                          type="button"
-                          disabled={query.page <= 1}
-                          onClick={() =>
-                            setQuery((prev) => ({ ...prev, page: prev.page - 1 }))
-                          }
-                          className={secondaryButtonClass}
-                        >
-                          Trang trước
-                        </button>
-                        <p className="text-sm">
-                          Trang {data.page}/{totalPages}
-                        </p>
-                        <button
-                          type="button"
-                          disabled={query.page >= totalPages}
-                          onClick={() =>
-                            setQuery((prev) => ({ ...prev, page: prev.page + 1 }))
-                          }
-                          className={secondaryButtonClass}
-                        >
-                          Trang sau
-                        </button>
-                      </nav>
+                    {totalPages !== undefined && (
+                      <Pagination page={data.page} totalPages={totalPages}
+                        label={activeTab === "tickets" ? "Phân trang vé" : "Phân trang hóa đơn"}
+                        noun={activeTab === "tickets" ? "vé" : "hóa đơn"}
+                        totalItems={activeTab === "tickets" ? data.totalTickets : data.totalInvoices}
+                        onChange={page => {
+                          setSelectedModal(null);
+                          setLastOpenedInvoiceId(null);
+                          setQuery(prev => ({ ...prev, page }));
+                        }} />
                     )}
                   </>
                 )}
+                </MasterDetailSplit>
               </>
             )}
 
@@ -987,7 +1061,7 @@ function InvoiceManagementWorkspaceInner({
               <section aria-label="Tra cứu hóa đơn và vé theo khách hàng" className="space-y-6">
                 <form
                   onSubmit={handleCustomerFilterSubmit}
-                  className={filterToolbarClass + " grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_auto] print:hidden"}
+                  className={cn(filterToolbarClass, "grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_auto] print:hidden", hasOpenModal && "hidden xl:grid")}
                 >
                   <div className="flex min-w-0 flex-col justify-between gap-1.5">
                     <label htmlFor="customer-lookup-q" className="text-sm font-semibold">
@@ -1016,8 +1090,9 @@ function InvoiceManagementWorkspaceInner({
                   </div>
                 </form>
 
+                <MasterDetailSplit detail={detail} onClose={() => closeInvoiceDetail()}>
                 {customerPageState.status === "loading" && (
-                  <p role="status" className="py-10 text-center text-sm text-[#5C636A]">
+                  <p role="status" className="py-10 text-center text-sm text-[#3D4E66]">
                     Đang tải danh sách khách hàng…
                   </p>
                 )}
@@ -1025,7 +1100,7 @@ function InvoiceManagementWorkspaceInner({
                 {customerPageState.status === "error" && (
                   <div
                     role="alert"
-                    className="space-y-3 rounded-[6px] border border-[#E0E0E0] bg-white p-8 text-center"
+                    className="space-y-3 rounded-[8px] border border-[#D8E2EF] bg-white p-8 text-center"
                   >
                     <p className="text-sm font-semibold text-[#C62828]">
                       Không thể tải danh bạ khách hàng lúc này.
@@ -1047,51 +1122,51 @@ function InvoiceManagementWorkspaceInner({
                         role="region"
                         aria-label="Danh sách khách hàng"
                         tabIndex={0}
-                        className="relative overflow-x-auto rounded-[6px] border border-[#E0E0E0] bg-white"
+                        className={`relative overflow-x-auto rounded-[8px] border border-[#D8E2EF] bg-white ${focusBlue}`}
                       >
                         <table className="w-full min-w-[600px] border-collapse text-sm">
                           <caption className="sr-only">
                             Danh sách khách hàng và số lượng hóa đơn trong phạm vi phụ trách
                           </caption>
-                          <thead className="border-b border-[#E0E0E0] bg-[#F8F9FA] text-left">
+                          <thead className="border-b border-[#D8E2EF] bg-[#E8EEF8] text-left text-xs font-semibold text-[#263449]">
                             <tr>
-                              <th scope="col" className="px-3 py-3 font-semibold">
+                              <th scope="col" className="px-3 py-3">
                                 Khách hàng
                               </th>
-                              <th scope="col" className="px-3 py-3 font-semibold">
-                                Liên hệ
-                              </th>
-                              <th scope="col" className="px-3 py-3 text-right font-semibold">
+                              <th scope="col" className="px-3 py-3">{hasOpenModal ? "Liên hệ" : "Số điện thoại"}</th>
+                              {!hasOpenModal && <th scope="col" className="px-3 py-3">Email</th>}
+                              <th scope="col" className="px-3 py-3 text-right">
                                 Số hóa đơn
                               </th>
-                              <th scope="col" className="px-3 py-3 font-semibold">
+                              <th scope="col" className="px-3 py-3">
                                 Đặt vé gần nhất
                               </th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-[#E0E0E0]">
+                          <tbody className="divide-y divide-[#E8EEF8]">
                             {customerPageState.data.items.map((cust) => (
-                              <tr key={cust.user_id} className={recordRowClass}
+                              <tr key={cust.user_id} className={cn("bg-white even:bg-[#F7FAFE] hover:bg-[#EEF4FC] focus-within:bg-[#EEF4FC]", recordRowClass)}
                                 onClick={openRecordFromRow}>
-                                <th scope="row" className="px-3 py-3 text-left font-semibold">
+                                <th scope="row" className="px-3 py-3 text-left font-semibold text-[#263449]">
                                   <button type="button" data-record onClick={() => setSelectedCustomerId(cust.user_id)}
                                     className={recordButtonClass} aria-label={`Xem lịch sử của ${cust.full_name}`}>
                                     {cust.full_name}
                                   </button>{" "}
-                                  <span className="font-mono text-xs text-[#5C636A]">
+                                  <span className="font-mono text-xs text-[#3D4E66]">
                                     (#{cust.user_id})
                                   </span>
                                 </th>
-                                <td className="px-3 py-3 text-xs text-[#5C636A]">
-                                  <p className="font-medium text-[#212529]">{cust.phone}</p>
-                                  <p className="break-all">{cust.email}</p>
+                                <td className="px-3 py-3 text-xs text-[#3D4E66]">
+                                  <p className="font-medium text-[#263449]">{cust.phone}</p>
+                                  {hasOpenModal && <p className="break-all">{cust.email}</p>}
                                 </td>
-                                <td className="px-3 py-3 text-right font-mono font-semibold">
+                                {!hasOpenModal && <td className="wrap-anywhere px-3 py-3 text-sm">{cust.email}</td>}
+                                <td className="px-3 py-3 text-right font-semibold tabular-nums text-[#263449]">
                                   {cust.invoice_count}
                                 </td>
-                                <td className="px-3 py-3 text-xs text-[#5C636A]">
+                                <td className="px-3 py-3 text-xs tabular-nums text-[#3D4E66]">
                                   {cust.last_booking_at
-                                    ? formatVietnamDateTime(cust.last_booking_at, dateOptions)
+                                    ? formatVietnamTimestamp(cust.last_booking_at)
                                     : "Chưa có"}
                                 </td>
                               </tr>
@@ -1100,20 +1175,27 @@ function InvoiceManagementWorkspaceInner({
                         </table>
                       </div>
                     ) : (
-                      <div className="space-y-3 rounded-[6px] border border-[#E0E0E0] bg-white py-10 text-center">
-                        <Users aria-hidden="true" className="mx-auto size-9 text-[#5C636A]" />
-                        <h2 className="font-bold">Không tìm thấy khách hàng phù hợp</h2>
-                        <p className="text-sm text-[#5C636A]">
+                      <div className="space-y-3 rounded-[8px] border border-[#D8E2EF] bg-white py-10 text-center">
+                        <Users aria-hidden="true" className="mx-auto size-9 text-[#3D4E66]" />
+                        <h2 className="font-bold text-[#263449]">Không tìm thấy khách hàng phù hợp</h2>
+                        <p className="text-sm text-[#3D4E66]">
                           Hãy kiểm tra lại từ khóa hoặc phạm vi hóa đơn bạn đang phụ trách.
                         </p>
                       </div>
                     )}
 
+                    <Pagination label="Phân trang khách hàng có hóa đơn" noun="khách hàng" {...customerPageState.data.pagination}
+                      onChange={page => {
+                        setSelectedCustomerId(null);
+                        closeInvoiceDetail(false);
+                        setCustomerAppliedQuery(prev => ({ ...prev, page }));
+                      }} />
+
                     {/* Selected Customer Bookings */}
                     {selectedCustomerId && (
-                      <div className="space-y-4 rounded-[6px] border border-[#E0E0E0] bg-white p-4 sm:p-6">
+                      <div className="space-y-4 rounded-[8px] border border-[#D8E2EF] bg-white p-4 sm:p-6">
                         {customerDetailState.status === "loading" && (
-                          <p role="status" className="py-6 text-center text-sm text-[#5C636A]">
+                          <p role="status" className="py-6 text-center text-sm text-[#3D4E66]">
                             Đang tải lịch sử hóa đơn và vé của khách hàng #{selectedCustomerId}…
                           </p>
                         )}
@@ -1128,13 +1210,13 @@ function InvoiceManagementWorkspaceInner({
                           customerDetailState.detail &&
                           customerDetailState.invoices && (
                             <>
-                              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E0E0E0] pb-3">
+                              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#D8E2EF] pb-3">
                                 <div>
-                                  <h3 className="text-lg font-bold">
+                                  <h3 className="text-lg font-bold text-[#263449]">
                                     Hóa đơn và vé của khách:{" "}
                                     {customerDetailState.detail.customer.full_name}
                                   </h3>
-                                  <p className="mt-0.5 text-xs text-[#5C636A]">
+                                  <p className="mt-0.5 text-xs text-[#3D4E66]">
                                     {customerDetailState.detail.customer.phone} ·{" "}
                                     {customerDetailState.detail.customer.email}
                                   </p>
@@ -1149,70 +1231,95 @@ function InvoiceManagementWorkspaceInner({
                               </div>
 
                               {customerDetailState.invoices.length > 0 ? (
-                                <div className="relative overflow-x-auto rounded-[6px] border border-[#E0E0E0]">
-                                  <table className="w-full min-w-[600px] border-collapse text-sm">
-                                    <thead className="border-b border-[#E0E0E0] bg-[#F8F9FA] text-left">
+                                <div role="region" aria-label="Bảng lịch sử đặt vé của khách" tabIndex={0} className={`relative overflow-x-auto rounded-[8px] border border-[#D8E2EF] ${focusBlue}`}>
+                                  <table className="w-full table-fixed border-separate border-spacing-0 text-sm [&_tbody_tr:not(:last-child)>*]:border-b [&_tbody_tr>*]:border-[#E8EEF8]"
+                                    style={hasOpenModal ? undefined : { minWidth: 760 + historyColumns.addedWidth }}>
+                                    <colgroup>
+                                      <col className={hasOpenModal ? "w-16" : undefined} style={hasOpenModal ? undefined : { width: historyColumns.widths.invoice }} />
+                                      <col className={hasOpenModal ? "w-20" : undefined} style={hasOpenModal ? undefined : { width: historyColumns.widths.booked }} />
+                                      <col className={hasOpenModal ? "w-20" : undefined} style={hasOpenModal ? undefined : { width: historyColumns.widths.paid }} />
+                                      <col />
+                                      <col className={hasOpenModal ? "w-24" : "w-28"} />
+                                      <col className={hasOpenModal ? "w-24" : "w-32"} />
+                                    </colgroup>
+                                    <thead className="bg-[#1A4280] text-left text-xs font-semibold text-white">
                                       <tr>
-                                        <th scope="col" className="px-3 py-3 font-semibold">
-                                          Số hóa đơn
+                                        <th scope="col" className="sticky left-0 z-20 border-b border-r border-[#2E5CA5] bg-[#1A4280] px-2.5 py-2.5">
+                                          Hóa đơn
+                                          {!hasOpenModal && historyColumns.handle("invoice", "Hóa đơn")}
                                         </th>
-                                        <th scope="col" className="px-3 py-3 font-semibold">
-                                          Chuyến khởi hành
-                                        </th>
-                                        <th scope="col" className="px-3 py-3 font-semibold">
-                                          Nhân viên phụ trách (Snapshot)
+                                        <th scope="col" className="relative border-b border-[#163669] px-2.5 py-2.5 pr-4">
+                                          Đặt lúc
+                                          {!hasOpenModal && historyColumns.handle("booked", "Đặt lúc")}
                                         </th>
                                         <th
                                           scope="col"
-                                          className="px-3 py-3 text-right font-semibold"
+                                          title="Thời điểm hệ thống ghi nhận giao dịch thành công đầu tiên (giờ Việt Nam)"
+                                          className="relative border-b border-[#163669] px-2.5 py-2.5 pr-4"
+                                        >
+                                          Thanh toán lúc
+                                          {!hasOpenModal && historyColumns.handle("paid", "Thanh toán lúc")}
+                                        </th>
+                                        <th scope="col" className="border-b border-[#163669] px-2.5 py-2.5">
+                                          Chuyến khởi hành
+                                        </th>
+                                        <th
+                                          scope="col"
+                                          className="border-b border-[#163669] px-2.5 py-2.5 text-right"
                                         >
                                           Tổng tiền
                                         </th>
                                         <th
                                           scope="col"
-                                          className="px-3 py-3 text-center font-semibold"
+                                          className="border-b border-[#163669] px-2.5 py-2.5 text-center"
                                         >
-                                          Trạng thái thanh toán
+                                          Trạng thái
                                         </th>
                                       </tr>
                                     </thead>
-                                    <tbody className="divide-y divide-[#E0E0E0]">
+                                    <tbody>
                                       {customerDetailState.invoices.map((inv) => {
-                                        const snap = formatResponsibleStaffSnapshot(inv);
+                                        const isHighlighted = inv.invoiceId === highlightedInvoiceId;
                                         return (
-                                          <tr key={inv.invoiceId} className={recordRowClass}
+                                          <tr key={inv.invoiceId}
+                                            data-highlighted={isHighlighted ? "true" : undefined}
+                                            className={cn(
+                                              "group",
+                                              recordRowClass,
+                                              isHighlighted
+                                                ? "bg-[#E8EEF8] hover:bg-[#E8EEF8] focus-within:bg-[#E8EEF8]"
+                                                : "bg-white even:bg-[#F7FAFE] hover:bg-[#EEF4FC] focus-within:bg-[#EEF4FC]",
+                                            )}
                                             onClick={openRecordFromRow}>
                                             <th
                                               scope="row"
-                                              className="px-3 py-3 text-left font-mono font-bold"
+                                              className="sticky left-0 z-10 border-r border-[#E8EEF8] bg-inherit px-2.5 py-2.5 text-left align-top font-mono font-bold"
                                             >
                                               <button type="button" data-record className={recordButtonClass}
                                                 onClick={() => openInvoiceDetail(inv.invoiceId, inv)}
+                                                aria-current={inv.invoiceId === selectedModal?.invoiceId ? "true" : undefined}
                                                 aria-label={`Xem hóa đơn #${inv.invoiceId}`}>
                                                 #{inv.invoiceId}
                                               </button>
                                             </th>
-                                            <td className="px-3 py-3">
-                                              <p className="font-semibold">{inv.tripName}</p>
-                                              <p className="text-xs text-[#5C636A]">
-                                                {formatVietnamDateTime(
-                                                  inv.departureAt,
-                                                  dateOptions,
-                                                )}
-                                              </p>
+                                            <td className="px-2.5 py-2.5 align-top">
+                                              <VietnamTimeCell iso={inv.createdAt} emphasize className={hasOpenModal ? undefined : "flex-nowrap"} />
                                             </td>
-                                            <td className="px-3 py-3">
-                                              <p className="font-medium">{snap.nameLabel}</p>
-                                              {snap.roleLabel && (
-                                                <p className="text-xs text-[#5C636A]">
-                                                  {snap.roleLabel}
-                                                </p>
+                                            <td className="px-2.5 py-2.5 align-top">
+                                              {inv.status === "Paid" && inv.paidAt ? (
+                                                <VietnamTimeCell iso={inv.paidAt} className={hasOpenModal ? undefined : "flex-nowrap"} />
+                                              ) : (
+                                                <span className="text-xs tabular-nums text-[#3D4E66]">—</span>
                                               )}
                                             </td>
-                                            <td className="px-3 py-3 text-right font-mono font-semibold whitespace-nowrap">
+                                            <td className="px-2.5 py-2.5 align-top">
+                                              <p className="font-semibold text-[#263449]">{inv.tripName}</p>
+                                              <p className="mt-0.5 text-xs tabular-nums text-[#3D4E66]">Chuyến #{inv.departureId}</p>
+                                            </td>
+                                            <td className="px-2.5 py-2.5 text-right align-top font-semibold tabular-nums whitespace-nowrap text-[#263449]">
                                               {formatVnd(inv.totalAmount)}
                                             </td>
-                                            <td className="px-4 py-3 text-center">
+                                            <td className="px-2.5 py-2.5 text-center align-top">
                                               <InvoiceStatusBadge status={inv.status} />
                                             </td>
                                           </tr>
@@ -1222,7 +1329,7 @@ function InvoiceManagementWorkspaceInner({
                                   </table>
                                 </div>
                               ) : (
-                                <p className="py-6 text-center text-sm text-[#5C636A]">
+                                <p className="py-6 text-center text-sm text-[#3D4E66]">
                                   Khách hàng này chưa có hóa đơn nào trong phạm vi hiển thị.
                                 </p>
                               )}
@@ -1232,41 +1339,13 @@ function InvoiceManagementWorkspaceInner({
                     )}
                   </div>
                 )}
+                </MasterDetailSplit>
               </section>
             )}
             </TabsContent>
           </Tabs>
         )}
 
-      {/* Invoice Detail & Print Dialog */}
-      {selectedModal && (
-        <InvoiceDetailDialog
-          key={`${read.identityKey}:${selectedModal.invoiceId}`}
-          invoice={
-            detailState?.invoiceId === selectedModal.invoiceId && detailState.status === "ready"
-              ? (detailState.invoice ?? selectedModal.preview)
-              : selectedModal.preview
-          }
-          loading={isDetailLoading}
-          error={
-            !isDetailLoading &&
-            detailState?.invoiceId === selectedModal.invoiceId &&
-            detailState.status === "error"
-              ? (detailState.errorMessage ?? "Không thể tải chi tiết hóa đơn.")
-              : null
-          }
-          onRetry={() => setDetailRevision((value) => value + 1)}
-          onClose={() => {
-            setDetailState(null);
-            setSelectedModal(null);
-          }}
-          onSelectDeparture={(depId) => {
-            setActiveTab("invoices");
-            handleJumpToDeparture(depId);
-          }}
-          onSelectCustomer={handleJumpToCustomer}
-        />
-      )}
     </div>
   );
 }
