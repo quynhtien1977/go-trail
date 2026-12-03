@@ -219,6 +219,26 @@ try {
   route("admin/settings", "/api/admin/settings", ["Admin"], { GET: undefined });
   route("admin/settings/[key]", "/api/admin/settings/LEADER_RATIO", ["Admin"], { PATCH: () => ({ setting_value: "15" }) });
   route("admin/audit", "/api/admin/audit", ["Admin"], { GET: undefined });
+  const voucherTerms = { code: "RBAC-VOUCHER", kind: "fixed", value: "50000", minimum: "0",
+    usage_limit: 10, starts_at: null, ends_at: null, paused: false };
+  const voucher = await db.voucher.create({ data: voucherTerms });
+  route("admin/vouchers", "/api/admin/vouchers", ["Admin"], {
+    GET: undefined, POST: () => ({ ...voucherTerms, code: "RBAC-CREATED", trip_ids: [] }),
+  });
+  route("admin/vouchers/[id]", `/api/admin/vouchers/${voucher.voucher_id}`, ["Admin"], {
+    GET: undefined, PATCH: () => ({ paused: true }),
+  });
+  route("admin/promotions/trips/[id]", `/api/admin/promotions/trips/${trip.trip_id}`, ["Admin"], {
+    GET: undefined, PATCH: () => ({ fare_tiers: [{ min_seats: 2, percent: 5 }] }),
+  });
+  route("admin/promotions/trips", "/api/admin/promotions/trips", ["Admin"], {
+    POST: () => ({ kind: "group", trip_ids: [trip.trip_id, otherTrip.trip_id], fare_tiers: [{ min_seats: 2, percent: 8 }] }),
+  });
+  endpoints.at(-1).success = 200;
+  route("departures/[id]/quote", `/api/departures/${departures[1].departure_id}/quote`, ["Customer", "Admin"], {
+    POST: () => ({ seat_count: 1 }),
+  });
+  endpoints.at(-1).success = 200;
   route("admin/users/[id]/access", `/api/admin/users/${actors.get("OtherCustomer").user_id}/access`, ["Admin"], { PATCH: () => ({ status: "Active" }) });
   route("staff/trips", "/api/staff/trips", ["RouteMgr", "Admin"], { GET: undefined, POST: () => ({ ...tripInput, name: `Created trail ${next()}` }) });
   route("staff/trips/[id]", `/api/staff/trips/${trip.trip_id}`, ["RouteMgr", "Admin"], { GET: undefined, PATCH: () => ({ name: `Edited trail ${next()}` }), DELETE: undefined });
@@ -409,6 +429,7 @@ try {
       db.auditLog.findMany({ orderBy: { log_id: "asc" } }), db.invoice.findMany({ orderBy: { invoice_id: "asc" } }),
       db.invoiceDetail.findMany({ orderBy: { detail_id: "asc" } }),
       db.payment.findMany({ orderBy: { payment_id: "asc" } }), db.refund.findMany({ orderBy: { refund_id: "asc" } }),
+      db.voucher.findMany({ orderBy: { voucher_id: "asc" } }),
       db.user.findMany({ orderBy: { user_id: "asc" }, select: { user_id: true, role: true, status: true, auth_version: true } })]);
     return createHash("sha256").update(JSON.stringify(rows)).digest("hex");
   };

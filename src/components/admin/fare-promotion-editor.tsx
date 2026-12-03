@@ -4,10 +4,11 @@ import { useState, type FormEvent } from "react";
 import { Dialog } from "@base-ui/react/dialog";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Pager, SelectField, useResource } from "@/components/staff-ops/shared";
+import { useResource } from "@/components/staff-ops/shared";
+import { BulkFarePromotionForm } from "./bulk-fare-promotion-form";
 import { farePolicyDraft, fareSaleInstants, parseFarePolicyDraft, GroupFields, SaleFields, type FarePolicyDraft } from "@/components/staff-ops/fare-policy-fields";
 import { farePromotionApi, errorMessage, formatVietnamDate } from "@/lib/staff-ops-client";
-import { fetchStaffTrips, formatVnd } from "@/lib/catalog-client";
+import { formatVnd } from "@/lib/catalog-client";
 import { groupFare } from "@/lib/group-fare";
 import type { FarePolicy } from "@/schemas/fare";
 import type { TripPromotionDto } from "@/schemas/promotions";
@@ -16,14 +17,8 @@ type Kind = "sale" | "group";
 type EditorProps = { kind: Kind; tripId?: number; onClose: () => void; onSaved: () => void };
 
 export function FarePromotionEditor({ kind, tripId, onClose, onSaved }: EditorProps) {
-  const [chosen, setChosen] = useState("");
-  const [tripPage, setTripPage] = useState(1);
   const [busy, setBusy] = useState(false);
-  const selectedTripId = tripId ?? Number(chosen);
-  const trips = useResource(tripId ? null : `fare-trips:${tripPage}`, () => fetchStaffTrips({ page: tripPage, pageSize: 50 }));
-  const trip = useResource(selectedTripId ? `fare-detail:${selectedTripId}` : null, () => farePromotionApi.read(selectedTripId));
-  const error = [trips, trip].find(item => item.error);
-  const activeTrips = trips.data?.items.filter(item => item.is_active) ?? [];
+  const trip = useResource(tripId ? `fare-detail:${tripId}` : null, () => farePromotionApi.read(tripId!));
 
   return <Dialog.Root open onOpenChange={open => { if (!open && !busy) onClose(); }}><Dialog.Portal>
     <Dialog.Backdrop className="fixed inset-0 z-50 bg-black/50" />
@@ -32,35 +27,19 @@ export function FarePromotionEditor({ kind, tripId, onClose, onSaved }: EditorPr
         <Dialog.Title className="text-xl font-bold">{kind === "sale" ? "Giảm giá tuyến trekking" : "Giảm khi mua nhiều ghế"}</Dialog.Title>
         <Button type="button" variant="ghost" size="icon" aria-label="Đóng" onClick={onClose} disabled={busy}><X /></Button>
       </div>
-      {!tripId && <fieldset disabled={busy}>
-        <SelectField id="fare-trip" label="Tuyến trekking" value={chosen} onChange={setChosen} disabled={trips.loading}
-          options={[
-            { value: "", label: trips.loading ? "Đang tải tuyến…" : trips.data && !activeTrips.length ? "Trang này chưa có tuyến đang mở" : "Chọn tuyến" },
-            ...activeTrips.map(item => ({ value: String(item.trip_id), label: `#${item.trip_id} · ${item.name}` })),
-          ]} />
-        {trips.data && <Pager {...trips.data.pagination} onChange={page => { setTripPage(page); setChosen(""); }} />}
-      </fieldset>}
       {trip.loading && <p role="status">Đang tải giá tuyến…</p>}
-      {error && <div role="alert">{error.error} <button type="button" className="underline" onClick={error.reload}>Thử lại</button></div>}
-      {trip.data ? <FareForm key={`${kind}:${trip.data.trip_id}`} trip={trip.data} {...{ kind, busy, setBusy, onClose, onSaved }} creating={!tripId} /> :
-        <div className="flex justify-end"><Button variant="outline" onClick={onClose}>Hủy</Button></div>}
+      {trip.error && <div role="alert">{trip.error} <button type="button" className="underline" onClick={trip.reload}>Thử lại</button></div>}
+      {!tripId && <BulkFarePromotionForm {...{ kind, busy, setBusy, onClose, onSaved }} />}
+      {trip.data && <FareForm key={`${kind}:${trip.data.trip_id}`} trip={trip.data} {...{ kind, busy, setBusy, onClose, onSaved }} />}
     </Dialog.Popup>
   </Dialog.Portal></Dialog.Root>;
 }
 
-function FareForm({ kind, trip, busy, setBusy, creating, onClose, onSaved }: Omit<EditorProps, "tripId"> & {
-  trip: TripPromotionDto; busy: boolean; setBusy: (value: boolean) => void; creating: boolean;
+function FareForm({ kind, trip, busy, setBusy, onClose, onSaved }: Omit<EditorProps, "tripId"> & {
+  trip: TripPromotionDto; busy: boolean; setBusy: (value: boolean) => void;
 }) {
   const [basePrice, setBasePrice] = useState(trip.base_price);
-  const [draft, setDraft] = useState(() => {
-    const value = farePolicyDraft(trip.fare_policy);
-    if (creating && kind === "sale") value.saleEnabled = true;
-    if (creating && kind === "group" && !value.groupEnabled) {
-      value.groupEnabled = true;
-      value.tiers = [{ key: 0, min: "2", percent: "" }];
-    }
-    return value;
-  });
+  const [draft, setDraft] = useState(() => farePolicyDraft(trip.fare_policy));
   const [error, setError] = useState("");
   const originalSale = trip.fare_policy?.sale ?? null;
   const readOnly = !trip.is_active;
