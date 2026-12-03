@@ -563,7 +563,8 @@ try {
   for (const actor of [undefined, ...roles.map(role => actors.get(role))]) {
     const result = await request(publicMap, actor);
     expect(result, 200); noSecrets(result.body.data);
-    assert.deepEqual(Object.keys(result.body.data).sort(), ["departure_id", "vehicles"]);
+    assert.deepEqual(Object.keys(result.body.data).sort(), ["booking_seat_limit", "departure_id", "vehicles"]);
+    assert.ok(Number.isInteger(result.body.data.booking_seat_limit) && result.body.data.booking_seat_limit > 0);
     assert.equal(result.body.data.departure_id, saleId);
     assert.equal(result.body.data.vehicles.length, 1);
     const bus = result.body.data.vehicles[0];
