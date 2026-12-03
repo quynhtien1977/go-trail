@@ -7,6 +7,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { encode } from "next-auth/jwt";
 import ts from "typescript";
 import { createTestDatabase } from "../helpers/test-database.mjs";
+import { fareBreakdownSchema } from "../../src/schemas/fare.ts";
 
 // A04: exercise actual production handlers, not a mocked authorization layer.
 // Never load .env, log cookies/provider diagnostics or connect to a remote DB/Redis.
@@ -96,11 +97,19 @@ function noSecrets(value) {
   }
 }
 
+function assertOptionalFare(value) {
+  if (Object.hasOwn(value, "fare_breakdown")) {
+    assert.equal(fareBreakdownSchema.parse(value.fare_breakdown).total_amount, value.total_amount);
+  }
+}
+
 function invoiceDto(value) {
   const { payment, ...summary } = value;
   noSecrets(summary);
   assert.deepEqual(Object.keys(value).sort(), ["invoice_id", "departure_id", "payment_code", "status", "total_amount", "expires_at", "created_at",
-    "responsible_name_snapshot", "responsible_role_snapshot", "customer_name", "departure", "tickets", "server_time", "payment"].sort());
+    "responsible_name_snapshot", "responsible_role_snapshot", "customer_name", "departure", "tickets", "server_time", "payment",
+    ...(Object.hasOwn(value, "fare_breakdown") ? ["fare_breakdown"] : [])].sort());
+  assertOptionalFare(value);
   assert.match(value.total_amount, /^(0|[1-9]\d*)$/);
   for (const key of ["created_at", "expires_at", "server_time"]) assert.equal(new Date(value[key]).toISOString(), value[key]);
   if (payment.status !== "Ready") {
@@ -730,7 +739,8 @@ try {
     assert.deepEqual(Object.keys(detail.body.data.customer).sort(), summaryKeys);
     assert.ok(!JSON.stringify(detail.body.data).includes("ticket_code"), "C03 never returns ticket codes; P04 owns QR issuance");
     for (const booking of detail.body.data.bookings) {
-      assert.deepEqual(Object.keys(booking).sort(), historyKeys);
+      assert.deepEqual(Object.keys(booking).filter(key => key !== "fare_breakdown").sort(), historyKeys);
+      assertOptionalFare(booking);
       assert.match(booking.total_amount, /^(0|[1-9]\d*)$/);
       for (const key of ["created_at", "expires_at", "departure_date"]) assert.equal(new Date(booking[key]).toISOString(), booking[key]);
       for (const ticket of booking.tickets) {
@@ -756,7 +766,10 @@ try {
   assert.equal(own.body.data.customer_id, actors.get("Customer").user_id);
   assert.ok(!own.body.data.bookings.some(booking => booking.invoice_id === directoryInvoice.invoice_id));
   assert.ok(!JSON.stringify(own.body.data).includes("ticket_code"));
-  for (const booking of own.body.data.bookings) assert.deepEqual(Object.keys(booking).sort(), historyKeys);
+  for (const booking of own.body.data.bookings) {
+    assert.deepEqual(Object.keys(booking).filter(key => key !== "fare_breakdown").sort(), historyKeys);
+    assertOptionalFare(booking);
+  }
   const otherOwn = await request(ownBookings, actors.get("OtherCustomer"));
   expect(otherOwn, 200);
   assert.equal(otherOwn.body.data.customer_id, actors.get("OtherCustomer").user_id);
