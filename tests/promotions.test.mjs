@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFile } from "node:fs/promises";
 import { createTestDatabase } from "./helpers/test-database.mjs";
-import { getTripPromotion, listPromotions, patchTripPromotion } from "../src/server/services/promotions.ts";
+import { applyTripPromotions, getTripPromotion, listPromotions, patchTripPromotion } from "../src/server/services/promotions.ts";
 
 test("admin promotions merge sources, filter and paginate rows with stable keys", async () => {
   const fixture = await createTestDatabase();
@@ -60,6 +60,47 @@ test("admin promotions merge sources, filter and paginate rows with stable keys"
   } finally {
     await fixture.close();
   }
+});
+
+test("bulk promotions preserve route prices and other discounts and reject invalid batches atomically", async () => {
+  const fixture = await createTestDatabase();
+  const db = fixture.client;
+  try {
+    const actors = [];
+    for (const role of ["Admin", "RouteMgr"]) {
+      const { user_id } = await db.user.create({ data: { role, full_name: role, email: role + "@promo-batch.test",
+        phone: "0901234567", password_hash: "unused" } });
+      actors.push({ user_id, role, auth_version: 0 });
+    }
+    const [admin, manager] = actors;
+    const originalTiers = [{ min_seats: 2, percent: 5 }];
+    const sale = { price: "550000", starts_at: "2030-12-01T00:00:00Z", ends_at: "2030-12-05T00:00:00Z" };
+    const trip = { name: "Tuyến", city: "Test", location_name: "Test", length_km: "10", base_price: "600000",
+      description: "Test", schedule_content: "Test" };
+    const first = await db.trip.create({ data: { ...trip, fare_policy: { sale: null, tiers: originalTiers } } });
+    const second = await db.trip.create({ data: { ...trip, base_price: "500000" } });
+    const outside = await db.trip.create({ data: { ...trip } });
+    const ids = [second.trip_id, first.trip_id];
+    const request = { kind: "sale", trip_ids: ids, fare_sale: sale };
+    await assert.rejects(applyTripPromotions(db, manager, request), { code: "FORBIDDEN" });
+    await assert.rejects(applyTripPromotions(db, admin, { ...request, trip_ids: [first.trip_id, first.trip_id] }), { code: "INVALID_INPUT" });
+    await assert.rejects(applyTripPromotions(db, admin, request), { code: "INVALID_INPUT" });
+    const read = id => getTripPromotion(db, admin, id);
+    assert.deepEqual((await read(first.trip_id)).fare_policy, { sale: null, tiers: originalTiers });
+    assert.equal(await db.auditLog.count({ where: { action: "TripPromotionChanged" } }), 0);
+    const lowerSale = { ...sale, price: "450000" };
+    assert.deepEqual(await applyTripPromotions(db, admin, { ...request, fare_sale: lowerSale }), { applied: 2 });
+    assert.deepEqual((await read(first.trip_id)).fare_policy, { sale: lowerSale, tiers: originalTiers });
+    const fare_tiers = [{ min_seats: 2, percent: 8 }, { min_seats: 5, percent: 12 }];
+    await applyTripPromotions(db, admin, { kind: "group", trip_ids: ids, fare_tiers });
+    const results = await Promise.all(ids.map(read));
+    assert.deepEqual(results.map(row => row.base_price), ["500000", "600000"]);
+    assert.ok(results.every(row => JSON.stringify(row.fare_policy) === JSON.stringify({ sale: lowerSale, tiers: fare_tiers })));
+    assert.equal((await read(outside.trip_id)).fare_policy, undefined);
+    await db.trip.update({ where: { trip_id: second.trip_id }, data: { is_active: false } });
+    await assert.rejects(applyTripPromotions(db, admin, { kind: "group", trip_ids: ids, fare_tiers: originalTiers }), { code: "RESOURCE_CONFLICT" });
+    assert.deepEqual((await read(first.trip_id)).fare_policy.tiers, fare_tiers);
+  } finally { await fixture.close(); }
 });
 
 test("route migration lifts unanimous policies and retains ambiguous departure records", async () => {

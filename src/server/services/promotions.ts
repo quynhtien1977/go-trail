@@ -1,11 +1,11 @@
 import "server-only";
 import { formatVietnamDateTime, formatVnd } from "@/lib/catalog-client";
 import type { Page } from "@/schemas/catalog";
-import { promotionQuerySchema, tripPromotionPatchSchema, type PromotionRow, type TripPromotionDto } from "@/schemas/promotions";
+import { bulkTripPromotionSchema, promotionQuerySchema, tripPromotionPatchSchema, type PromotionRow, type TripPromotionDto } from "@/schemas/promotions";
 import { requireActor, requireRole, type Actor } from "@/server/auth/authorization";
 import { AppError } from "@/server/errors";
 import { inTransaction, type Database } from "@/server/repositories/database";
-import { lockTripPromotion, readPromotionPage, readTripPromotion, writeTripPromotion, type PromotionSource } from "@/server/repositories/promotions";
+import { lockTripPromotion, lockTripPromotions, readPromotionPage, readTripPromotion, writeTripPromotion, type PromotionSource } from "@/server/repositories/promotions";
 import { readFarePolicy } from "./fare-pricing";
 import { writeAudit } from "@/server/audit";
 import { bindDb } from "./bind-db";
@@ -93,4 +93,28 @@ export async function patchTripPromotion(db: Database, identity: Actor, tripId: 
   });
 }
 
-export const promotionService = bindDb({ listPromotions, getTripPromotion, patchTripPromotion });
+export async function applyTripPromotions(db: Database, identity: Actor, input: unknown) {
+  const parsed = bulkTripPromotionSchema.safeParse(input);
+  if (!parsed.success) throw new AppError("INVALID_INPUT", 422);
+  const batch = parsed.data;
+  return inTransaction(db, async tx => {
+    const actor = await requireActor(tx, identity);
+    requireRole(actor, ["Admin"]);
+    const rows = await lockTripPromotions(tx, batch.trip_ids);
+    if (rows.length !== batch.trip_ids.length) throw new AppError("NOT_FOUND", 404);
+    if (rows.some(row => !row.is_active)) throw new AppError("RESOURCE_CONFLICT", 409);
+    if (batch.kind === "sale" && rows.some(row => BigInt(batch.fare_sale.price) >= BigInt(row.base_price.toFixed(0)))) {
+      throw new AppError("INVALID_INPUT", 422);
+    }
+    for (const row of rows) {
+      const existing = readFarePolicy(row.fare_policy);
+      const sale = batch.kind === "sale" ? batch.fare_sale : existing?.sale ?? null;
+      const tiers = batch.kind === "group" ? batch.fare_tiers : existing?.tiers ?? [];
+      await writeTripPromotion(tx, row.trip_id, row.base_price.toFixed(0), { sale, tiers });
+      await writeAudit(tx, actor.user_id, { action: "TripPromotionChanged", record_id: row.trip_id });
+    }
+    return { applied: rows.length };
+  }, { timeout: 15000 });
+}
+
+export const promotionService = bindDb({ listPromotions, getTripPromotion, patchTripPromotion, applyTripPromotions });

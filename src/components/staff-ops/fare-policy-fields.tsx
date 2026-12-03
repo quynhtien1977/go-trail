@@ -48,8 +48,8 @@ export function parseFarePolicyDraft(draft: FarePolicyDraft, kind: "sale" | "gro
 type PolicyProps = { value: FarePolicyDraft; onChange: (value: FarePolicyDraft) => void };
 const checkStyle = "flex min-h-11 items-center gap-2 text-sm font-semibold";
 
-export function SaleFields({ value, basePrice, originalSale, onBasePriceChange, onChange }: PolicyProps & {
-  basePrice: string; onBasePriceChange: (value: string) => void;
+export function SaleFields({ value, basePrice, originalSale, onBasePriceChange, onChange, bulk = false }: PolicyProps & {
+  basePrice: string; onBasePriceChange?: (value: string) => void; bulk?: boolean;
   originalSale?: FarePolicy["sale"];
 }) {
   const invalidPrice = /^\d+$/.test(basePrice) && /^\d+$/.test(value.price) && BigInt(value.price) >= BigInt(basePrice);
@@ -58,15 +58,15 @@ export function SaleFields({ value, basePrice, originalSale, onBasePriceChange, 
   return (
     <fieldset className="space-y-3 rounded-lg border border-neutral-200 p-4">
       <legend className="px-1 text-base font-bold">Giá tuyến</legend>
-      <Input id="fare-regular-price" label="Giá gốc mỗi ghế (VNĐ)" inputMode="numeric" pattern="0|[1-9][0-9]{0,13}"
-        value={basePrice} required onChange={event => onBasePriceChange(event.target.value)} />
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-neutral-200 pt-1">
+      {!bulk && <Input id="fare-regular-price" label="Giá gốc mỗi ghế (VNĐ)" inputMode="numeric" pattern="0|[1-9][0-9]{0,13}"
+        value={basePrice} required onChange={event => onBasePriceChange?.(event.target.value)} />}
+      {!bulk && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-neutral-200 pt-1">
         <label className={checkStyle}>
           <input type="checkbox" checked={value.saleEnabled} className="size-4 accent-forest-dark"
             onChange={event => onChange({ ...value, saleEnabled: event.target.checked })} />
           Bật giá ưu đãi
         </label>
-      </div>
+      </div>}
       {value.saleEnabled && <>
         <Input id="fare-sale-price" label="Giá ưu đãi mỗi ghế (VNĐ)" inputMode="numeric" pattern="[1-9][0-9]{0,12}"
           value={value.price} required onChange={event => onChange({ ...value, price: event.target.value })}
@@ -83,18 +83,18 @@ export function SaleFields({ value, basePrice, originalSale, onBasePriceChange, 
   );
 }
 
-export function GroupFields({ value, onChange }: PolicyProps) {
+export function GroupFields({ value, onChange, bulk = false }: PolicyProps & { bulk?: boolean }) {
   const firstTier = value.tiers.find(tier => Number(tier.min) === 2);
   const key = Math.max(-1, ...value.tiers.map(tier => tier.key)) + 1;
   return (
     <fieldset className="space-y-3 rounded-lg border border-neutral-200 p-4">
       <legend className="px-1 text-base font-bold">Giảm khi mua nhiều ghế</legend>
-      <label className={checkStyle}>
+      {!bulk && <label className={checkStyle}>
         <input type="checkbox" checked={value.groupEnabled} className="size-4 accent-forest-dark"
           onChange={event => onChange({ ...value, groupEnabled: event.target.checked,
             tiers: event.target.checked && !value.tiers.length ? [{ key, min: "2", percent: "" }] : value.tiers })} />
         Bật giảm từ 2 ghế
-      </label>
+      </label>}
       {!value.groupEnabled && <p className="text-sm text-neutral-600">Chưa có bậc giảm.</p>}
       {value.groupEnabled && <>
         <p className="text-sm text-neutral-600">Ví dụ tính trên giá bán mỗi ghế, trước voucher. Mỗi đơn áp dụng một bậc cao nhất đủ điều kiện.</p>

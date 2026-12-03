@@ -15,6 +15,13 @@ export async function lockTripPromotion(tx: Transaction, tripId: number) {
   return readTripPromotion(tx, tripId);
 }
 
+export function lockTripPromotions(tx: Transaction, ids: number[]) {
+  return tx.$queryRaw<{ trip_id: number; name: string; is_active: boolean; base_price: Prisma.Decimal; fare_policy: unknown }[]>`
+    SELECT trip_id, name, is_active, base_price, fare_policy FROM trips
+    WHERE trip_id IN (${Prisma.join(ids)}) ORDER BY trip_id FOR UPDATE
+  `;
+}
+
 export function writeTripPromotion(tx: Transaction, tripId: number, basePrice: string, policy: FarePolicy | null) {
   return tx.trip.update({ where: { trip_id: tripId },
     data: { base_price: basePrice, fare_policy: policy ?? Prisma.DbNull }, select: tripPromotionSelect });
