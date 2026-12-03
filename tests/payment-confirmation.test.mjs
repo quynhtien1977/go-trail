@@ -4,7 +4,9 @@ import assert from "node:assert/strict";
 import { describe, before, beforeEach, after, test } from "node:test";
 import { createTestDatabase } from "./helpers/test-database.mjs";
 import { recordSepayPayment } from "../src/server/services/payments.ts";
-import { holdSeats } from "../src/server/services/bookings.ts";
+import { holdSeats, quoteSeats } from "../src/server/services/bookings.ts";
+import { readAdminPayment } from "../src/server/services/admin-payments.ts";
+import { readFinanceReport } from "../src/server/services/revenue.ts";
 import { SEPAY_TEST_KEY as KEY, sepayAuth as auth } from "./helpers/sepay.mjs";
 
 const FUTURE = new Date("2035-01-01T00:00:00Z");
@@ -96,6 +98,41 @@ beforeEach(async () => {
     const seat = await db.vehicleSeat.create({ data: { vehicle_id: vehicle.vehicle_id, seat_name: name, floor_level: 1, x_position: index, y_position: 0 } });
     seats.push(await db.departureSeat.create({ data: { dep_vehicle_id: depVehicle.dep_vehicle_id, seat_id: seat.seat_id } }));
   }
+});
+
+test("late voucher transfer records the money without issuing tickets when another hold takes the last use", async () => {
+  const admin = await db.user.create({ data: { email: "admin@confirm.example.test", password_hash: "unused",
+    full_name: "Admin", phone: "0901234567", role: "Admin" } });
+  const adminActor = { user_id: admin.user_id, role: "Admin", auth_version: 0 };
+  const voucher = await db.voucher.create({ data: { code: "LATE50", kind: "fixed", value: "50000", minimum: "0", usage_limit: 1 } });
+  const buyerActor = { user_id: buyer.user_id, role: "Customer", auth_version: 0 };
+  const rivalActor = { user_id: rival.user_id, role: "Customer", auth_version: 0 };
+  const late = new Date(+FUTURE + 16 * 60_000);
+  const input = (index, quote, key) => ({ voucher_code: "LATE50", quote_key: quote.quote_key, idempotency_key: key,
+    seats: [{ dep_seat_id: seats[index].dep_seat_id, dep_pickup_id: depPickup.dep_pickup_id, passenger_name: "Hành khách",
+      passenger_phone: "0901234567", emergency_contact: "Người thân", health_declaration: true }] });
+  const q = { seat_count: 1, voucher_code: "LATE50" };
+  const first = await holdSeats(db, buyerActor, departure.departure_id,
+    input(0, await quoteSeats(db, buyerActor, departure.departure_id, q, FUTURE), "voucher-late-first"), FUTURE);
+  await assert.rejects(quoteSeats(db, rivalActor, departure.departure_id, q, FUTURE), { code: "VOUCHER_EXHAUSTED" });
+  const second = await holdSeats(db, rivalActor, departure.departure_id,
+    input(1, await quoteSeats(db, rivalActor, departure.departure_id, q, late), "voucher-late-second"), late);
+  await pay(first.payment_code, 450000, late);
+  const received = await payment(txn);
+  assert.equal(received.status, "NeedsReview");
+  assert.equal(received.amount.toFixed(0), "450000");
+  const afterLate = await state();
+  assert.notEqual(afterLate.invoices.find(invoice => invoice.invoice_id === first.invoice_id).status, "Paid");
+  assert.notEqual(afterLate.seats.find(seat => seat.dep_seat_id === seats[0].dep_seat_id).status, "Sold");
+  await pay(second.payment_code, 450000, late);
+  assertConfirmed(await state(), second.invoice_id);
+  assert.equal(await db.invoice.count({ where: { voucher_id: voucher.voucher_id, status: "Paid" } }), 1);
+  await db.voucher.update({ where: { voucher_id: voucher.voucher_id }, data: { usage_limit: 2 } });
+  assert.equal((await readAdminPayment(db, adminActor, received.payment_id)).review_reason, "voucher_unavailable");
+  const report = await readFinanceReport(db, adminActor, { year: "2035", group_by: "trip", period: "quarter" }, late);
+  assert.equal(report.period_total, "450000");
+  assert.equal(report.period_amounts[0], "450000");
+  assert.equal(report.items[0].total, "450000");
 });
 after(async () => { await database?.close(); });
 

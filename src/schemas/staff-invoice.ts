@@ -91,6 +91,7 @@ export type StaffInvoicePaymentDto = {
 };
 
 export type StaffInvoiceDetailDto = StaffInvoiceSummaryDto & {
+  fare_breakdown?: FareBreakdown;
   tickets: StaffInvoiceTicketDto[];
   payments: StaffInvoicePaymentDto[];
 };
@@ -117,3 +118,4 @@ export type StaffTicketSearchResultDto = {
     responsible_name_snapshot: string | null;
   };
 };
+import type { FareBreakdown } from "./fare";

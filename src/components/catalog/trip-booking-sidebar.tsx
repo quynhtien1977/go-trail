@@ -8,7 +8,7 @@ import { DepartureSeatPicker } from "@/components/booking/departure-seat-picker"
 import { DepartureCalendar } from "@/components/catalog/departure-calendar";
 import { DepartureVehicles } from "@/components/catalog/departure-equipment";
 import type { DeparturePickupSource } from "@/lib/booking-checkout";
-import { formatVnd, formatVietnamDateTime } from "@/lib/catalog-client";
+import { departurePriceAt, formatVnd, formatVietnamDateTime } from "@/lib/catalog-client";
 import type { TripDto, DepartureDto, Page } from "@/schemas/catalog";
 import {
   Calendar as CalendarIcon,
@@ -55,6 +55,7 @@ export function TripBookingSidebar({
 }: TripBookingSidebarProps) {
   const [showContactModal, setShowContactModal] = useState(false);
   const [bookingLocked, setBookingLocked] = useState(false);
+  const [now, setNow] = useState(Date.now);
 
   // Lắng nghe phím ESC để đóng modal tư vấn
   useEffect(() => {
@@ -71,10 +72,21 @@ export function TripBookingSidebar({
     departures.find((d) => String(d.departure_id) === selectedDepId) ||
     (departures.length > 0 ? departures[0] : null);
 
-  // Đơn giá thực tế: ưu tiên giá của departure được chọn, fallback sang base_price của trip
-  const effectivePriceStr = selectedDeparture
-    ? selectedDeparture.price
-    : trip.base_price;
+  const nextPriceChange = Math.min(...departures.flatMap(({ sale }) =>
+    sale ? [Date.parse(sale.starts_at), Date.parse(sale.ends_at)].filter(time => time > now) : []));
+  useEffect(() => {
+    if (!Number.isFinite(nextPriceChange)) return;
+    const refreshPrice = () => setNow(Date.now());
+    const timeout = window.setTimeout(refreshPrice, Math.min(2_147_483_647, Math.max(0, nextPriceChange - Date.now())));
+    window.addEventListener("focus", refreshPrice);
+    return () => {
+      clearTimeout(timeout);
+      window.removeEventListener("focus", refreshPrice);
+    };
+  }, [nextPriceChange, now]);
+
+  const { price: effectivePriceStr, original: originalPrice } = selectedDeparture
+    ? departurePriceAt(selectedDeparture, now) : { price: trip.base_price };
 
   const hasMoreDepartures =
     departuresPageMeta &&
@@ -89,14 +101,25 @@ export function TripBookingSidebar({
           THÔNG TIN CHUYẾN XE
         </h3>
         <p className="text-[13px] text-emerald-100 m-0 mt-1">
-          Giá vé niêm yết:{" "}
+          {originalPrice ? "Giá ưu đãi mỗi ghế" : "Giá vé mỗi ghế"}{" · "}
           <strong className="text-[#FEBB02] text-[16px]">
             {formatVnd(effectivePriceStr)}
           </strong>
         </p>
+        {originalPrice && <p className="mt-1 text-xs text-emerald-100">
+          Giá gốc <del>{formatVnd(originalPrice)}</del>
+        </p>}
       </div>
 
       <div className="p-5 space-y-6">
+        {!!selectedDeparture?.group_tiers?.length && <section className="rounded-[5px] border border-emerald-200 bg-emerald-50 p-3 text-sm text-forest-dark">
+          <h4 className="font-bold">Ưu đãi khi đặt nhiều ghế</h4>
+          <ul className="mt-2 flex flex-wrap gap-2">
+            {selectedDeparture.group_tiers.map(tier => <li key={tier.min_seats} className="rounded border border-emerald-200 bg-white px-2 py-1">
+              Từ {tier.min_seats} ghế giảm {tier.percent}%
+            </li>)}
+          </ul>
+        </section>}
         {/* Social Support Groups */}
         <div className="grid grid-cols-2 gap-2">
           <a
@@ -260,7 +283,7 @@ export function TripBookingSidebar({
           {selectedDeparture && !departuresLoading && !departuresError ? (
             <DepartureSeatPicker key={selectedDeparture.departure_id} tripId={trip.trip_id} tripName={trip.name}
               departureId={selectedDeparture.departure_id} departureDate={selectedDeparture.departure_date} price={effectivePriceStr}
-              departurePickups={departurePickups} onBookingLockChange={setBookingLocked} />
+              tiers={selectedDeparture.group_tiers ?? []} departurePickups={departurePickups} onBookingLockChange={setBookingLocked} />
           ) : (
             <p className="text-sm text-[#5C636A]">Vui lòng chọn chuyến để xem sơ đồ ghế.</p>
           )}
@@ -354,7 +377,9 @@ export function TripBookingSidebar({
                     : ""}
                 </strong>
                 <br />
-                Giá vé niêm yết: <strong className="text-[#186734]">{formatVnd(effectivePriceStr)}</strong>
+                Giá vé mỗi ghế{" "}
+                {originalPrice && <del className="mr-2">{formatVnd(originalPrice)}</del>}
+                <strong className="text-[#186734]">{formatVnd(effectivePriceStr)}</strong>
               </p>
             </div>
 

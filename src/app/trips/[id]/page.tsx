@@ -26,7 +26,7 @@ import { TripLightbox, type LightboxImage } from "@/components/catalog/trip-ligh
 /**
  * Tra cứu link Zalo Group hỗ trợ theo từng tuyến thực tế
  */
-export function getTripZaloGroup(sourceUrl?: string | null): string {
+function getTripZaloGroup(sourceUrl?: string | null): string {
   if (!sourceUrl) return "https://zalo.me/0972699242";
   if (sourceUrl.includes("chua-chan")) return "https://zalo.me/g/xvmqca473";
   if (sourceUrl.includes("ba-den")) return "https://zalo.me/g/ctfdkq473";

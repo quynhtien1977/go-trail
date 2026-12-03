@@ -4,7 +4,7 @@ import type { PrismaClient } from "@/generated/prisma/client";
 export function findInvoiceSummary(db: PrismaClient, invoiceId: number, customerId?: number) {
   return db.invoice.findFirst({
     where: { invoice_id: invoiceId, ...(customerId === undefined ? {} : { customer_id: customerId }) },
-    select: { invoice_id: true, departure_id: true, payment_code: true, status: true, total_amount: true,
+    select: { invoice_id: true, departure_id: true, payment_code: true, status: true, total_amount: true, fare_breakdown: true,
       expires_at: true, created_at: true, responsible_name_snapshot: true, responsible_role_snapshot: true,
       customer: { select: { full_name: true } },
       departure: { select: { departure_date: true, trip: { select: { name: true } } } },

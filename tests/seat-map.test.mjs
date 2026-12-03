@@ -50,6 +50,7 @@ test("seat map groups seats by their own vehicle, orders the layout and hides bu
     data: { status: "Sold", invoice_id: invoice.invoice_id } });
 
   const map = await readPublicSeatMap(db, dep.departure_id, now);
+  assert.equal(map.booking_seat_limit, 10);
   assert.deepEqual(map.vehicles.map((item) => [item.vehicle_type, item.seats.map((s) => `${s.seat_name}:${s.status}`)]), [
     ["Xe A", ["A01:Available", "A02:Locked", "A03:Available"]],
     ["Xe B", ["B01:Sold", "B02:Available", "B03:Available"]],
@@ -147,7 +148,7 @@ test("29-seat and 45-seat maps contain every generated seat in layout order", as
 
 test("public reads support an empty map and reject missing or invalid departure IDs", async () => {
   const dep = await departure();
-  assert.deepEqual(await readPublicSeatMap(db, dep.departure_id, now), { departure_id: dep.departure_id, vehicles: [] });
+  assert.deepEqual(await readPublicSeatMap(db, dep.departure_id, now), { departure_id: dep.departure_id, booking_seat_limit: 10, vehicles: [] });
   await assert.rejects(readPublicSeatMap(db, 2147483647, now), { code: "NOT_FOUND", status: 404 });
   for (const id of [0, -1, 1.5, NaN, Infinity, 2147483648]) {
     await assert.rejects(readPublicSeatMap(db, id, now), { code: "INVALID_INPUT", status: 422 });

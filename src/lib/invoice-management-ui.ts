@@ -55,6 +55,7 @@ export type ManagedInvoiceView = {
   customerPhone?: string | null;
   status: ManagedInvoiceStatus;
   totalAmount: string;
+  fareBreakdown?: import("@/schemas/fare").FareBreakdown;
   createdAt: string;
   paidAt?: string | null;
   expiresAt: string;
@@ -513,6 +514,7 @@ export function mapStaffInvoiceDetailToView(dto: StaffInvoiceDetailDto): Managed
   return {
     ...base,
     paidAt: dto.status === "Paid" ? (base.paidAt ?? earliestSuccess) : null,
+    ...(dto.fare_breakdown ? { fareBreakdown: dto.fare_breakdown } : {}),
     ticketCount: dto.tickets.length,
     payments: dto.payments.map((payment) => ({
       paymentId: payment.payment_id,

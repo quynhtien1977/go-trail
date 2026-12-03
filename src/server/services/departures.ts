@@ -43,6 +43,7 @@ async function lockActiveTrip(tx: Transaction, tripId: number) {
   const trip = await departures.lockTrip(tx, tripId);
   if (!trip) throw new AppError("NOT_FOUND", 404);
   if (!trip.is_active) throw new AppError("RESOURCE_CONFLICT", 409);
+  return trip;
 }
 
 async function resolveOwner(tx: Transaction, actor: Actor, requested?: number) {
@@ -99,7 +100,8 @@ export async function createDeparture(db: Database, identity: Actor, tripId: num
     const owner = await resolveOwner(tx, actor, invoice_owner_user_id);
     assertSchedule(data, pickups, now);
     await assertTripPickups(tx, tripId, pickups);
-    const row = await departures.createDeparture(tx, { ...data, trip_id: tripId, status: "Draft", invoice_owner_user_id: owner, pickups: { create: pickups } });
+    const row = await departures.createDeparture(tx, { ...data,
+      trip_id: tripId, status: "Draft", invoice_owner_user_id: owner, pickups: { create: pickups } });
     return dto(row);
   });
 }
@@ -136,14 +138,15 @@ export async function readManagedDeparture(db: Database, identity: Actor, depart
 
 export async function updateDeparture(db: Database, identity: Actor, departureId: number, input: unknown, now = new Date()) {
   assertId(departureId);
-  const { status, pickups, invoice_owner_user_id, ...fields } = parse(updateDepartureSchema, input);
+  const { status, pickups, invoice_owner_user_id, price_override, ...fields } = parse(updateDepartureSchema, input);
   return inTransaction(db, async (tx) => {
     const actor = await routeManager(tx, identity);
     const current = await departures.lockDeparture(tx, departureId);
     if (!current) throw new AppError("NOT_FOUND", 404);
     if (status !== undefined && status !== "Open") {
       // Later edges only move the status; a departure on sale keeps its schedule and owner (no reschedule in MVP).
-      if (invoice_owner_user_id !== undefined || pickups !== undefined || Object.values(fields).some((value) => value !== undefined)) {
+      if (invoice_owner_user_id !== undefined || price_override !== undefined
+        || pickups !== undefined || Object.values(fields).some((value) => value !== undefined)) {
         throw new AppError("INVALID_INPUT", 422);
       }
       await assertTransition(tx, current, status, now);
@@ -158,12 +161,19 @@ export async function updateDeparture(db: Database, identity: Actor, departureId
       if (closedDepartures.includes(current.status)) throw new AppError("RESOURCE_CONFLICT", 409);
       owner = await resolveOwner(tx, actor, invoice_owner_user_id);
     }
-    const editing = pickups !== undefined || Object.values(fields).some((value) => value !== undefined);
-    if ((editing || status) && current.status !== "Draft") throw new AppError("RESOURCE_CONFLICT", 409);
+    const editingSchedule = pickups !== undefined || Object.values(fields).some((value) => value !== undefined);
+    if ((editingSchedule || status) && current.status !== "Draft") throw new AppError("RESOURCE_CONFLICT", 409);
+    if (price_override !== undefined) {
+      if (current.status !== "Draft" && current.status !== "Open") throw new AppError("RESOURCE_CONFLICT", 409);
+      if (current.status === "Open") requireRole(actor, ["Admin"]);
+      await lockActiveTrip(tx, current.trip_id);
+    }
     if (fields.departure_date && fields.departure_date.getTime() !== current.departure_date.getTime()
       && await departures.countResources(tx, departureId)) throw new AppError("RESOURCE_CONFLICT", 409);
     const schedule = pickups ?? current.pickups.map(({ pickup_id, pickup_time }) => ({ pickup_id, pickup_time }));
-    if (editing || status) assertSchedule({ ...current, ...fields }, schedule, now);
+    if (editingSchedule || (price_override !== undefined && current.status === "Draft") || status) {
+      assertSchedule({ ...current, ...fields }, schedule, now);
+    }
     // Match catalog's trip-before-pickup lock order, including combined edit-and-open requests.
     if (status === "Open") await lockActiveTrip(tx, current.trip_id);
     if (pickups) {
@@ -179,7 +189,11 @@ export async function updateDeparture(db: Database, identity: Actor, departureId
       await assertOpeningAssignments(tx, departureId, fields.departure_date ?? current.departure_date);
     }
     await departures.updateDeparture(tx, departureId,
-      { ...fields, ...(owner !== undefined ? { invoice_owner_user_id: owner } : {}), ...(status ? { status } : {}) });
+      { ...fields, price_override, ...(owner !== undefined ? { invoice_owner_user_id: owner } : {}), ...(status ? { status } : {}) });
+    const previousPrice = current.price_override?.toFixed(0) ?? null;
+    if (price_override !== undefined && price_override !== previousPrice) {
+      await writeAudit(tx, actor.user_id, { action: "DeparturePriceChanged", record_id: departureId, from: previousPrice, to: price_override });
+    }
     if (owner !== undefined && owner !== current.invoice_owner?.user_id) await writeAudit(tx, actor.user_id,
       { action: "DepartureOwnerChanged", record_id: departureId, from: current.invoice_owner?.user_id ?? null, to: owner });
     if (status && status !== current.status) await writeAudit(tx, actor.user_id,

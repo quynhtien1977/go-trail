@@ -80,6 +80,11 @@ export async function listSupplyNames(db: DataClient) {
   return (await db.supplyItem.findMany({ select: { name: true } })).map((item) => item.name);
 }
 
+// Serialize bulk catalog imports so simultaneous files agree on case/whitespace-normalized names.
+export async function lockSupplyImport(tx: Transaction) {
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(717068)::text`;
+}
+
 // Returns only the rows actually inserted; a name added concurrently is skipped instead of aborting the import.
 export function insertSupplyItems(tx: Transaction, data: Prisma.SupplyItemCreateManyInput[]) {
   return tx.supplyItem.createManyAndReturn({ data, skipDuplicates: true, select: { item_id: true, name: true } });

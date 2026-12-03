@@ -7,6 +7,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { encode } from "next-auth/jwt";
 import ts from "typescript";
 import { createTestDatabase } from "../helpers/test-database.mjs";
+import { fareBreakdownSchema } from "../../src/schemas/fare.ts";
 
 // A04: exercise actual production handlers, not a mocked authorization layer.
 // Never load .env, log cookies/provider diagnostics or connect to a remote DB/Redis.
@@ -96,11 +97,19 @@ function noSecrets(value) {
   }
 }
 
+function assertOptionalFare(value) {
+  if (Object.hasOwn(value, "fare_breakdown")) {
+    assert.equal(fareBreakdownSchema.parse(value.fare_breakdown).total_amount, value.total_amount);
+  }
+}
+
 function invoiceDto(value) {
   const { payment, ...summary } = value;
   noSecrets(summary);
   assert.deepEqual(Object.keys(value).sort(), ["invoice_id", "departure_id", "payment_code", "status", "total_amount", "expires_at", "created_at",
-    "responsible_name_snapshot", "responsible_role_snapshot", "customer_name", "departure", "tickets", "server_time", "payment"].sort());
+    "responsible_name_snapshot", "responsible_role_snapshot", "customer_name", "departure", "tickets", "server_time", "payment",
+    ...(Object.hasOwn(value, "fare_breakdown") ? ["fare_breakdown"] : [])].sort());
+  assertOptionalFare(value);
   assert.match(value.total_amount, /^(0|[1-9]\d*)$/);
   for (const key of ["created_at", "expires_at", "server_time"]) assert.equal(new Date(value[key]).toISOString(), value[key]);
   if (payment.status !== "Ready") {
@@ -219,6 +228,26 @@ try {
   route("admin/settings", "/api/admin/settings", ["Admin"], { GET: undefined });
   route("admin/settings/[key]", "/api/admin/settings/LEADER_RATIO", ["Admin"], { PATCH: () => ({ setting_value: "15" }) });
   route("admin/audit", "/api/admin/audit", ["Admin"], { GET: undefined });
+  const voucherTerms = { code: "RBAC-VOUCHER", kind: "fixed", value: "50000", minimum: "0",
+    usage_limit: 10, starts_at: null, ends_at: null, paused: false };
+  const voucher = await db.voucher.create({ data: voucherTerms });
+  route("admin/vouchers", "/api/admin/vouchers", ["Admin"], {
+    GET: undefined, POST: () => ({ ...voucherTerms, code: "RBAC-CREATED", trip_ids: [] }),
+  });
+  route("admin/vouchers/[id]", `/api/admin/vouchers/${voucher.voucher_id}`, ["Admin"], {
+    GET: undefined, PATCH: () => ({ paused: true }),
+  });
+  route("admin/promotions/trips/[id]", `/api/admin/promotions/trips/${trip.trip_id}`, ["Admin"], {
+    GET: undefined, PATCH: () => ({ fare_tiers: [{ min_seats: 2, percent: 5 }] }),
+  });
+  route("admin/promotions/trips", "/api/admin/promotions/trips", ["Admin"], {
+    POST: () => ({ kind: "group", trip_ids: [trip.trip_id, otherTrip.trip_id], fare_tiers: [{ min_seats: 2, percent: 8 }] }),
+  });
+  endpoints.at(-1).success = 200;
+  route("departures/[id]/quote", `/api/departures/${departures[1].departure_id}/quote`, ["Customer", "Admin"], {
+    POST: () => ({ seat_count: 1 }),
+  });
+  endpoints.at(-1).success = 200;
   route("admin/users/[id]/access", `/api/admin/users/${actors.get("OtherCustomer").user_id}/access`, ["Admin"], { PATCH: () => ({ status: "Active" }) });
   route("staff/trips", "/api/staff/trips", ["RouteMgr", "Admin"], { GET: undefined, POST: () => ({ ...tripInput, name: `Created trail ${next()}` }) });
   route("staff/trips/[id]", `/api/staff/trips/${trip.trip_id}`, ["RouteMgr", "Admin"], { GET: undefined, PATCH: () => ({ name: `Edited trail ${next()}` }), DELETE: undefined });
@@ -328,6 +357,13 @@ try {
   });
   route("staff/supplies", "/api/staff/supplies", ["HRMgr", "Admin"], { GET: undefined });
   route("staff/supplies", "/api/staff/supplies", ["HRMgr", "Admin"], { POST: () => ({ name: `Vật tư ${next()}`, category: "Gear", unit: "hộp" }) });
+  route("staff/supplies/import", "/api/staff/supplies/import", ["HRMgr", "Admin"], {
+    POST: () => ({ rows: [{ name: `Vật tư Excel ${next()}`, category: "Gear", unit: "hộp", unit_price: "15000" }] }),
+  });
+  route("staff/supplies/export", "/api/staff/supplies/export", ["HRMgr", "Admin"], {
+    POST: () => ({ ids: [fixtureItem.item_id] }),
+  });
+  endpoints.at(-1).success = 200;
   route("staff/supplies/[id]", `/api/staff/supplies/${fixtureItem.item_id}`, ["HRMgr", "Admin"], { GET: undefined });
   route("staff/supplies/[id]", `/api/staff/supplies/${fixtureItem.item_id}`, ["HRMgr", "Admin"], { PATCH: () => ({ low_stock_threshold: 3 }) });
   route("staff/supplies/suppliers", "/api/staff/supplies/suppliers", ["HRMgr", "Admin"], { GET: undefined,
@@ -410,6 +446,7 @@ try {
       db.auditLog.findMany({ orderBy: { log_id: "asc" } }), db.invoice.findMany({ orderBy: { invoice_id: "asc" } }),
       db.invoiceDetail.findMany({ orderBy: { detail_id: "asc" } }),
       db.payment.findMany({ orderBy: { payment_id: "asc" } }), db.refund.findMany({ orderBy: { refund_id: "asc" } }),
+      db.voucher.findMany({ orderBy: { voucher_id: "asc" } }),
       db.user.findMany({ orderBy: { user_id: "asc" }, select: { user_id: true, role: true, status: true, auth_version: true } })]);
     return createHash("sha256").update(JSON.stringify(rows)).digest("hex");
   };
@@ -543,7 +580,8 @@ try {
   for (const actor of [undefined, ...roles.map(role => actors.get(role))]) {
     const result = await request(publicMap, actor);
     expect(result, 200); noSecrets(result.body.data);
-    assert.deepEqual(Object.keys(result.body.data).sort(), ["departure_id", "vehicles"]);
+    assert.deepEqual(Object.keys(result.body.data).sort(), ["booking_seat_limit", "departure_id", "vehicles"]);
+    assert.ok(Number.isInteger(result.body.data.booking_seat_limit) && result.body.data.booking_seat_limit > 0);
     assert.equal(result.body.data.departure_id, saleId);
     assert.equal(result.body.data.vehicles.length, 1);
     const bus = result.body.data.vehicles[0];
@@ -711,7 +749,8 @@ try {
     assert.deepEqual(Object.keys(detail.body.data.customer).sort(), summaryKeys);
     assert.ok(!JSON.stringify(detail.body.data).includes("ticket_code"), "C03 never returns ticket codes; P04 owns QR issuance");
     for (const booking of detail.body.data.bookings) {
-      assert.deepEqual(Object.keys(booking).sort(), historyKeys);
+      assert.deepEqual(Object.keys(booking).filter(key => key !== "fare_breakdown").sort(), historyKeys);
+      assertOptionalFare(booking);
       assert.match(booking.total_amount, /^(0|[1-9]\d*)$/);
       for (const key of ["created_at", "expires_at", "departure_date"]) assert.equal(new Date(booking[key]).toISOString(), booking[key]);
       for (const ticket of booking.tickets) {
@@ -737,7 +776,10 @@ try {
   assert.equal(own.body.data.customer_id, actors.get("Customer").user_id);
   assert.ok(!own.body.data.bookings.some(booking => booking.invoice_id === directoryInvoice.invoice_id));
   assert.ok(!JSON.stringify(own.body.data).includes("ticket_code"));
-  for (const booking of own.body.data.bookings) assert.deepEqual(Object.keys(booking).sort(), historyKeys);
+  for (const booking of own.body.data.bookings) {
+    assert.deepEqual(Object.keys(booking).filter(key => key !== "fare_breakdown").sort(), historyKeys);
+    assertOptionalFare(booking);
+  }
   const otherOwn = await request(ownBookings, actors.get("OtherCustomer"));
   expect(otherOwn, 200);
   assert.equal(otherOwn.body.data.customer_id, actors.get("OtherCustomer").user_id);

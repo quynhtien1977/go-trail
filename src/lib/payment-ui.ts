@@ -55,6 +55,7 @@ const reviewReasonLabels: Record<ReviewReason, string | null> = {
   no_tickets: "Hóa đơn không còn vé để xác nhận",
   departure_already_started: "Tiền đến sau giờ khởi hành",
   seats_taken: "Ghế của hóa đơn đã thuộc khách khác",
+  voucher_unavailable: "Voucher hết lượt khi hệ thống nhận tiền sau hạn giữ ghế",
   unexplained: "Dữ liệu hiện tại không còn giải thích được, cần kiểm tra thủ công",
 };
 

@@ -13,7 +13,7 @@ export type SheetTable = { headers: string[]; widths: number[]; rows: CellValue[
 // ---------- CSV ----------
 
 // A cell that starts like a formula would run when the file is opened; a leading apostrophe keeps it as text.
-const formulaStart = /^[=+\-@\t\r]/;
+const formulaStart = /^(?:[\t\r\n]|\s*[=+\-@])/;
 function csvCell(value: CellValue): string {
   if (value === null) return "";
   if (typeof value === "number") return String(value);
@@ -27,26 +27,44 @@ export function toCsv(table: Pick<SheetTable, "headers" | "rows">): string {
 }
 
 // Excel in Vietnamese locales saves CSV with semicolons, so the separator is taken from the header line.
+export class ImportFileError extends Error {}
+
 export function parseCsv(input: string): string[][] {
   const text = input.replace(/^﻿/, "");
   const header = text.split(/\r?\n/, 1)[0];
   const separator = [",", ";", "\t"].reduce((best, next) => header.split(next).length > header.split(best).length ? next : best);
   const rows: string[][] = [];
-  let row: string[] = [], cell = "", quoted = false;
+  let row: string[] = [], cell = "", quoted = false, closedQuote = false;
+  const badRecord = (hint = "Kiểm tra lại dấu ngoặc kép.") =>
+    new ImportFileError(`File CSV sai định dạng ở dòng ${rows.length + 1}. ${hint}`);
+  function appendRow() {
+    row.push(cell);
+    if (rows.length && row.length > rows[0].length) {
+      throw badRecord("Có nhiều cột hơn dòng tiêu đề. Kiểm tra dấu phân cách và dấu ngoặc kép.");
+    }
+    rows.push(row);
+    row = [];
+    cell = "";
+    closedQuote = false;
+  }
   for (let index = 0; index < text.length; index++) {
     const char = text[index];
     if (quoted) {
       if (char !== '"') cell += char;
       else if (text[index + 1] === '"') { cell += '"'; index++; }
-      else quoted = false;
-    } else if (char === '"' && cell === "") quoted = true;
-    else if (char === separator) { row.push(cell); cell = ""; }
+      else { quoted = false; closedQuote = true; }
+    } else if (char === separator) {
+      row.push(cell); cell = ""; closedQuote = false;
+    }
     else if (char === "\n" || char === "\r") {
       if (char === "\r" && text[index + 1] === "\n") index++;
-      row.push(cell); rows.push(row); row = []; cell = "";
-    } else cell += char;
+      appendRow();
+    } else if (closedQuote || (char === '"' && cell !== "")) throw badRecord();
+    else if (char === '"') quoted = true;
+    else cell += char;
   }
-  if (cell !== "" || row.length) { row.push(cell); rows.push(row); }
+  if (quoted) throw badRecord();
+  if (cell !== "" || closedQuote || row.length) appendRow();
   return rows;
 }
 
@@ -92,7 +110,7 @@ const validImage = storageImageUrl("supplies");
 export type ImportProblem = { line: number; message: string };
 export type SupplyImportCheck = { rows: SupplyImportRow[]; problems: ImportProblem[] };
 
-const plain = (value: unknown) => String(value ?? "").normalize("NFC").replace(/^'(?=[=+\-@])/, "").replace(/\s+/g, " ").trim();
+const plain = (value: unknown) => String(value ?? "").normalize("NFC").replace(/^'(?=\s*[=+\-@])/, "").replace(/\s+/g, " ").trim();
 const fold = (value: unknown) => plain(value).toLowerCase();
 const categories = new Map<string, SupplyCategory>(Object.entries(SUPPLY_CATEGORY_LABELS).flatMap(([key, label]) =>
   [[fold(label), key as SupplyCategory], [fold(key), key as SupplyCategory]]));
@@ -117,8 +135,8 @@ export function checkSupplyRows(sheet: readonly (readonly unknown[])[]): SupplyI
     // "15.000" and "15,000" are thousands separators in VND, never decimals.
     // Excel number cells arrive as numbers: those must already be whole, not stripped of a decimal point.
     const priceCell = priceAt < 0 ? null : cells[priceAt];
-    const price = typeof priceCell === "number" ? (Number.isSafeInteger(priceCell) ? String(priceCell) : "x")
-      : plain(priceCell).replace(/[.,\s]/g, "");
+    const textPrice = typeof priceCell === "number" ? (Number.isSafeInteger(priceCell) ? String(priceCell) : "x") : plain(priceCell);
+    const price = /^[1-9]\d{0,2}([., ])\d{3}(?:\1\d{3})*$/.test(textPrice) ? textPrice.replace(/[., ]/g, "") : textPrice;
     if (!name || name.length > 100) issues.push("Tên vật tư phải có từ 1 đến 100 ký tự");
     if (!category) issues.push(`Nhóm phải là ${Object.values(SUPPLY_CATEGORY_LABELS).join(", ")}`);
     if (!unit || unit.length > 50) issues.push("Đơn vị tính phải có từ 1 đến 50 ký tự");
@@ -141,19 +159,19 @@ export function checkSupplyRows(sheet: readonly (readonly unknown[])[]): SupplyI
 
 // ---------- Files (browser) ----------
 
-export class ImportFileError extends Error {}
-
 export async function readSheet(file: File): Promise<unknown[][]> {
   if (file.size > importFileLimit) throw new ImportFileError("File lớn hơn 5 MB.");
   const name = file.name.toLowerCase();
   if (name.endsWith(".csv")) {
-    try { return parseCsv(new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer())); }
+    let csv: string;
+    try { csv = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()); }
     catch { throw new ImportFileError("File CSV phải lưu theo mã UTF-8. Trong Excel, chọn kiểu “CSV UTF-8”."); }
+    return parseCsv(csv);
   }
   if (!name.endsWith(".xlsx")) throw new ImportFileError("Chỉ nhận file .xlsx hoặc .csv.");
   try {
-    const { default: readXlsxFile } = await import("read-excel-file/browser");
-    return (await readXlsxFile(file))[0]?.data ?? [];
+    const { readSheet: readWorksheet } = await import("read-excel-file/browser");
+    return await readWorksheet(file);
   } catch { throw new ImportFileError("Không đọc được file Excel. Hãy kiểm tra lại file."); }
 }
 

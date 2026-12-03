@@ -152,10 +152,12 @@ export async function listSupplyItems(db: Database, identity: Actor, input: unkn
 
 export async function exportSupplyItems(db: Database, identity: Actor, input: unknown): Promise<SupplyItemDto[]> {
   const query = parse(supplyExportSchema, input);
-  await staffReader(db, identity);
-  const items = await inventory.selectSupplyExport(db, query, exportRowLimit + 1);
-  if (items.length > exportRowLimit) throw new AppError("EXPORT_TOO_LARGE", 422);
-  return items.map((i) => itemDto(i, i.on_hand));
+  return inTransaction(db, async (tx) => {
+    await staffReader(tx, identity);
+    const items = await inventory.selectSupplyExport(tx, query, exportRowLimit + 1);
+    if (items.length > exportRowLimit) throw new AppError("EXPORT_TOO_LARGE", 422);
+    return items.map((item) => itemDto(item, item.on_hand));
+  }, { isolationLevel: "RepeatableRead" });
 }
 
 // All-or-nothing: one invalid row rejects the file. Names already in the catalog are skipped and reported, so a repeated
@@ -164,6 +166,7 @@ export async function importSupplyItems(db: Database, identity: Actor, input: un
   const { rows } = parse(supplyImportSchema, input);
   if (new Set(rows.map((row) => supplyNameKey(row.name))).size !== rows.length) throw new AppError("INVALID_INPUT", 422);
   return inTransaction(db, async (tx) => {
+    await inventory.lockSupplyImport(tx);
     const actor = await hrOrAdmin(tx, identity);
     const taken = new Set((await inventory.listSupplyNames(tx)).map(supplyNameKey));
     const fresh = rows.filter((row) => !taken.has(supplyNameKey(row.name)));

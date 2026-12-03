@@ -23,6 +23,10 @@ const eventSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("StockReceiptChanged"), record_id: id,
     change: z.enum(["created", "edited", "submitted", "returned", "posted"]) }),
   z.strictObject({ action: z.literal("DepartureOwnerChanged"), record_id: id, from: id.nullable(), to: id }),
+  z.strictObject({ action: z.literal("DeparturePriceChanged"), record_id: id, from: amount.nullable(), to: amount.nullable() }),
+  z.strictObject({ action: z.literal("FarePolicyChanged"), record_id: id }),
+  z.strictObject({ action: z.literal("TripPromotionChanged"), record_id: id }),
+  z.strictObject({ action: z.literal("VoucherChanged"), record_id: id, change: z.enum(["created", "updated"]) }),
   z.strictObject({ action: z.literal("LeaderAccountCreated"), record_id: id }),
   z.strictObject({ action: z.literal("InternalAccountCreated"), record_id: id, role: z.enum(internalAccountRoles) }),
   z.strictObject({ action: z.literal("InternalAccountUpdated"), record_id: id,
@@ -60,10 +64,11 @@ function auditRow(actorId: number, input: AuditEvent) {
   const value = event.data;
   const table_name = value.action === "MoneyRecorded" ? value.table_name
     : value.action === "StockReceiptChanged" ? "stock_receipts"
-    : value.action === "DepartureStatusChanged" || value.action === "DepartureOwnerChanged" ? "departures"
+    : value.action === "VoucherChanged" ? "vouchers"
+    : value.action === "DepartureStatusChanged" || value.action === "DepartureOwnerChanged" || value.action === "DeparturePriceChanged" || value.action === "FarePolicyChanged" ? "departures"
       : value.action === "SettingChanged" ? "system_settings"
       : value.action === "VehicleStatusChanged" ? "vehicles"
-      : value.action === "TripCreated" || value.action === "TripPriceChanged" || value.action === "TripAvailabilityChanged" ? "trips"
+      : value.action === "TripCreated" || value.action === "TripPriceChanged" || value.action === "TripAvailabilityChanged" || value.action === "TripPromotionChanged" ? "trips"
         : value.action === "SupplyItemCreated" || value.action === "SupplyItemUpdated" ? "supply_items"
         : value.action === "SupplierCreated" ? "suppliers"
           : (value.action === "SupplyReceived" || value.action === "SupplyIssued" || value.action === "SupplyReturned") ? "supply_transactions" : "users";

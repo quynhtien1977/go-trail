@@ -5,8 +5,9 @@ import type { catalogQuerySchema, TripInput, TripPatch, PickupDto } from "@/sche
 import type { DataClient } from "./database";
 
 const summarySelect = { trip_id: true, name: true, city: true, district: true, location_name: true,
-  difficulty_level: true, tags: true, length_km: true, peak_height_m: true, base_price: true, source_url: true, is_active: true,
-  media: { where: { placement: "Cover", is_active: true }, select: { placement: true, storage_url: true }, take: 1 } } as const;
+  difficulty_level: true, tags: true, length_km: true, peak_height_m: true, base_price: true, fare_policy: true, source_url: true, is_active: true,
+  media: { where: { placement: "Cover", is_active: true }, select: { placement: true, storage_url: true },
+    orderBy: { sort_order: "desc" }, take: 1 } } as const;
 const tripSelect = { ...summarySelect, description: true, schedule_content: true,
   media: { where: { is_active: true }, orderBy: [{ placement: "asc" }, { sort_order: "asc" }],
     select: { media_id: true, placement: true, sort_order: true, storage_url: true, alt_text: true, caption: true, title: true, body: true } } } satisfies Prisma.TripSelect;
@@ -48,6 +49,13 @@ export async function findPickupsPage(db: DataClient, tripId: number, query: { p
   return { items, totalItems: await db.pickupPoint.count({ where }) };
 }
 
+export function findPublicTripSaleDepartures(db: DataClient, tripIds: number[], now: Date) {
+  return db.departure.findMany({
+    where: { trip_id: { in: tripIds }, status: "Open", is_demo: false, departure_date: { gt: now }, booking_deadline: { gt: now } },
+    select: { trip_id: true, price_override: true },
+  });
+}
+
 export async function findPublicDeparturesPage(db: DataClient, tripId: number, now: Date, query: { page: number; pageSize: number }) {
   const where = { trip_id: tripId, status: "Open" as const, is_demo: false, departure_date: { gt: now }, booking_deadline: { gt: now } };
   const items = await db.departure.findMany({ where,
@@ -79,6 +87,12 @@ export function insertTrip(db: DataClient, data: TripInput) {
 
 export function updateTrip(db: DataClient, tripId: number, data: TripPatch) {
   return db.trip.update({ where: { trip_id: tripId }, data, select: tripSelect });
+}
+
+export function saveTripCover(db: DataClient, tripId: number, name: string, image: { url: string; sha256: string }) {
+  const slot = { trip_id: tripId, placement: "Cover" as const, sort_order: 1 };
+  const cover = { source_url: image.url, storage_url: image.url, content_sha256: image.sha256, alt_text: name, is_active: true };
+  return db.tripMedia.upsert({ where: { trip_id_placement_sort_order: slot }, create: { ...slot, ...cover }, update: cover });
 }
 
 export function insertPickup(db: DataClient, tripId: number, data: Pick<PickupDto, "name" | "address">) {

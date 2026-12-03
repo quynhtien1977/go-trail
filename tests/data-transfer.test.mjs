@@ -25,6 +25,19 @@ describe("spreadsheet files", () => {
     assert.deepEqual(parseCsv("a\tb\n1\t2\n"), [["a", "b"], ["1", "2"]]);
   });
 
+  test("malformed CSV records are rejected rather than importing partial columns", async () => {
+    const header = supplyTemplate.headers.join(",") + "\r\n";
+    for (const record of ['"Nước uống,Drink,chai', '"Bánh"g,Food,gói', 'Bánh",Food,gói']) {
+      await assert.rejects(readSheet(new File([header + record], "vat-tu.csv")), /CSV.*dòng 2/);
+    }
+  });
+
+  test("an unquoted price with commas cannot create extra columns or change the amount", async () => {
+    const csv = "Tên vật tư,Nhóm,Đơn vị tính,Đơn giá (VND)\r\nLương khô,Food,gói,15,000";
+    await assert.rejects(readSheet(new File([csv], "vat-tu.csv")), /CSV.*dòng 2/);
+    assert.deepEqual(checkSupplyRows(parseCsv(csv.replace("15,000", '"15,000"'))).rows.map(item => item.unit_price), ["15000"]);
+  });
+
   test("the template and an exported list both import without problems", async () => {
     const template = checkSupplyRows([supplyTemplate.headers, ...supplyTemplate.rows]);
     assert.deepEqual(template.problems, []);
@@ -60,6 +73,16 @@ describe("spreadsheet files", () => {
     assert.match(checkSupplyRows([supplyTemplate.headers]).problems[0].message, /chưa có dòng/);
     const many = checkSupplyRows([supplyTemplate.headers, ...Array.from({ length: 1001 }, (_, i) => [`V${i}`, "Y tế", "hộp", null])]);
     assert.deepEqual([many.rows.length, many.problems.length], [0, 1]);
+  });
+
+  test("text prices accept whole VND and consistent thousands grouping without reinterpreting decimals", () => {
+    const valid = ["0", "15000", "15.000", "1,250,000", "1 250 000"];
+    const invalid = ["15.5", "1,25", "1.250,000", "12 34", ".", "1,"];
+    const records = [...valid, ...invalid].map((price, index) => ["Vật tư " + index, "Food", "kg", price]);
+    const checked = checkSupplyRows([supplyTemplate.headers, ...records]);
+    assert.deepEqual(checked.rows.map((item) => item.unit_price), ["0", "15000", "15000", "1250000", "1250000"]);
+    assert.equal(checked.problems.length, invalid.length);
+    assert.ok(checked.problems.every((problem) => problem.message.includes("Đơn giá")));
   });
 
   test("unsupported, oversized and non-UTF-8 files are rejected with a user-facing message", async () => {
