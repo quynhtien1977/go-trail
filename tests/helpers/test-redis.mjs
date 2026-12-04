@@ -8,7 +8,13 @@ export function mockRedisRest() {
     .map((key) => [key, process.env[key]]));
   const originalFetch = globalThis.fetch;
   const counters = new Map();
+  const strings = new Map();
   const state = { unavailable: false, timeout: false, calls: 0, counters };
+  function readString(key, now) {
+    const entry = strings.get(key);
+    if (!entry || entry.expiresAt <= now) return null;
+    return entry.value;
+  }
   process.env.UPSTASH_REDIS_REST_URL = "https://isolated-test.upstash.io";
   process.env.UPSTASH_REDIS_REST_TOKEN = "isolated-placeholder-token";
   process.env.AUTH_RATE_LIMIT_NAMESPACE = "go-trail:auth:test";
@@ -19,9 +25,18 @@ export function mockRedisRest() {
     if (state.timeout) return new Promise((_resolve, reject) => {
       options.signal.addEventListener("abort", () => reject(options.signal.reason), { once: true });
     });
-    const [command, , keyCount, key, limit, windowMs] = JSON.parse(options.body);
-    if (command !== "eval" || Number(keyCount) !== 1) throw new Error("Unexpected mock command");
+    const [command, ...args] = JSON.parse(options.body);
     const now = Date.now();
+    if (command === "mget") return Response.json({ result: args.map(key => readString(key, now)) });
+    if (command === "set") {
+      const [key, value, ...flags] = args;
+      const ex = flags.indexOf("ex");
+      if (flags.includes("nx") && readString(key, now) !== null) return Response.json({ result: null });
+      strings.set(key, { value, expiresAt: ex === -1 ? Infinity : now + Number(flags[ex + 1]) * 1000 });
+      return Response.json({ result: "OK" });
+    }
+    const [, keyCount, key, limit, windowMs] = args;
+    if (command !== "eval" || Number(keyCount) !== 1) throw new Error("Unexpected mock command");
     let bucket = counters.get(key);
     if (!bucket || bucket.expiresAt <= now) {
       bucket = { attempts: 0, expiresAt: now + Number(windowMs) };
@@ -31,11 +46,11 @@ export function mockRedisRest() {
     return Response.json({ result: [bucket.attempts, bucket.expiresAt - now] });
   };
   const scope = { references: 1, mock: undefined };
-  const mock = { counters,
+  const mock = { counters, strings,
     get calls() { return state.calls; },
     setUnavailable(value) { state.unavailable = value; },
     setTimeout(value) { state.timeout = value; },
-    reset() { counters.clear(); state.unavailable = false; state.timeout = false; state.calls = 0; },
+    reset() { counters.clear(); strings.clear(); state.unavailable = false; state.timeout = false; state.calls = 0; },
     close() {
       if (scope.references < 1 || --scope.references > 0) return;
       globalThis.fetch = originalFetch;

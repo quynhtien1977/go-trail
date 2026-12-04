@@ -504,7 +504,7 @@ try {
   await page.getByText("Tiền thực nhận", { exact: true }).waitFor({ timeout: 10000 });
   const tickets = page.getByRole("table", { name: "Vé trong hóa đơn" });
   assert.deepEqual(await tickets.getByRole("columnheader").allTextContents(), [
-    "Ghế · Hành khách", "Điểm đón", "Đơn giá", "Vé và lên xe",
+    "Ghế · Hành khách", "Điểm đón", "Giá ghế theo chuyến", "Vé và lên xe",
   ]);
   assert.equal(await tickets.evaluate(table => getComputedStyle(table).display), "table");
 
@@ -644,7 +644,7 @@ try {
     };
   });
   assert.ok(detailCheck.ticketsBeforeInfo, "Ticket list must appear before invoice summary in right pane");
-  assert.ok(detailCheck.textContent.includes("Đơn giá 500.000 đ"));
+  assert.ok(detailCheck.textContent.includes("Giá ghế theo chuyến 500.000 đ"));
   assert.ok(detailCheck.bodyText.includes("Thanh toán"), "Expected Thanh toán section");
   assert.ok(detailCheck.bodyText.includes("Tổng tiền vé"));
   assert.ok(detailCheck.bodyText.includes("1.000.000 đ"));
