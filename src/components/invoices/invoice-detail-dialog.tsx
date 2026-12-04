@@ -168,7 +168,12 @@ export function InvoiceDetailPanel({
             </button>
           </div>
         ) : invoice.tickets.length ? (
-          <InvoiceTickets tickets={invoice.tickets} invoiceStatus={invoice.status} />
+          <>
+            <InvoiceTickets tickets={invoice.tickets} invoiceStatus={invoice.status} />
+            {invoice.fareBreakdown && (invoice.fareBreakdown.group_discount !== "0" || invoice.fareBreakdown.voucher_discount !== "0") && (
+              <p className="mt-2 text-xs text-[#3D4E66]">Giảm nhóm và voucher được tính trên cả hóa đơn.</p>
+            )}
+          </>
         ) : (
           <p className="rounded-[8px] border border-[#D8E2EF] bg-[#F3F6FB] p-4 text-sm text-[#3D4E66]">Hóa đơn này chưa có vé.</p>
         )}
@@ -208,7 +213,7 @@ function InvoiceTickets({
           <tr role="row" className="bg-[#1A4280] text-xs font-semibold text-white [&>th]:border-b [&>th]:border-[#163669] [&>th]:px-2 [&>th]:py-2.5 2xl:[&>th]:px-2.5">
             <th role="columnheader" scope="col" className="w-[25%] rounded-tl-[7px]">Ghế · Hành khách</th>
             <th role="columnheader" scope="col" className="w-[29%]">Điểm đón</th>
-            <th role="columnheader" scope="col" className="w-[20%] text-right">Đơn giá</th>
+            <th role="columnheader" scope="col" className="w-[20%] text-right">Giá ghế theo chuyến</th>
             <th role="columnheader" scope="col" className="rounded-tr-[7px]">Vé và lên xe</th>
           </tr>
         </thead>
@@ -236,10 +241,10 @@ function InvoiceTickets({
                 <td role="cell" className="col-start-2 row-start-1 text-right align-top text-[#263449]">
                   {ticket.unitPrice != null ? (
                     <p className="whitespace-nowrap text-sm font-semibold tabular-nums">
-                      <span className="sr-only">Đơn giá </span>{formatVnd(ticket.unitPrice)}
+                      <span className="sr-only">Giá ghế theo chuyến </span>{formatVnd(ticket.unitPrice)}
                     </p>
                   ) : (
-                    <span className="text-xs text-[#3D4E66]">—<span className="sr-only"> Chưa có đơn giá</span></span>
+                    <span className="text-xs text-[#3D4E66]">—<span className="sr-only"> Chưa có giá ghế</span></span>
                   )}
                 </td>
                 <td role="cell" className="col-span-2 min-w-0 align-top">
@@ -289,7 +294,7 @@ function InvoiceSummary({ invoice, onSelectCustomer, onSelectDeparture }: {
         <dl className="space-y-1.5 text-sm">
           {invoice.fareBreakdown && <FareLines fare={invoice.fareBreakdown} />}
           <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-            <dt className={labelClass}>Tổng tiền vé</dt>
+            <dt className={labelClass}>{invoice.fareBreakdown && invoice.fareBreakdown.savings_amount !== "0" ? "Tổng sau giảm" : "Tổng tiền vé"}</dt>
             <dd className="text-base font-bold tabular-nums text-[#263449]">{formatVnd(paymentSummary.ticketAmount)}</dd>
           </div>
           {paymentSummary.receivedAmount !== null && (
