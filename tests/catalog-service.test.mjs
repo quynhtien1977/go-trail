@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { before, beforeEach, after, test } from "node:test";
 import { createTestDatabase } from "./helpers/test-database.mjs";
 import { readCustomerInvoice } from "../src/server/services/account-data.ts";
+import { patchTripPromotion } from "../src/server/services/promotions.ts";
 import { listPublicTrips, readPublicTrip, listPublicPickups, listPublicDepartures,
   listManagedTrips, readManagedTrip, listManagedPickups, createTrip, updateTrip,
   createPickup, updatePickup } from "../src/server/services/catalog.ts";
@@ -221,6 +222,41 @@ test("the public catalog applies route promotions to the eligible regular fare o
   const percentRows = (await listPublicDepartures(db, trip.trip_id, {}, now)).items;
   assert.deepEqual(percentRows.map(row => [row.original_price, row.price, row.sale?.price]),
     [["400000", "360000", "360000"], ["600000", "540000", "540000"]]);
+});
+
+test("a cached catalog page uses current prices at the offer boundaries and after an Admin edit", async () => {
+  const trip = await createTrip(db, manager, input);
+  const start = new Date("2029-12-01T00:00:00Z");
+  const end = new Date("2029-12-03T00:00:00Z");
+  const sale = { price: "450000", starts_at: start.toISOString(), ends_at: end.toISOString() };
+  await db.departure.create({ data: { trip_id: trip.trip_id, departure_date: new Date("2030-01-01"),
+    booking_deadline: new Date("2029-12-31"), min_passengers: 2, status: "Open" } });
+  await patchTripPromotion(db, admin, trip.trip_id, { fare_sale: sale });
+
+  let storedPage;
+  let pageCounts = 0;
+  const observed = db.$extends({ query: { trip: {
+    count({ args, query }) { pageCounts++; return query(args); },
+  } } });
+  const cache = { async read() { return { page: storedPage, async write(value) { storedPage = value; } }; } };
+  const visit = async (time) => (await listPublicTrips(observed, {}, time, cache)).items[0];
+
+  assert.equal((await visit(new Date(+start - 1))).sale_price, undefined);
+  assert.equal(storedPage?.items[0].trip_id, trip.trip_id, "the public listing is stored on a cache miss");
+  assert.equal((await visit(start)).sale_price, "450000");
+  await patchTripPromotion(db, admin, trip.trip_id, { base_price: "600000", fare_sale: { ...sale, price: "420000" } });
+  const afterEdit = await visit(new Date(+start + 1));
+  assert.equal(afterEdit.base_price, "600000");
+  assert.equal(afterEdit.sale_price, "420000");
+  assert.equal((await visit(new Date(+end - 1))).sale_price, "420000");
+  assert.equal((await visit(end)).sale_price, undefined);
+  assert.equal(storedPage.items[0].sale_price, undefined, "the time-dependent price is not in the cached page");
+  assert.equal(pageCounts, 1, "warm requests skip the catalog count");
+
+  await updateTrip(db, manager, trip.trip_id, { is_active: false });
+  const locked = await listPublicTrips(observed, {}, end, cache);
+  assert.deepEqual(locked.items, []);
+  assert.equal(locked.pagination.totalItems, 0);
 });
 
 test("trip/price changes roll back if durable audit recording fails", async () => {

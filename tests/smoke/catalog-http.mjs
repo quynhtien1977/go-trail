@@ -6,8 +6,9 @@ import { randomBytes } from "node:crypto";
 import { encode } from "next-auth/jwt";
 import { createTestDatabase } from "../helpers/test-database.mjs";
 
-// No .env loading, no live Redis: signed fixture sessions exercise real handlers/RBAC.
+// Signed fixture sessions exercise real handlers with Redis absent or the isolated REST double.
 // DB URLs, session cookies, hashes, secrets and child-server output stay private.
+const withRedis = process.argv.includes("--redis");
 const database = await createTestDatabase();
 const lease = createServer();
 lease.listen(0, "127.0.0.1");
@@ -21,6 +22,15 @@ const actors = new Map();
 const input = { name: "HTTP catalog fixture", city: "Tây Ninh", location_name: "Núi tham khảo",
   length_km: "8.50", base_price: "500000", description: "Dữ liệu cô lập.", schedule_content: "Đón khách → trekking → trở về." };
 let child;
+let redisMessageId = 0;
+
+async function setRedisUnavailable(unavailable) {
+  const id = ++redisMessageId;
+  const pending = once(child, "message", { signal: AbortSignal.timeout(5000) });
+  child.send({ type: "test-redis-availability", id, unavailable });
+  const [reply] = await pending;
+  assert.deepEqual(reply, { type: "test-redis-availability-ack", id });
+}
 
 async function cookie(actor, claims = {}) {
   const token = await encode({ secret, maxAge: 8 * 60 * 60, token: { sub: String(actor.user_id), role: actor.role,
@@ -51,11 +61,12 @@ try {
       password_hash: "unused-fixture-hash", full_name: role, phone: "0901234567", role } });
     actors.set(role, { user_id: user.user_id, role, auth_version: 0 });
   }
-  child = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", String(port)], {
+  child = spawn(process.execPath, ["--import", "./tests/helpers/preload-redis.mjs",
+    "node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", String(port)], {
     env: { ...process.env, NODE_ENV: "production", DATABASE_URL: database.connectionString,
       DIRECT_URL: database.connectionString, AUTH_SECRET: secret, NEXTAUTH_URL: origin,
-      UPSTASH_REDIS_REST_URL: "", UPSTASH_REDIS_REST_TOKEN: "" },
-    stdio: ["ignore", "pipe", "pipe"], windowsHide: true,
+      UPSTASH_REDIS_REST_URL: "", UPSTASH_REDIS_REST_TOKEN: "", GO_TRAIL_MOCK_REDIS: withRedis ? "1" : "" },
+    stdio: ["ignore", "pipe", "pipe", "ipc"], windowsHide: true,
   });
   child.stdout.resume(); child.stderr.resume();
   child.on("error", () => {});
@@ -80,11 +91,21 @@ try {
   assert.deepEqual(trip.tags, []);
   assert.equal(trip.difficulty_level, null);
   check(await request(`/api/trips/${trip.trip_id}`), 200);
-  const list = await request("/api/trips?q=HTTP&pageSize=1");
+  const catalogPath = "/api/trips?q=HTTP&pageSize=1";
+  const list = await request(catalogPath);
   check(list, 200);
   assert.equal(list.body.data.pagination.totalItems, 1);
   assert.equal("schedule_content" in list.body.data.items[0], false);
-  console.log("PASS: guest public catalog, filters/pagination and RouteMgr create return decimal DTOs/no-store without Redis.");
+  assert.equal((await request("/api/trips")).body.data.pagination.totalItems, 1);
+  if (withRedis) {
+    const changedName = "HTTP fixture changed at the database";
+    await database.client.trip.update({ where: { trip_id: trip.trip_id }, data: { name: changedName } });
+    assert.equal((await request(catalogPath)).body.data.items[0].name, input.name, "a warm public request uses the cached page");
+    await setRedisUnavailable(true);
+    assert.equal((await request(catalogPath)).body.data.items[0].name, changedName, "catalog falls back to PostgreSQL when Redis fails");
+    await setRedisUnavailable(false);
+  }
+  console.log(`PASS: guest catalog, filters/pagination and metadata creation with Redis ${withRedis ? "cache and outage fallback" : "absent"}.`);
 
   check(await request("/api/staff/trips", { method: "POST", body: JSON.stringify(input) }), 401, "UNAUTHENTICATED");
   for (const role of ["Customer", "Leader", "HRMgr"]) {
@@ -101,10 +122,10 @@ try {
     body: JSON.stringify({ difficulty_level: "99" }) }, admin), 422, "INVALID_INPUT");
   const metadata = { tags: ["Trekking rừng suối", "Đỉnh La Bàn"], difficulty_level: "2" };
   const updated = await request(`/api/staff/trips/${trip.trip_id}`, { method: "PATCH",
-    body: JSON.stringify({ base_price: "650000", ...metadata }) }, admin);
+    body: JSON.stringify({ name: input.name, base_price: "650000", ...metadata }) }, admin);
   check(updated, 200);
   assert.equal(updated.body.data.base_price, "650000");
-  const refreshed = await request("/api/trips?q=HTTP&pageSize=1");
+  const refreshed = await request(catalogPath);
   const detail = await request(`/api/trips/${trip.trip_id}`);
   check(refreshed, 200);
   check(detail, 200);
@@ -134,6 +155,20 @@ try {
   assert.equal("is_demo" in departures.body.data.items[0], false);
   console.log("PASS: actual public departure route excludes demo, non-Open and expired rows and returns UTC/effective price.");
 
+  const promotionPath = `/api/admin/promotions/trips/${trip.trip_id}`;
+  const sale = { price: "590000", starts_at: new Date(Date.now() - 60000).toISOString(),
+    ends_at: new Date(Date.now() + 600000).toISOString() };
+  assert.equal((await request(catalogPath)).body.data.items[0].sale_price, undefined);
+  check(await request(promotionPath, { method: "PATCH", body: JSON.stringify({ fare_sale: sale }) }, admin), 200);
+  assert.equal((await request(catalogPath)).body.data.items[0].sale_price, "590000");
+  check(await request(promotionPath, { method: "PATCH", body: JSON.stringify({ base_price: "680000", fare_sale: { ...sale, price: "530000" } }) }, admin), 200);
+  const edited = (await request(catalogPath)).body.data.items[0];
+  assert.equal(edited.base_price, "680000");
+  assert.equal(edited.sale_price, "530000");
+  check(await request(promotionPath, { method: "PATCH", body: JSON.stringify({ fare_sale: null }) }, admin), 200);
+  assert.equal((await request(catalogPath)).body.data.items[0].sale_price, undefined);
+  console.log("PASS: Admin promotion writes change the next public price, including the base fare and sale removal.");
+
   for (const path of ["/api/trips?page=1&page=2", "/api/trips?include_demo=true", "/api/trips/2147483648"]) check(await request(path), 422, "INVALID_INPUT");
   check(await request("/api/trips/99999"), 404, "NOT_FOUND");
   for (const body of [{ base_price: "-1" }, { source_url: "https://attacker.test" }, {}]) {
@@ -159,6 +194,8 @@ try {
   check(await request("/api/staff/trips", {}, { ...manager, auth_version: 1 }), 200);
   console.log("PASS: malformed queries/IDs/body limits/provenance injection and Locked/revoked sessions honor existing error contracts.");
 
+  // Media fixtures are written directly, so exercise the database read for this case.
+  if (withRedis) await setRedisUnavailable(true);
   const hash = "a".repeat(64), mediaUrl = `https://abcdefghijklmnopqrst.supabase.co/storage/v1/object/public/gotrail-media/trips/assets/${hash}.jpg`;
   for (const placement of ["Schedule", "Highlight", "Hero", "Cover"]) {
     await database.client.tripMedia.create({ data: { trip_id: trip.trip_id, placement, sort_order: 0,

@@ -42,6 +42,13 @@ export async function findTripsPage(db: DataClient, query: z.infer<typeof catalo
   return { items, totalItems: await db.trip.count({ where }) };
 }
 
+export function findPublicTripPricing(db: DataClient, tripIds: number[]) {
+  return db.trip.findMany({
+    where: { trip_id: { in: tripIds }, is_active: true },
+    select: { trip_id: true, base_price: true, fare_policy: true },
+  });
+}
+
 export async function findPickupsPage(db: DataClient, tripId: number, query: { page: number; pageSize: number }, publicOnly: boolean) {
   const where = { trip_id: tripId, ...(publicOnly ? { is_active: true } : {}) };
   const items = await db.pickupPoint.findMany({ where, select: pickupSelect, orderBy: { pickup_id: "asc" },
