@@ -14,9 +14,9 @@ type TopBar =
   | { kind: "brand" }
   | { kind: "detail"; title: string; subtitle?: string; backHref: string; backLabel?: string; aside?: ReactNode };
 
-export function LeaderShell({ topBar, scanHref = "/leader/scan", children, footer }: {
+export function LeaderShell({ topBar, departureId, children, footer }: {
   topBar: TopBar;
-  scanHref?: string;
+  departureId?: number;
   children: ReactNode;
   // Sticky action area kept above the bottom navigation (e.g. the manifest CTAs).
   footer?: ReactNode;
@@ -45,7 +45,7 @@ export function LeaderShell({ topBar, scanHref = "/leader/scan", children, foote
               {topBar.aside && <div className="shrink-0">{topBar.aside}</div>}
             </>
           )}
-          <LeaderNav scanHref={scanHref} desktop />
+          <LeaderNav departureId={departureId} desktop />
         </div>
       </header>
 
@@ -59,18 +59,20 @@ export function LeaderShell({ topBar, scanHref = "/leader/scan", children, foote
         </div>
       )}
 
-      <LeaderNav scanHref={scanHref} />
+      <LeaderNav departureId={departureId} />
     </div>
   );
 }
 
-function LeaderNav({ scanHref, desktop = false }: { scanHref: string; desktop?: boolean }) {
+function LeaderNav({ departureId, desktop = false }: { departureId?: number; desktop?: boolean }) {
   const pathname = usePathname() ?? "";
+  const scanHref = departureId ? `/leader/departures/${departureId}/scan` : "/leader/scan";
+  const suppliesHref = departureId ? `/leader/supplies?departure=${departureId}` : "/leader/supplies";
   const tabs = [
     { href: "/leader", label: "Chuyến đi", icon: Footprints,
       active: pathname === "/leader" || (pathname.startsWith("/leader/departures") && !pathname.endsWith("/scan")) },
     { href: scanHref, label: "Quét QR", icon: QrCode, active: pathname === "/leader/scan" || pathname.endsWith("/scan") },
-    { href: "/leader/supplies", label: "Vật tư", icon: Boxes, active: pathname === "/leader/supplies" },
+    { href: suppliesHref, label: "Vật tư", icon: Boxes, active: pathname === "/leader/supplies" },
     { href: "/leader/account", label: "Tài khoản", icon: UserRound, active: pathname.startsWith("/leader/account") },
   ];
   return (

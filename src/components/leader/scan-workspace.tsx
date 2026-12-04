@@ -71,11 +71,11 @@ export function ScanWorkspace({ departureId }: { departureId: number }) {
     } catch (cause) {
       const error = cause instanceof LeaderClientError ? cause : new LeaderClientError(0, "NETWORK_ERROR", "");
       record(code, describeLeaderError(error.code, error.status), isRetryable(error.code, error.status));
-      // Let the same QR be read again right away when the failure was transient.
-      if (isRetryable(error.code, error.status)) debouncer.current.reset();
       if (error.code === "CHECKIN_CLOSED") reload();
       return false;
     } finally {
+      // The camera does not send sightings while the request is pending.
+      debouncer.current.refreshSighting(code, Date.now());
       inFlight.current = false;
       setVerifying(null);
     }
@@ -91,7 +91,7 @@ export function ScanWorkspace({ departureId }: { departureId: number }) {
 
   if (!data) {
     return (
-      <LeaderShell topBar={topBar} scanHref={`${manifestHref}/scan`}>
+      <LeaderShell topBar={topBar} departureId={departureId}>
         {state.phase === "error" ? (
           state.status === 404 || state.status === 403 ? (
             <EmptyState icon={<X aria-hidden="true" className="size-10" />} title="Không mở được chuyến này"
@@ -111,7 +111,7 @@ export function ScanWorkspace({ departureId }: { departureId: number }) {
 
   if (!data.departure.check_in_open) {
     return (
-      <LeaderShell topBar={topBar} scanHref={`${manifestHref}/scan`}>
+      <LeaderShell topBar={topBar} departureId={departureId}>
         <Notice tone="neutral" title="Chuyến đã kết thúc"
           action={<Link href={manifestHref} className={buttonOutline}>Xem danh sách khách</Link>}>
           Không thể check-in cho chuyến {data.departure.trip_name} ({formatDepartureDate(data.departure.departure_date)}) nữa.
@@ -121,26 +121,22 @@ export function ScanWorkspace({ departureId }: { departureId: number }) {
   }
 
   return (
-    <LeaderShell topBar={topBar} scanHref={`${manifestHref}/scan`}>
+    <LeaderShell topBar={topBar} departureId={departureId}>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:items-start md:gap-6">
         <section aria-label="Camera quét mã" className="rounded-[5px] border border-[#E0E0E0] bg-white p-3 md:sticky md:top-20">
           <QrScanner onDetected={(text) => { void submit(text, "camera"); }} disabled={verifying !== null} />
         </section>
 
         <div className="space-y-4">
-          <div aria-live="assertive" aria-atomic="true">
+          <div aria-live="assertive" aria-atomic="true" className={cn(!verifying && !current && "sr-only")}>
             {verifying ? (
               <div role="status" className="flex items-center gap-3 rounded-[5px] border border-[#E0E0E0] bg-white p-3">
                 <Loader2 aria-hidden="true" className="size-5 animate-spin text-[#186734]" />
-                <span>Đang kiểm tra mã <span className="font-mono font-semibold">{verifying}</span>…</span>
+                <span className="min-w-0">Đang kiểm tra mã <span className="break-all font-mono font-semibold">{verifying}</span>…</span>
               </div>
             ) : current ? (
               <ResultCard attempt={current} onRetry={() => { void submit(current.code, "manual"); }} />
-            ) : (
-              <div className="rounded-[5px] border border-dashed border-[#CCCCCC] bg-white p-3 text-center text-sm text-[#5C636A]">
-                Sẵn sàng quét mã QR trên vé của khách.
-              </div>
-            )}
+            ) : null}
           </div>
 
           <form onSubmit={onManualSubmit} noValidate className="space-y-2 rounded-[5px] border border-[#E0E0E0] bg-white p-3">
@@ -203,7 +199,7 @@ function ResultCard({ attempt, onRetry }: { attempt: Attempt; onRetry: () => voi
         <div className="space-y-0.5">
           <p className="text-base font-bold text-[#212529]">{passenger.passenger_name} · Ghế {passenger.seat_name}</p>
           <p className="text-sm text-[#5C636A]">
-            <span className="font-mono">{passenger.vehicle.plate_number}</span> · Điểm đón {passenger.pickup.name} ({formatClock(passenger.pickup.pickup_time)})
+            <span className="font-mono">{passenger.vehicle.plate_number}</span> · Đón tại {passenger.pickup.name} ({formatClock(passenger.pickup.pickup_time)})
           </p>
           {outcome.detail && <p className="text-sm">{outcome.detail}</p>}
         </div>

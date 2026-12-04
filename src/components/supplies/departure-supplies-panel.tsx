@@ -3,7 +3,7 @@
 import { Pagination } from "@/components/ui/pagination";
 
 import { useRef, useState, type FormEvent } from "react";
-import { Package, PackagePlus, Undo2 } from "lucide-react";
+import { Package, PackagePlus, RefreshCw, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { filterToolbarClass } from "@/components/ui/filter-toolbar";
@@ -19,19 +19,24 @@ import { SupplyActionDialog } from "./supply-action-dialog";
 type BalanceItem = DepartureSupplySummaryDto["items"][number];
 type Action = { type: "issue" } | { type: "return"; item: BalanceItem };
 
-export function DepartureSuppliesPanel({ portal, canEdit }: { portal: "staff" | "leader"; canEdit: boolean }) {
-  const [departure, setDeparture] = useState<DepartureOptionDto | null>(null);
+export function DepartureSuppliesPanel({ portal, canEdit, initialDeparture }: {
+  portal: "staff" | "leader"; canEdit: boolean; initialDeparture?: string;
+}) {
+  const [selection, setSelection] = useState<DepartureOptionDto | string | null>(initialDeparture ?? null);
   const leader = useResource(portal === "leader" ? "leader-supply-departures" : null, departureApi.leaderOptions);
+  const departure = typeof selection === "string"
+    ? leader.data?.find(item => String(item.departure_id) === selection) ?? null
+    : selection;
   return <div className="space-y-4">
     <div className={filterToolbarClass}>
       {portal === "leader" ? <>
         <SelectField id="supply-departure" label="Chọn chuyến" value={departure ? String(departure.departure_id) : ""}
-          onChange={id => setDeparture(leader.data?.find(item => String(item.departure_id) === id) ?? null)}
+          onChange={id => setSelection(id || null)}
           disabled={leader.loading || !!leader.error || !leader.data?.length}
           options={[{ value: "", label: leader.loading ? "Đang tải chuyến…" : leader.data?.length ? "Chọn chuyến được phân công" : "Chưa có chuyến được phân công" },
             ...(leader.data ?? []).map(item => ({ value: String(item.departure_id), label: departureOptionLabel(item) }))]} />
         {leader.error && <ErrorState title="Không tải được danh sách chuyến" message={leader.error} onRetry={leader.reload} />}
-      </> : <StaffDepartureSelect id="supply-departure" value={departure} onSelect={setDeparture} />}
+      </> : <StaffDepartureSelect id="supply-departure" value={departure} onSelect={setSelection} />}
     </div>
     {departure ? <DepartureBalance key={departure.departure_id} portal={portal} departure={departure} canEdit={canEdit} />
       : <EmptyState title="Chưa chọn chuyến" message="Chọn một chuyến để xem số vật tư đã cấp và đã hoàn nhập." />}
@@ -47,6 +52,11 @@ function DepartureBalance({ portal, departure, canEdit }: { portal: "staff" | "l
   const canIssue = canEdit && ["Draft", "Open", "Closed", "Confirmed", "Running"].includes(departure.status);
 
   return <div className="space-y-4">
+    {!isStaffPortal && <div className="flex justify-end">
+      <Button type="button" variant="outline" className="min-h-11" onClick={result.reload} disabled={result.loading}>
+        <RefreshCw aria-hidden="true" /> Làm mới vật tư
+      </Button>
+    </div>}
     {canIssue && <div className="flex justify-end"><Button type="button" variant="brand" disabled={result.loading || !!result.error}
       onClick={() => setForm({ type: "issue" })}><PackagePlus aria-hidden="true" /> Cấp vật tư</Button></div>}
     {notice && <p role="status" className="text-sm font-semibold text-[#186734]">{notice}</p>}

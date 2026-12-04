@@ -44,9 +44,14 @@ async function createDecoder(): Promise<Decoder> {
   };
 }
 
-function cameraFailure(error: unknown): CameraPhase {
+async function cameraFailure(error: unknown): Promise<CameraPhase> {
   const name = error instanceof DOMException ? error.name : "";
-  return name === "NotAllowedError" || name === "SecurityError" ? "denied" : "unavailable";
+  if (name === "NotAllowedError" || name === "SecurityError") return "denied";
+  try {
+    const permission = await navigator.permissions?.query({ name: "camera" as PermissionName });
+    if (permission?.state === "denied") return "denied";
+  } catch { /* Some browsers do not expose camera state through Permissions. */ }
+  return "unavailable";
 }
 
 export function QrScanner({ onDetected, disabled }: { onDetected: (text: string) => void; disabled?: boolean }) {
@@ -86,7 +91,9 @@ export function QrScanner({ onDetected, disabled }: { onDetected: (text: string)
           video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
         });
       } catch (error) {
-        if (!cancelled) setPhase(cameraFailure(error));
+        if (cancelled) return;
+        const failure = await cameraFailure(error);
+        if (!cancelled) setPhase(failure);
         return;
       }
       if (cancelled) { stream.getTracks().forEach((track) => track.stop()); return; }
@@ -151,16 +158,18 @@ export function QrScanner({ onDetected, disabled }: { onDetected: (text: string)
   }
 
   const shownPhase: CameraPhase = wanted ? phase : "paused";
-  const live = shownPhase === "scanning" || shownPhase === "requesting";
+  const scanning = shownPhase === "scanning";
+  const canToggle = scanning || shownPhase === "requesting" || shownPhase === "paused";
 
   return (
     <div className="space-y-3">
-      <div className="relative mx-auto aspect-square w-full max-w-[420px] overflow-hidden rounded-[5px] bg-black md:aspect-[4/3] md:max-w-none">
+      <div className={cn("relative mx-auto w-full max-w-[420px] overflow-hidden rounded-[5px] bg-black md:max-w-none",
+        scanning && "aspect-[4/3]")}>
         <video ref={videoRef} muted playsInline autoPlay aria-label="Hình ảnh camera"
-          className={cn("absolute inset-0 size-full object-cover", !live && "invisible")} />
-        {shownPhase === "scanning" && (
+          className={cn("absolute inset-0 size-full object-cover", !scanning && "invisible")} />
+        {scanning && (
           <div aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-center">
-            <div className="relative size-[62%] max-h-64 max-w-64">
+            <div className="relative aspect-square h-[62%] max-h-64">
               <span className="absolute left-0 top-0 size-7 border-l-4 border-t-4 border-white" />
               <span className="absolute right-0 top-0 size-7 border-r-4 border-t-4 border-white" />
               <span className="absolute bottom-0 left-0 size-7 border-b-4 border-l-4 border-white" />
@@ -168,29 +177,26 @@ export function QrScanner({ onDetected, disabled }: { onDetected: (text: string)
             </div>
           </div>
         )}
-        {shownPhase !== "scanning" && (
+        {!scanning && (
           <CameraOverlay phase={shownPhase}
             onRetry={() => { setWanted(true); setAttempt((value) => value + 1); }} />
         )}
       </div>
 
-      <p className="text-center text-sm text-[#5C636A]" aria-live="polite">
-        {shownPhase === "scanning" ? "Đưa mã QR trên vé của khách vào khung." : " "}
-      </p>
+      {scanning && <p className="text-center text-sm text-[#5C636A]">Đưa mã QR trên vé của khách vào khung.</p>}
 
-      <div className="grid grid-cols-2 gap-2">
-        {torch.supported && shownPhase === "scanning" ? (
+      {canToggle && <div className="grid grid-cols-2 gap-2">
+        {torch.supported && scanning && (
           <button type="button" onClick={toggleTorch} aria-pressed={torch.on} className={buttonOutline}>
             {torch.on ? <FlashlightOff aria-hidden="true" className="size-4" /> : <Flashlight aria-hidden="true" className="size-4" />}
             {torch.on ? "Tắt đèn" : "Bật đèn"}
           </button>
-        ) : <span />}
-        <button type="button" onClick={() => setWanted((value) => !value)}
-          disabled={shownPhase === "denied" || shownPhase === "unavailable" || shownPhase === "insecure" || shownPhase === "decoder-error"} className={buttonOutline}>
+        )}
+        <button type="button" onClick={() => setWanted((value) => !value)} className={cn(buttonOutline, "col-start-2")}>
           {wanted ? <Pause aria-hidden="true" className="size-4" /> : <Play aria-hidden="true" className="size-4" />}
           {wanted ? "Tạm dừng" : "Tiếp tục quét"}
         </button>
-      </div>
+      </div>}
     </div>
   );
 }
@@ -201,7 +207,7 @@ function CameraOverlay({ phase, onRetry }: { phase: CameraPhase; onRetry: () => 
       detail: "Nếu trình duyệt hỏi, hãy chọn “Cho phép” để quét mã." },
     paused: { icon: <Camera aria-hidden="true" className="size-10" />, title: "Đã tạm dừng quét", detail: "Bấm “Tiếp tục quét” để mở lại camera." },
     denied: { icon: <CameraOff aria-hidden="true" className="size-10" />, title: "Camera đang bị chặn",
-      detail: "Mở cài đặt trang web của trình duyệt, cho phép dùng camera rồi bấm thử lại. Bạn vẫn có thể nhập mã vé bên dưới.",
+      detail: "Cho phép camera trong cài đặt trang web rồi bấm Thử lại, hoặc nhập mã vé bên dưới.",
       retry: "Thử lại" },
     unavailable: { icon: <VideoOff aria-hidden="true" className="size-10" />, title: "Không dùng được camera",
       detail: "Không tìm thấy camera hoặc camera đang được ứng dụng khác dùng. Hãy nhập mã vé bên dưới.", retry: "Thử lại" },
@@ -213,7 +219,7 @@ function CameraOverlay({ phase, onRetry }: { phase: CameraPhase; onRetry: () => 
   const item = content[phase as Exclude<CameraPhase, "scanning">];
   return (
     <div role={phase === "denied" || phase === "unavailable" || phase === "decoder-error" ? "alert" : "status"}
-      className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-5 text-center text-white">
+      className="flex min-h-48 flex-col items-center justify-center gap-2 p-4 text-center text-white">
       <div className="text-neutral-300">{item.icon}</div>
       <p className="text-base font-bold">{item.title}</p>
       <p className="max-w-xs text-sm text-neutral-300">{item.detail}</p>

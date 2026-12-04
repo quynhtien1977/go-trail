@@ -103,8 +103,10 @@ test("ScanDebouncer fires once while a QR stays in view and again after it left 
   assert.equal(debouncer.accept("TK2", 3600), true, "a different ticket is accepted immediately");
   assert.equal(debouncer.accept("TK1", 3700), true);
   assert.equal(debouncer.accept("TK1", 7000), true, "seen again after more than the window");
-  debouncer.reset();
-  assert.equal(debouncer.accept("TK1", 7001), true);
+  debouncer.refreshSighting("TK1", 11000);
+  assert.equal(debouncer.accept("TK1", 11001), false, "a slow response keeps the framed ticket suppressed");
+  debouncer.refreshSighting("manual-only", 11002);
+  assert.equal(debouncer.accept("TK1", 11003), false, "a typed ticket does not clear the camera's last sighting");
 });
 
 test("check-in results and every L01/L02 error code map to user wording without technical terms", () => {
