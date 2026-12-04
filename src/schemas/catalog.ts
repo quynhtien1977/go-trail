@@ -30,6 +30,9 @@ const pageNumber = (max: number, fallback: string) => z.string().regex(/^[1-9]\d
   .default(fallback).transform(Number).pipe(z.number().int().max(max));
 export const pageQuerySchema = z.strictObject({ page: pageNumber(10000, "1"), pageSize: pageNumber(50, "20") });
 export const catalogQuerySchema = pageQuerySchema.extend({ q: singleLine(100).optional(), city: singleLine(100).optional() });
+const optionsView = z.literal("options").optional();
+export const staffCatalogQuerySchema = catalogQuerySchema.extend({ view: optionsView });
+export const staffPickupQuerySchema = pageQuerySchema.extend({ view: optionsView });
 
 export type TripInput = z.infer<typeof createTripSchema>;
 export type TripPatch = z.infer<typeof updateTripSchema>;

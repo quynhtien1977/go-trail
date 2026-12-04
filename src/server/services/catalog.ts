@@ -3,7 +3,7 @@ import type { z } from "zod";
 import { inTransaction, type Database, type Transaction } from "@/server/repositories/database";
 import * as catalog from "@/server/repositories/catalog";
 import { createPublicCatalogCache, publicCatalogCacheNamespace, type PublicCatalogCache } from "@/server/repositories/public-catalog-cache";
-import { catalogQuerySchema, pageQuerySchema, createTripSchema, tripPatchFieldsSchema, updateTripSchema,
+import { catalogQuerySchema, pageQuerySchema, staffCatalogQuerySchema, staffPickupQuerySchema, createTripSchema, tripPatchFieldsSchema, updateTripSchema,
   createPickupSchema, updatePickupSchema, tripDifficultyLevelSchema, type TripDto, type TripSummaryDto,
   type DepartureDto, type DepartureEquipmentDto, type Page } from "@/schemas/catalog";
 import { storageImageUrl } from "@/schemas/storage-image";
@@ -16,6 +16,7 @@ import { activeSalePrice, readTripFarePolicy } from "./fare-pricing";
 import { routeSalePrice } from "@/lib/route-sale-price";
 import type { FarePolicy } from "@/schemas/fare";
 import { bindDb } from "./bind-db";
+import { staffTripOptionsCache, staffPickupOptionsCache, type StaffTripOptionsCache, type StaffPickupOptionsCache } from "./staff-catalog-options-cache";
 
 const fleetPhoto = storageImageUrl("fleet");
 const supplyPhoto = storageImageUrl("supplies");
@@ -107,15 +108,31 @@ export async function listPublicTrips(db: Database, input: unknown = {}, now?: D
   if (basePage) await cached?.write(basePage);
   return data;
 }
-export async function listManagedTrips(db: Database, identity: Actor, input: unknown = {}) {
+export async function listManagedTrips(db: Database, identity: Actor, input: unknown = {}, cache?: Pick<StaffTripOptionsCache, "read">) {
   // Explicitly verify null/missing identities rather than accidentally using the public path.
   await manager(db, identity);
-  const query = parse(catalogQuerySchema, input);
-  return inTransaction(db, async tx => {
+  const { view, ...query } = parse(staffCatalogQuerySchema, input);
+  const cached = view === "options" ? await cache?.read(query) : undefined;
+  const { data, freshPage } = await inTransaction(db, async tx => {
     await manager(tx, identity);
+    if (cached?.page) {
+      const ids = cached.page.items.map(trip => trip.trip_id);
+      const rows = ids.length ? await catalog.findManagedTripOptionState(tx, ids) : [];
+      if (rows.length === ids.length) {
+        const live = new Map(rows.map(row => [row.trip_id, row]));
+        const items = cached.page.items.map(trip => {
+          const state = live.get(trip.trip_id)!;
+          return { ...trip, base_price: state.base_price.toFixed(0), is_active: state.is_active };
+        });
+        return { data: { ...cached.page, items }, freshPage: undefined };
+      }
+    }
     const result = await catalog.findTripsPage(tx, query, false);
-    return page(result.items.map(summary), result.totalItems, { page: query.page, pageSize: query.pageSize });
+    const freshPage = page(result.items.map(summary), result.totalItems, { page: query.page, pageSize: query.pageSize });
+    return { data: freshPage, freshPage };
   }, { isolationLevel: "RepeatableRead" });
+  if (freshPage) await cached?.write(freshPage);
+  return data;
 }
 export async function readPublicTrip(db: Database, id: number) {
   assertId(id);
@@ -127,20 +144,28 @@ export async function readManagedTrip(db: Database, identity: Actor, id: number)
   return tripDto(await findTrip(db, id));
 }
 
-async function listPickups(db: Database, tripId: number, input: unknown, identity?: Actor) {
+async function listPickups(db: Database, tripId: number, input: unknown, identity?: Actor, cache?: Pick<StaffPickupOptionsCache, "read">) {
   assertId(tripId);
-  const query = parse(pageQuerySchema, input);
-  return inTransaction(db, async (tx) => {
+  const { view, ...query } = identity === undefined
+    ? { ...parse(pageQuerySchema, input), view: undefined }
+    : parse(staffPickupQuerySchema, input);
+  const cached = view === "options" ? await cache?.read(query) : undefined;
+  const { data, freshPage } = await inTransaction(db, async (tx) => {
     if (identity !== undefined) await manager(tx, identity);
-    await findTrip(tx, tripId, identity !== undefined);
+    const trip = await catalog.findTripVisibility(tx, tripId);
+    if (!trip || (identity === undefined && !trip.is_active)) throw new AppError("NOT_FOUND", 404);
+    if (cached?.page) return { data: cached.page, freshPage: undefined };
     const result = await catalog.findPickupsPage(tx, tripId, query, identity === undefined);
-    return page(result.items, result.totalItems, query);
+    const freshPage = page(result.items, result.totalItems, query);
+    return { data: freshPage, freshPage };
   }, { isolationLevel: "RepeatableRead" });
+  if (freshPage) await cached?.write(freshPage);
+  return data;
 }
 export async function listPublicPickups(db: Database, tripId: number, input: unknown = {}) { return listPickups(db, tripId, input); }
-export async function listManagedPickups(db: Database, identity: Actor, tripId: number, input: unknown = {}) {
+export async function listManagedPickups(db: Database, identity: Actor, tripId: number, input: unknown = {}, cache?: Pick<StaffPickupOptionsCache, "read">) {
   await manager(db, identity);
-  return listPickups(db, tripId, input, identity);
+  return listPickups(db, tripId, input, identity, cache);
 }
 export async function listPublicDepartures(db: Database, tripId: number, input: unknown = {}, now = new Date()) {
   assertId(tripId);
@@ -246,17 +271,29 @@ function configuredPublicCatalogCache() {
   catch { return undefined; }
 }
 
-function refreshPublicCatalogAfter<Args extends unknown[], Result>(write: (db: Database, ...args: Args) => Promise<Result>) {
+function refreshCatalogAfter<Args extends unknown[], Result>(write: (db: Database, ...args: Args) => Promise<Result>,
+  invalidate: (...args: Args) => Promise<void>) {
   return async (db: Database, ...args: Args) => {
     const result = await write(db, ...args);
-    await configuredPublicCatalogCache()?.invalidate();
+    await invalidate(...args);
     return result;
   };
 }
 
+async function refreshTripCatalogs() {
+  await Promise.all([configuredPublicCatalogCache()?.invalidate(), staffTripOptionsCache()?.invalidate()]);
+}
+
+async function refreshPickupOptions(_actor: Actor, tripId: number) {
+  await staffPickupOptionsCache(tripId)?.invalidate();
+}
+
 export const catalogService = bindDb({
   listPublicTrips: (db: Database, input?: unknown, now?: Date) => listPublicTrips(db, input, now, configuredPublicCatalogCache()),
-  listManagedTrips, readPublicTrip, readManagedTrip, listPublicPickups, listManagedPickups, listPublicDepartures,
-  createTrip: refreshPublicCatalogAfter(createTrip), updateTrip: refreshPublicCatalogAfter(updateTrip),
-  retireTrip: refreshPublicCatalogAfter(retireTrip), createPickup, updatePickup, retirePickup,
+  listManagedTrips: (db: Database, identity: Actor, input?: unknown) => listManagedTrips(db, identity, input, staffTripOptionsCache()),
+  listManagedPickups: (db: Database, identity: Actor, tripId: number, input?: unknown) => listManagedPickups(db, identity, tripId, input, staffPickupOptionsCache(tripId)),
+  readPublicTrip, readManagedTrip, listPublicPickups, listPublicDepartures,
+  createTrip: refreshCatalogAfter(createTrip, refreshTripCatalogs), updateTrip: refreshCatalogAfter(updateTrip, refreshTripCatalogs),
+  retireTrip: refreshCatalogAfter(retireTrip, refreshTripCatalogs), createPickup: refreshCatalogAfter(createPickup, refreshPickupOptions),
+  updatePickup: refreshCatalogAfter(updatePickup, refreshPickupOptions), retirePickup: refreshCatalogAfter(retirePickup, refreshPickupOptions),
 });

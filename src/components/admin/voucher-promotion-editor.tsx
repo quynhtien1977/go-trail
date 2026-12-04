@@ -24,10 +24,10 @@ async function voucherRequest(id: number | undefined, changes?: Partial<VoucherW
 }
 
 async function loadTripOptions() {
-  const first = await fetchStaffTrips({ pageSize: 50 });
+  const first = await fetchStaffTrips({ pageSize: 50, view: "options" });
   const trips = [...first.items];
   for (let page = 2; page <= first.pagination.totalPages; page++) {
-    trips.push(...(await fetchStaffTrips({ page, pageSize: 50 })).items);
+    trips.push(...(await fetchStaffTrips({ page, pageSize: 50, view: "options" })).items);
   }
   return trips;
 }

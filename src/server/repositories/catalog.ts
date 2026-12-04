@@ -20,6 +20,10 @@ export function findTrip(db: DataClient, id: number) {
   return db.trip.findUnique({ where: { trip_id: id }, select: tripSelect });
 }
 
+export function findTripVisibility(db: DataClient, id: number) {
+  return db.trip.findUnique({ where: { trip_id: id }, select: { is_active: true } });
+}
+
 export async function lockTripForUpdate(tx: Prisma.TransactionClient, id: number) {
   // Serializes catalog edits so price audit's "from" value matches the committed predecessor.
   const rows = await tx.$queryRaw<{ trip_id: number }[]>`SELECT trip_id FROM trips WHERE trip_id = ${id} FOR UPDATE`;
@@ -46,6 +50,12 @@ export function findPublicTripPricing(db: DataClient, tripIds: number[]) {
   return db.trip.findMany({
     where: { trip_id: { in: tripIds }, is_active: true },
     select: { trip_id: true, base_price: true, fare_policy: true },
+  });
+}
+
+export function findManagedTripOptionState(db: DataClient, tripIds: number[]) {
+  return db.trip.findMany({
+    where: { trip_id: { in: tripIds } }, select: { trip_id: true, base_price: true, is_active: true },
   });
 }
 

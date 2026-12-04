@@ -189,10 +189,12 @@ export async function fetchPublicTripDepartures(
 export async function fetchStaffTrips(params?: {
   page?: number;
   pageSize?: number;
+  view?: "options";
 }): Promise<Page<TripSummaryDto>> {
   const query = new URLSearchParams();
   if (params?.page) query.set("page", String(params.page));
   if (params?.pageSize) query.set("pageSize", String(params.pageSize));
+  if (params?.view) query.set("view", params.view);
 
   const res = await fetch(`/api/staff/trips?${query.toString()}`, {
     method: "GET",
@@ -278,11 +280,12 @@ export async function retireStaffTrip(id: number): Promise<TripDto> {
 
 export async function fetchStaffPickupsPage(
   tripId: number,
-  params?: { page?: number; pageSize?: number }
+  params?: { page?: number; pageSize?: number; view?: "options" }
 ): Promise<Page<PickupDto>> {
   const query = new URLSearchParams();
   if (params?.page) query.set("page", String(params.page));
   if (params?.pageSize) query.set("pageSize", String(params.pageSize));
+  if (params?.view) query.set("view", params.view);
   const queryString = query.toString() ? `?${query.toString()}` : "";
 
   const res = await fetch(`/api/staff/trips/${tripId}/pickups${queryString}`, {

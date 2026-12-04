@@ -55,6 +55,71 @@ function check(result, status, code) {
   if (code) assert.equal(result.body.error.code, code);
 }
 
+async function verifyStaffOptionsCache(admin, manager) {
+  const tripsPath = "/api/staff/trips?q=Lookup&view=options&pageSize=1";
+  async function readOptions(path, actor = manager) {
+    const result = await request(path, {}, actor);
+    check(result, 200);
+    return result.body.data;
+  }
+  async function change(path, method, body) {
+    const result = await request(path, { method, ...(body && { body: JSON.stringify(body) }) }, admin);
+    check(result, method === "POST" ? 201 : 200);
+    return result.body.data;
+  }
+
+  assert.deepEqual((await readOptions(tripsPath)).items, []);
+  const first = await change("/api/staff/trips", "POST", { ...input, name: "Lookup first" });
+  const second = await change("/api/staff/trips", "POST", { ...input, name: "Lookup second" });
+  const firstPath = `/api/staff/trips/${first.trip_id}`;
+  const picksPath = `${firstPath}/pickups?view=options&pageSize=1`;
+  const otherPicksPath = `/api/staff/trips/${second.trip_id}/pickups?view=options&pageSize=1`;
+  assert.equal((await readOptions(tripsPath, admin)).pagination.totalItems, 2);
+  assert.equal((await readOptions(`${tripsPath}&page=2`)).items[0].trip_id, second.trip_id);
+  assert.deepEqual((await readOptions(picksPath)).items, []);
+  assert.deepEqual((await readOptions(otherPicksPath)).items, []);
+  const pickup = await change(`${firstPath}/pickups`, "POST", { name: "Điểm đón A", address: "Tây Ninh" });
+  const other = await change(`/api/staff/trips/${second.trip_id}/pickups`, "POST", { name: "Điểm đón B", address: "Đồng Nai" });
+  assert.equal((await readOptions(picksPath)).items[0].pickup_id, pickup.pickup_id);
+  assert.equal((await readOptions(otherPicksPath)).items[0].pickup_id, other.pickup_id);
+
+  // Direct fixture writes let us distinguish a cache hit from a database read.
+  await database.client.trip.update({ where: { trip_id: first.trip_id }, data: { name: "Lookup database" } });
+  await database.client.pickupPoint.update({ where: { pickup_id: pickup.pickup_id }, data: { name: "Điểm đón trong DB" } });
+  assert.equal((await readOptions(tripsPath)).items[0].name, first.name);
+  assert.equal((await readOptions(picksPath)).items[0].name, pickup.name);
+  assert.equal((await readOptions(tripsPath.replace("&view=options", ""))).items[0].name, "Lookup database");
+  assert.equal((await readOptions(`${firstPath}/pickups`)).items[0].name, "Điểm đón trong DB");
+
+  for (const path of [tripsPath, picksPath]) {
+    check(await request(path), 401, "UNAUTHENTICATED");
+    for (const role of ["Customer", "Leader", "HRMgr"]) check(await request(path, {}, actors.get(role)), 403, "FORBIDDEN");
+    check(await request(path, {}, actors.get("Customer"), { role: "Admin" }), 403, "FORBIDDEN");
+    check(await request(path, {}, { ...manager, auth_version: manager.auth_version - 1 }), 401, "UNAUTHENTICATED");
+  }
+  check(await request("/api/trips?view=options"), 422, "INVALID_INPUT");
+  check(await request(`/api/trips/${first.trip_id}/pickups?view=options`), 422, "INVALID_INPUT");
+
+  await setRedisUnavailable(true);
+  assert.equal((await readOptions(tripsPath)).items[0].name, "Lookup database");
+  assert.equal((await readOptions(picksPath)).items[0].name, "Điểm đón trong DB");
+  await setRedisUnavailable(false);
+  await change(firstPath, "PATCH", { name: "Lookup edited" });
+  await change(`${firstPath}/pickups/${pickup.pickup_id}`, "PATCH", { name: "Điểm đón đã sửa" });
+  assert.equal((await readOptions(tripsPath)).items[0].name, "Lookup edited");
+  assert.equal((await readOptions(picksPath, admin)).items[0].name, "Điểm đón đã sửa");
+  assert.equal((await readOptions(otherPicksPath)).items[0].name, other.name);
+
+  await change(`/api/admin/promotions/trips/${first.trip_id}`, "PATCH", { base_price: "570000" });
+  assert.equal((await readOptions(tripsPath)).items[0].base_price, "570000");
+  await change(`${firstPath}/pickups/${pickup.pickup_id}`, "DELETE");
+  await change(firstPath, "DELETE");
+  assert.equal((await readOptions(picksPath)).items[0].is_active, false);
+  assert.equal((await readOptions(tripsPath)).items[0].is_active, false);
+  assert.equal((await readOptions(`/api/trips?q=Lookup&pageSize=1`)).items[0].trip_id, second.trip_id);
+  console.log("PASS: staff option cache isolates trip/pagination/public data, rejects unauthorized warm reads and refreshes on edits and retirement.");
+}
+
 try {
   for (const role of ["RouteMgr", "Admin", "Customer", "Leader", "HRMgr"]) {
     const user = await database.client.user.create({ data: { email: `${role}@http-catalog.example.test`,
@@ -194,8 +259,11 @@ try {
   check(await request("/api/staff/trips", {}, { ...manager, auth_version: 1 }), 200);
   console.log("PASS: malformed queries/IDs/body limits/provenance injection and Locked/revoked sessions honor existing error contracts.");
 
-  // Media fixtures are written directly, so exercise the database read for this case.
-  if (withRedis) await setRedisUnavailable(true);
+  if (withRedis) {
+    await verifyStaffOptionsCache(admin, { ...manager, auth_version: 1 });
+    // Media fixtures are written directly, so exercise the database read for this case.
+    await setRedisUnavailable(true);
+  }
   const hash = "a".repeat(64), mediaUrl = `https://abcdefghijklmnopqrst.supabase.co/storage/v1/object/public/gotrail-media/trips/assets/${hash}.jpg`;
   for (const placement of ["Schedule", "Highlight", "Hero", "Cover"]) {
     await database.client.tripMedia.create({ data: { trip_id: trip.trip_id, placement, sort_order: 0,

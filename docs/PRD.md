@@ -852,7 +852,9 @@ Checkpoint 19/10 đã tách PostgreSQL access cho Auth/account/audit và các po
 
 Quy ước mã nguồn: logic nghiệp vụ nằm trong `src/server/services/*` (booking, payment, departure; refund hoãn ngoài MVP), query ở `src/server/repositories/*`. Route handler kiểm biên HTTP/session rồi gọi service; service kiểm lại input/quyền. Thời gian lưu UTC, hiển thị theo `Asia/Ho_Chi_Minh`.
 
-`GET /api/trips` lưu trang danh mục công khai tối đa 60 giây trong Upstash Redis theo cơ sở dữ liệu, môi trường, bộ lọc và phân trang. Tạo, cập nhật hoặc khóa tuyến qua cổng vận hành làm mới cache sau khi giao dịch PostgreSQL hoàn tất. Mỗi lượt tải đọc giá gốc, cấu hình ưu đãi và chuyến đủ điều kiện từ PostgreSQL, kể cả khi trang danh mục được lấy từ Redis. Redis lỗi hoặc thiếu cấu hình thì tải danh mục trực tiếp từ PostgreSQL. API danh mục nội bộ, báo giá, giữ ghế, thanh toán và phân quyền đọc dữ liệu hiện hành.
+`GET /api/trips` lưu trang danh mục công khai tối đa 60 giây trong Upstash Redis theo cơ sở dữ liệu, môi trường, bộ lọc và phân trang. Tạo, cập nhật hoặc khóa tuyến qua cổng vận hành làm mới cache sau khi giao dịch PostgreSQL hoàn tất. Mỗi lượt tải đọc giá gốc, cấu hình ưu đãi và chuyến đủ điều kiện từ PostgreSQL, kể cả khi trang danh mục được lấy từ Redis. Redis lỗi hoặc thiếu cấu hình thì tải danh mục trực tiếp từ PostgreSQL.
+
+Cổng nội bộ dùng `view=options` ở `GET /api/staff/trips` và `GET /api/staff/trips/:id/pickups` để cache danh sách chọn trong 60 giây. RouteMgr và Admin được kiểm tra quyền hiện tại trước khi truy cập Redis. Khóa cache tách phần công khai, tùy chọn tuyến và tùy chọn điểm đón theo từng tuyến. Tạo, sửa hoặc khóa tuyến làm mới danh sách tuyến sau khi lưu. Tạo, sửa hoặc khóa điểm đón làm mới danh sách điểm đón của tuyến đó. Giá gốc và trạng thái hoạt động của tuyến được đọc lại từ PostgreSQL khi lấy tùy chọn từ cache. Bảng quản lý và các thao tác chọn ghế, lập hóa đơn, thanh toán tiếp tục đọc dữ liệu hiện hành.
 
 ## 11. API và màn hình chính
 
