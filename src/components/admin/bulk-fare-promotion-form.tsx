@@ -11,10 +11,10 @@ import { maxPromotionTrips } from "@/schemas/promotions";
 import { routeSalePrice } from "@/lib/route-sale-price";
 
 async function loadActiveTrips() {
-  const first = await fetchStaffTrips({ pageSize: 50 });
+  const first = await fetchStaffTrips({ pageSize: 50, view: "options" });
   const trips = [...first.items];
   for (let page = 2; page <= first.pagination.totalPages; page++) {
-    trips.push(...(await fetchStaffTrips({ page, pageSize: 50 })).items);
+    trips.push(...(await fetchStaffTrips({ page, pageSize: 50, view: "options" })).items);
   }
   return trips.filter(trip => trip.is_active);
 }

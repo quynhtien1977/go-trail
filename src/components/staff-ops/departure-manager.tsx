@@ -33,10 +33,10 @@ const PAGE_SIZE = 10;
 const closedStatuses: DepartureStatus[] = ["Ended", "Cancelled", "Rescheduled"];
 
 async function fetchAllStaffTrips(): Promise<TripSummaryDto[]> {
-  const first = await fetchStaffTrips({ page: 1, pageSize: 50 });
+  const first = await fetchStaffTrips({ page: 1, pageSize: 50, view: "options" });
   if (first.pagination.totalPages <= 1) return first.items;
   const rest = await Promise.all(
-    Array.from({ length: first.pagination.totalPages - 1 }, (_, i) => fetchStaffTrips({ page: i + 2, pageSize: 50 })),
+    Array.from({ length: first.pagination.totalPages - 1 }, (_, i) => fetchStaffTrips({ page: i + 2, pageSize: 50, view: "options" })),
   );
   return [first, ...rest].flatMap((page) => page.items);
 }
@@ -411,7 +411,7 @@ function DepartureFormDrawer({ initialTripId, activeTrips, actorRole, departure,
   const tripId = departure ? departure.trip_id : selectedTripId;
   const [pickupPage, setPickupPage] = useState(1);
   const pickups = useResource(scheduleLocked ? null : `form-pickups:${tripId}:${pickupPage}`,
-    () => fetchStaffPickupsPage(tripId, { page: pickupPage, pageSize: PAGE_SIZE }));
+    () => fetchStaffPickupsPage(tripId, { page: pickupPage, pageSize: PAGE_SIZE, view: "options" }));
   const [departureDate, setDepartureDate] = useState(departure ? toVietnamLocalInput(departure.departure_date) : "");
   const [deadline, setDeadline] = useState(departure ? toVietnamLocalInput(departure.booking_deadline) : "");
   const [minPassengers, setMinPassengers] = useState(String(departure?.min_passengers ?? 10));

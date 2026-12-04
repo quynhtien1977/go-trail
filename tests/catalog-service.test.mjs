@@ -67,6 +67,49 @@ test("public and managed lists filter/paginate deterministically without leaking
   assert.equal((await listPublicTrips(db, { q: "%" })).pagination.totalItems, 0);
 });
 
+test("staff catalog option pages reuse warm data only after checking the current actor", async () => {
+  const trip = await createTrip(db, manager, input);
+  const pickup = await createPickup(db, manager, trip.trip_id, { name: "Điểm đón A", address: "Tây Ninh" });
+  const options = { view: "options", pageSize: "1" };
+  const memory = () => {
+    const store = { page: undefined, reads: 0, async read() {
+      store.reads++;
+      return { page: store.page, async write(value) { store.page = value; } };
+    } };
+    return store;
+  };
+  const tripCache = memory(), pickupCache = memory();
+  assert.equal((await listManagedTrips(db, admin, options, tripCache)).items[0].trip_id, trip.trip_id);
+  assert.equal((await listManagedPickups(db, manager, trip.trip_id, options, pickupCache)).items[0].pickup_id, pickup.pickup_id);
+  assert.ok(tripCache.page && pickupCache.page);
+
+  const readTrips = actor => listManagedTrips(db, actor, options, tripCache);
+  const readPickups = actor => listManagedPickups(db, actor, trip.trip_id, options, pickupCache);
+  for (const read of [readTrips, readPickups]) {
+    await assert.rejects(read(null), { code: "UNAUTHENTICATED" });
+    for (const actor of others) await assert.rejects(read(actor), { code: "FORBIDDEN" });
+    await assert.rejects(read({ ...others[0], role: "Admin" }), { code: "FORBIDDEN" });
+  }
+  assert.deepEqual([tripCache.reads, pickupCache.reads], [1, 1]);
+
+  await patchTripPromotion(db, admin, trip.trip_id, { base_price: "550000" });
+  assert.equal(tripCache.page.items[0].base_price, "500000");
+  assert.equal((await readTrips(manager)).items[0].base_price, "550000");
+  assert.equal((await readPickups(admin)).items[0].name, "Điểm đón A");
+  await listManagedTrips(db, admin, {}, tripCache);
+  await listManagedPickups(db, admin, trip.trip_id, {}, pickupCache);
+  assert.deepEqual([tripCache.reads, pickupCache.reads], [2, 2], "management views read from PostgreSQL");
+
+  await db.user.update({ where: { user_id: manager.user_id }, data: { status: "Locked", auth_version: { increment: 1 } } });
+  for (const read of [readTrips, readPickups]) await assert.rejects(read(manager), { code: "UNAUTHENTICATED" });
+  assert.deepEqual([tripCache.reads, pickupCache.reads], [2, 2]);
+
+  await assert.rejects(listManagedTrips(db, admin, options, { async read() {
+    await db.user.update({ where: { user_id: admin.user_id }, data: { auth_version: { increment: 1 } } });
+    return tripCache.read();
+  } }), { code: "UNAUTHENTICATED" });
+});
+
 test("city filter matches literal city names rather than interpreting LIKE wildcards", async () => {
   await createTrip(db, manager, { ...input, city: "City_Name" });
   assert.equal((await listPublicTrips(db, { city: "city_name" })).pagination.totalItems, 1);
