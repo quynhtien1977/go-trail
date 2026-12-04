@@ -144,7 +144,9 @@ export class ScanDebouncer {
     this.last = { code, at: now };
     return true;
   }
-  reset() { this.last = null; }
+  refreshSighting(code: string, now: number) {
+    if (this.last?.code === code) this.last.at = now;
+  }
 }
 
 export type Tone = "success" | "warning" | "danger" | "neutral";

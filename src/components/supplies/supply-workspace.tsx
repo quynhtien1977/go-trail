@@ -9,7 +9,7 @@ import { supplyReadScope, supplyRoleCapabilities } from "@/lib/supply-ui";
 import { InventoryCatalog } from "./inventory-catalog";
 import { DepartureSuppliesPanel } from "./departure-supplies-panel";
 
-export function SupplyWorkspace({ portal = "staff" }: { portal?: "staff" | "leader" }) {
+export function SupplyWorkspace({ portal = "staff", initialDeparture }: { portal?: "staff" | "leader"; initialDeparture?: string }) {
   const { data, status } = useSession();
   const scope = supplyReadScope(portal, status, data?.user);
   if (status === "loading") return <p role="status" className="py-6 text-sm text-[#5C636A]">Đang tải vật tư…</p>;
@@ -17,10 +17,10 @@ export function SupplyWorkspace({ portal = "staff" }: { portal?: "staff" | "lead
     <h1 className="text-xl font-bold">{status === "unauthenticated" ? "Đăng nhập để xem vật tư" : "Tài khoản này không có quyền xem vật tư"}</h1>
     {status === "unauthenticated" && <Link href={`/staff/login?callbackUrl=/${portal}/supplies`} className="text-sm font-semibold underline">Đăng nhập nội bộ</Link>}
   </div>;
-  return <SupplyWorkspaceView key={scope} portal={portal} role={data?.user.role} />;
+  return <SupplyWorkspaceView key={scope} portal={portal} role={data?.user.role} initialDeparture={initialDeparture} />;
 }
 
-function SupplyWorkspaceView({ portal, role }: { portal: "staff" | "leader"; role?: string }) {
+function SupplyWorkspaceView({ portal, role, initialDeparture }: { portal: "staff" | "leader"; role?: string; initialDeparture?: string }) {
   const capability = supplyRoleCapabilities(role);
   const manage = portal === "staff" && capability.canManageCatalog;
   const [tab, setTab] = useState("catalog");
@@ -37,6 +37,6 @@ function SupplyWorkspaceView({ portal, role }: { portal: "staff" | "leader"; rol
       </TabsList>
       <TabsContent value="catalog"><InventoryCatalog /></TabsContent>
       <TabsContent value="departures"><DepartureSuppliesPanel portal={portal} canEdit /></TabsContent>
-    </Tabs> : <DepartureSuppliesPanel portal={portal} canEdit={false} />}
+    </Tabs> : <DepartureSuppliesPanel key={initialDeparture} portal={portal} canEdit={false} initialDeparture={initialDeparture} />}
   </div>;
 }

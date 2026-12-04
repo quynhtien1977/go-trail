@@ -37,7 +37,7 @@ export function ManifestView({ departureId }: { departureId: number }) {
 
   if (!data) {
     return (
-      <LeaderShell topBar={topBar} scanHref={scanHref}>
+      <LeaderShell topBar={topBar} departureId={departureId}>
         {state.phase === "error" ? <ManifestError code={state.code} status={state.status} onRetry={reload} /> : <LoadingBlock label="Đang tải danh sách khách…" />}
       </LeaderShell>
     );
@@ -58,7 +58,7 @@ export function ManifestView({ departureId }: { departureId: number }) {
   );
 
   return (
-    <LeaderShell topBar={topBar} scanHref={scanHref} footer={footer}>
+    <LeaderShell topBar={topBar} departureId={departureId} footer={footer}>
       <div className="space-y-4 lg:grid lg:grid-cols-[320px_minmax(0,1fr)] lg:items-start lg:gap-6 lg:space-y-0">
         <aside className="space-y-4 lg:sticky lg:top-20">
           <SummaryTiles summary={data.summary} />
