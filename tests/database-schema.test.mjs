@@ -3,6 +3,8 @@ import { before, after, test } from "node:test";
 import { readdir, readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 
+const campaignTables = ["promotion_campaigns", "promotion_campaign_trips", "invoice_promotion_campaigns"];
+
 let db;
 before(async () => {
   db = await PGlite.create();
@@ -22,10 +24,16 @@ before(async () => {
 });
 after(async () => { await db?.close(); });
 
-test("creates 22 business tables including trip media with RLS; rate counters stay outside PostgreSQL", async () => {
+test("creates the expected business tables with RLS and keeps rate counters outside PostgreSQL", async () => {
   const { rows } = await db.query("SELECT relname, relrowsecurity FROM pg_class JOIN pg_namespace n ON n.oid = relnamespace WHERE n.nspname = 'public' AND relkind = 'r' AND relname <> '_prisma_migrations'");
-  assert.equal(rows.length, 22);
+  assert.equal(rows.length, 32);
   assert.ok(rows.some(row => row.relname === "trip_media"));
+  assert.ok(rows.some(row => row.relname === "stock_receipts"));
+  assert.ok(rows.some(row => row.relname === "stock_receipt_lines"));
+  assert.ok(rows.some(row => row.relname === "suppliers"));
+  assert.ok(rows.some(row => row.relname === "vouchers"));
+  assert.ok(rows.some(row => row.relname === "voucher_trips"));
+  for (const table of campaignTables) assert.ok(rows.some(row => row.relname === table), `missing ${table}`);
   assert.ok(!rows.some((row) => row.relname === "auth_rate_limits"));
   assert.ok(rows.every((row) => row.relrowsecurity));
 });
@@ -44,11 +52,47 @@ test("keeps money as scale-zero numeric and timestamps timezone-aware", async ()
   assert.equal(timestamps[0]?.data_type, "timestamp with time zone");
 });
 
+test("payment cleanup removes only the unused reason and preserves recorded transfers", async () => {
+  const sql = await readFile(new URL("../prisma/migrations/20261201000200_remove_payment_review_reason/migration.sql", import.meta.url), "utf8");
+  const existing = await PGlite.create();
+  try {
+    await existing.exec(`CREATE TABLE payments (amount numeric(14,0), raw_payload text, review_reason text);
+      INSERT INTO payments VALUES (450000, 'original payload', 'voucher_unavailable');`);
+    await assert.rejects(existing.exec(sql), /payments\.review_reason contains historical data/);
+    await existing.exec("ROLLBACK");
+    assert.equal((await existing.query("SELECT review_reason FROM payments")).rows[0].review_reason, "voucher_unavailable");
+    await existing.exec("UPDATE payments SET review_reason = NULL");
+    await existing.exec(sql);
+    assert.deepEqual((await existing.query("SELECT * FROM payments")).rows, [{ amount: "450000", raw_payload: "original payload" }]);
+  } finally {
+    await existing.close();
+  }
+  const columns = await db.query("SELECT column_name FROM information_schema.columns WHERE table_name = 'payments'");
+  assert.ok(!columns.rows.some(row => row.column_name === "review_reason"));
+  assert.ok(columns.rows.some(row => row.column_name === "voucher_unavailable"));
+  await assert.rejects(db.query(`INSERT INTO payments (amount, transaction_id, reference_code, status, raw_payload, voucher_unavailable)
+    VALUES (450000, 'invalid-voucher-flag', 'ref', 'Success', '{}', TRUE)`), { code: "23514" });
+});
+
 test("Supabase API roles cannot read user accounts or insert invoices", async () => {
   for (const role of ["anon", "authenticated", "service_role"]) {
     const { rows } = await db.query("SELECT has_table_privilege($1, 'public.users', 'SELECT') AS read, has_table_privilege($1, 'public.invoices', 'INSERT') AS write", [role]);
     assert.equal(rows[0].read, false);
     assert.equal(rows[0].write, false);
+  }
+});
+
+test("Supabase API roles cannot read or change stock receipt or promotion tables and sequences", async () => {
+  for (const role of ["anon", "authenticated", "service_role"]) {
+    for (const table of ["stock_receipts", "stock_receipt_lines", "suppliers", "vouchers", "voucher_trips", ...campaignTables]) {
+      const { rows: [grants] } = await db.query("SELECT has_table_privilege($1, $2, 'SELECT,INSERT,UPDATE,DELETE') AS accessible", [role, `public.${table}`]);
+      assert.equal(grants.accessible, false);
+    }
+    for (const sequence of ["stock_receipts_receipt_id_seq", "stock_receipt_lines_line_id_seq", "suppliers_supplier_id_seq",
+      "vouchers_voucher_id_seq", "promotion_campaigns_campaign_id_seq"]) {
+      const { rows: [grants] } = await db.query("SELECT has_sequence_privilege($1, $2, 'USAGE,SELECT,UPDATE') AS accessible", [role, `public.${sequence}`]);
+      assert.equal(grants.accessible, false);
+    }
   }
 });
 

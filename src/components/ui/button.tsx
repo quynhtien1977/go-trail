@@ -10,6 +10,7 @@ const buttonVariants = cva(
       variant: {
         default: "bg-primary text-primary-foreground hover:bg-primary/90",
         brand: "bg-[#febb02] hover:bg-[#e5a800] text-zinc-950 font-bold shadow-sm hover:shadow",
+        backoffice: "backoffice-primary focus-visible:ring-[#2458A6]/40",
         primary: "bg-[#febb02] hover:bg-[#e5a800] text-zinc-950 font-bold shadow-sm hover:shadow",
         forest: "bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-sm",
         outline:

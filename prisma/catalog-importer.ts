@@ -65,14 +65,14 @@ export async function importCatalogRows(query: CatalogQuery, entries: CatalogEnt
     }
     const t = entry.trip;
     const values = [t.name, t.city, t.district, t.location_name, t.difficulty_level, t.length_km,
-      t.peak_height_m, t.base_price, t.description, t.schedule_content, entry.source_url, new Date(entry.fetched_at)];
+      t.peak_height_m, t.base_price, t.description, t.schedule_content, entry.source_url, new Date(entry.fetched_at), t.tags];
     const [trip] = demo
       ? await query<TripRow>(`UPDATE trips SET name=$1, city=$2, district=$3, location_name=$4,
           difficulty_level=$5, length_km=$6, peak_height_m=$7, base_price=$8, description=$9,
-          schedule_content=$10, source_url=$11, source_fetched_at=$12 WHERE trip_id=$13 RETURNING trip_id`, [...values, demo.trip_id])
+          schedule_content=$10, source_url=$11, source_fetched_at=$12, tags=$13::text[] WHERE trip_id=$14 RETURNING trip_id`, [...values, demo.trip_id])
       : await query<TripRow>(`INSERT INTO trips(name, city, district, location_name, difficulty_level,
-          length_km, peak_height_m, base_price, description, schedule_content, source_url, source_fetched_at)
-          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING trip_id`, values);
+          length_km, peak_height_m, base_price, description, schedule_content, source_url, source_fetched_at, tags)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::text[]) RETURNING trip_id`, values);
     if (demo) {
       counts.replaced_demo_trips++;
       await query("UPDATE departures SET is_demo=true WHERE trip_id=$1", [trip.trip_id]);

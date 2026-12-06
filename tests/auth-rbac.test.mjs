@@ -4,6 +4,7 @@ import { hash, compare } from "bcryptjs";
 import { createTestDatabase } from "./helpers/test-database.mjs";
 import { mockRedisRest } from "./helpers/test-redis.mjs";
 import { registerCustomer, authenticateCredentials, updateAccountAccess } from "../src/server/services/accounts.ts";
+import * as accounts from "../src/server/services/accounts.ts";
 import { requireActor, canAccessRouteGroup } from "../src/server/auth/authorization.ts";
 import { readCustomerInvoice, listLeaderDepartures } from "../src/server/services/account-data.ts";
 import { consumeRateLimit } from "../src/server/auth/rate-limit.ts";
@@ -46,10 +47,34 @@ test("public registration creates only Customer and stores a bcrypt hash, never 
   assert.notEqual(saved.password_hash, password);
 });
 
+test("a Customer edits their name and phone through their own profile without changing account access", async () => {
+  const customer = await db.user.findUniqueOrThrow({ where: { email: "customer@example.test" } });
+  const identity = actor(customer.user_id, "Customer");
+  const input = { full_name: "  Khách Đi Trekking  ", phone: "+84901234568" };
+  await assert.rejects(() => accounts.updateCustomerProfile(db, identity, { ...input, role: "Admin" }), { code: "INVALID_INPUT" });
+  await assert.rejects(() => accounts.updateCustomerProfile(db, { ...identity, auth_version: 1 }, input), { code: "UNAUTHENTICATED" });
+  const saved = await accounts.updateCustomerProfile(db, identity, input);
+  assert.equal(saved.full_name, "Khách Đi Trekking");
+  assert.equal(saved.phone, "+84901234568");
+  assert.equal(saved.email, customer.email);
+  assert.equal(saved.role, "Customer");
+  assert.equal("password_hash" in saved, false);
+  const after = await db.user.findUniqueOrThrow({ where: { user_id: customer.user_id } });
+  assert.equal(after.auth_version, customer.auth_version);
+  assert.equal(after.password_hash, customer.password_hash);
+  assert.equal(after.full_name, saved.full_name);
+});
+
 test("registration rejects role/status injection without creating an account", async () => {
   await assert.rejects(registerCustomer(db, { ...registration, role: "Admin" }), { code: "INVALID_INPUT" });
   await assert.rejects(registerCustomer(db, { ...registration, status: "Active" }), { code: "INVALID_INPUT" });
   assert.equal(await db.user.count({ where: { email: registration.email } }), 0);
+});
+
+test("public registration accepts six characters and rejects a shorter password", async () => {
+  await assert.rejects(registerCustomer(db, { ...registration, password: "abc12" }), { code: "INVALID_INPUT" });
+  const user = await registerCustomer(db, { ...registration, password: "abc123" });
+  assert.equal(user.role, "Customer");
 });
 
 test("email identity is trimmed and case normalized; duplicate registration has a generic error", async () => {

@@ -1,8 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { CatalogNavigationList } from "@/components/catalog/catalog-navigation-list";
+import { useCatalogNavigation } from "@/components/catalog/use-catalog-navigation";
 
 export function Footer() {
+  const catalog = useCatalogNavigation(true, 12);
   return (
     <>
       {/* =========================================================================
@@ -85,13 +88,6 @@ export function Footer() {
                   >
                     <img src="/ref/i-zalo.svg" alt="Zalo" className="w-4 h-4" />
                   </a>
-                  <a
-                    href="#"
-                    title="Strava"
-                    className="w-16 h-8 rounded-full bg-neutral-800 flex items-center justify-center hover:bg-[#FEBB02] hover:text-black transition-colors"
-                  >
-                    <img src="/ref/i-strava.svg" alt="Strava" className="h-4 w-auto" />
-                  </a>
                 </div>
               </div>
             </div>
@@ -108,8 +104,8 @@ export function Footer() {
                     </Link>
                   </li>
                   <li>
-                    <a href="#cong-tac-vien" className="hover:text-[#FEBB02] transition-colors">
-                      Cộng tác viên
+                    <a href="mailto:quynhtien123123@gmail.com" className="hover:text-[#FEBB02] transition-colors">
+                      Liên hệ
                     </a>
                   </li>
                 </ul>
@@ -120,85 +116,21 @@ export function Footer() {
                 <h4 className="font-extrabold text-white text-sm">Chính sách đặt chỗ</h4>
                 <ul className="space-y-2">
                   <li>
-                    <a href="#" className="hover:text-[#FEBB02] transition-colors">
-                      Chính sách bảo mật
-                    </a>
-                  </li>
-                  <li>
-                    <a href="#" className="hover:text-[#FEBB02] transition-colors">
-                      Điều kiện sử dụng Website
-                    </a>
-                  </li>
-                  <li>
-                    <a href="#" className="hover:text-[#FEBB02] transition-colors">
-                      Chính sách hoàn hủy
-                    </a>
-                  </li>
-                </ul>
-              </div>
-
-              {/* Miền Nam */}
-              <div className="space-y-3">
-                <h4 className="font-extrabold text-white text-sm">Trail miền Nam</h4>
-                <ul className="space-y-2">
-                  <li>
-                    <Link href="/trips/pal-sol" className="hover:text-[#FEBB02] transition-colors">
-                      Trail Bus – Pal Sol
+                    <Link href="/#booking-policy" className="hover:text-[#FEBB02] transition-colors">
+                      Chính sách vé
                     </Link>
                   </li>
                   <li>
-                    <Link href="/trips/ba-den" className="hover:text-[#FEBB02] transition-colors">
-                      Trail Bus – Bà Đen
-                    </Link>
-                  </li>
-                  <li>
-                    <Link href="/trips/2" className="hover:text-[#FEBB02] transition-colors">
-                      Trail Bus – Chứa Chan
-                    </Link>
-                  </li>
-                  <li>
-                    <Link href="/trips/nui-dinh" className="hover:text-[#FEBB02] transition-colors">
-                      Trail Bus – Núi Dinh
-                    </Link>
-                  </li>
-                  <li>
-                    <Link href="/trips/thi-vai" className="hover:text-[#FEBB02] transition-colors">
-                      Trail Bus – Thị Vải
+                    <Link href="/#faq" className="hover:text-[#FEBB02] transition-colors">
+                      Câu hỏi thường gặp
                     </Link>
                   </li>
                 </ul>
               </div>
 
-              {/* Miền Bắc */}
-              <div className="space-y-3">
-                <h4 className="font-extrabold text-white text-sm">Trail miền Bắc</h4>
-                <ul className="space-y-2">
-                  <li>
-                    <Link href="/trips/suoi-cua-tu" className="hover:text-[#FEBB02] transition-colors">
-                      Trail Bus – Suối Cửa Tử
-                    </Link>
-                  </li>
-                  <li>
-                    <Link href="/trips/tam-dao" className="hover:text-[#FEBB02] transition-colors">
-                      Trail Bus – Tam Đảo
-                    </Link>
-                  </li>
-                  <li>
-                    <Link href="/trips/ba-vi" className="hover:text-[#FEBB02] transition-colors">
-                      Trail Bus – Ba Vì
-                    </Link>
-                  </li>
-                  <li>
-                    <Link href="/trips/ham-lon" className="hover:text-[#FEBB02] transition-colors">
-                      Trail Bus – Hàm Lợn
-                    </Link>
-                  </li>
-                  <li>
-                    <Link href="/trips/cuc-phuong" className="hover:text-[#FEBB02] transition-colors">
-                      Trail Bus – Cúc Phương
-                    </Link>
-                  </li>
-                </ul>
+              <div className="col-span-2 space-y-3" aria-label="Các tuyến ở chân trang">
+                <h4 className="font-extrabold text-white text-sm">Các tuyến trekking</h4>
+                <CatalogNavigationList catalog={catalog} columns />
               </div>
             </div>
           </div>
@@ -226,10 +158,7 @@ export function Footer() {
         </div>
       </footer>
 
-      {/* =========================================================================
-          NÚT NỔI ZALO & MESSENGER (BOTTOM 92px VÀ 20px, RIGHT 20px, 60x60)
-          ========================================================================= */}
-      <div className="fixed z-50 right-5 bottom-[92px] w-[50px] md:w-[60px] h-[50px] md:h-[60px] transition-transform hover:scale-110">
+      <div className="fixed right-5 bottom-[76px] z-50 hidden size-12 transition-transform hover:scale-105 lg:block">
         <a
           href="https://zalo.me/0972699242"
           target="_blank"
@@ -241,15 +170,15 @@ export function Footer() {
         </a>
       </div>
 
-      <div className="fixed z-50 right-5 bottom-5 w-[50px] md:w-[60px] h-[50px] md:h-[60px] transition-transform hover:scale-110">
+      <div className="fixed right-5 bottom-5 z-50 hidden size-12 transition-transform hover:scale-105 lg:block">
         <a
           href="https://www.facebook.com/tienan.nguyen.33821/"
           target="_blank"
           rel="noopener noreferrer"
-          title="Tư vấn qua Facebook Messenger"
+          title="Liên hệ qua Facebook"
           className="block w-full h-full drop-shadow-xl"
         >
-          <img src="/ref/ist-messenger.svg" alt="Messenger" className="w-full h-full" />
+          <img src="/ref/ist-messenger.svg" alt="Facebook" className="w-full h-full" />
         </a>
       </div>
     </>

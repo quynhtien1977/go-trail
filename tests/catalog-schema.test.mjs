@@ -28,6 +28,17 @@ test("catalog refuses markup/control characters, ownership/source injection and 
   assert.equal(createTripSchema.safeParse({ ...trip, description: "Lịch trình\nNgày 1\nNgày 2" }).success, true);
 });
 
+test("catalog metadata allows optional tags and a nullable difficulty on the five-level scale", () => {
+  assert.deepEqual(updateTripSchema.parse({ tags: ["  Đi bộ  ", "Đạp xe"], difficulty_level: "1" }),
+    { tags: ["Đi bộ", "Đạp xe"], difficulty_level: "1" });
+  assert.deepEqual(updateTripSchema.parse({ tags: [], difficulty_level: null }), { tags: [], difficulty_level: null });
+  for (const changes of [{ difficulty_level: "0" }, { difficulty_level: "6" }, { difficulty_level: 3 },
+    { tags: ["Trekking", "trekking "] }, { tags: [" "] }, { tags: ["<b>Đạp xe</b>"] },
+    { tags: Array.from({ length: 7 }, (_, i) => `Nhãn ${i}`) }, { tags: ["a".repeat(61)] }, { tags: null }]) {
+    assert.equal(updateTripSchema.safeParse(changes).success, false);
+  }
+});
+
 test("pickup input cannot move ownership or accept source-only fields", () => {
   assert.deepEqual(createPickupSchema.parse({ name: "  Điểm đón  ", address: "Địa chỉ tham khảo" }),
     { name: "Điểm đón", address: "Địa chỉ tham khảo" });

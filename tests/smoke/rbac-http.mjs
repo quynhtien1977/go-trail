@@ -7,6 +7,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { encode } from "next-auth/jwt";
 import ts from "typescript";
 import { createTestDatabase } from "../helpers/test-database.mjs";
+import { fareBreakdownSchema } from "../../src/schemas/fare.ts";
 
 // A04: exercise actual production handlers, not a mocked authorization layer.
 // Never load .env, log cookies/provider diagnostics or connect to a remote DB/Redis.
@@ -14,6 +15,9 @@ const roles = ["Customer", "Leader", "RouteMgr", "HRMgr", "Admin"];
 const database = await createTestDatabase({ beforeMigration: "20261021000000_five_roles" });
 const db = database.client;
 const secret = randomBytes(32).toString("hex");
+// Fixture webhook key; never inherit a real SEPAY_API_KEY from the environment.
+const sepayKey = randomBytes(24).toString("hex");
+const cronKey = randomBytes(32).toString("hex");
 const actors = new Map();
 let child, startupError = false, sequence = 0, requests = 0, stage = "matrix";
 const next = () => ++sequence;
@@ -33,7 +37,11 @@ async function apiFiles(dir) {
 async function assertRouteCoverage(endpoints) {
   const expected = endpoints.map(e => `${e.method} ${e.route}`);
   expected.push("GET auth/[...nextauth]", "POST auth/[...nextauth]", "POST auth/register",
-    "GET trips", "GET trips/[id]", "GET trips/[id]/pickups", "GET trips/[id]/departures", "GET departures/[id]/seats");
+    "GET trips", "GET trips/[id]", "GET trips/[id]/pickups", "GET trips/[id]/departures", "GET departures/[id]/seats",
+    "GET departures/[id]/pickups",
+    // P01: machine-to-machine, authenticated by SEPAY_API_KEY instead of a session role.
+    // No role may drive it, which the P01 block below asserts for all five roles.
+    "POST webhooks/sepay", "POST cron/expire-invoices", "POST cron/auto-close-departures");
   const actual = [];
   for (const file of await apiFiles("src/app/api")) {
     const source = ts.createSourceFile(file, await readFile(file, "utf8"), ts.ScriptTarget.Latest, true);
@@ -48,7 +56,8 @@ async function assertRouteCoverage(endpoints) {
       }
     }
   }
-  assert.deepEqual(actual.sort(), expected.sort(), "Every API method needs an explicit public/role policy and HTTP coverage; review new endpoints against A03.");
+  // A method can have several actions with distinct role policies in the matrix.
+  assert.deepEqual(actual.sort(), [...new Set(expected)].sort(), "Every API method needs an explicit public/role policy and HTTP coverage; review new endpoints against A03.");
 }
 
 const lease = createServer();
@@ -57,7 +66,7 @@ await once(lease, "listening");
 const port = lease.address().port;
 await new Promise(resolve => lease.close(resolve));
 const base = `http://127.0.0.1:${port}`, origin = `https://localhost:${port}`;
-async function request(endpoint, actor, { claims = {}, originHeader = origin, body = endpoint.body?.(), extraHeaders } = {}) {
+async function sendRequest(endpoint, actor, { claims = {}, originHeader = origin, body = endpoint.body?.(), extraHeaders } = {}) {
   const headers = new Headers(extraHeaders);
   if (actor) {
     const token = await encode({ secret, maxAge: 8 * 60 * 60, token: { sub: String(actor.user_id), role: actor.role,
@@ -69,6 +78,10 @@ async function request(endpoint, actor, { claims = {}, originHeader = origin, bo
   const response = await fetch(base + endpoint.path, { method: endpoint.method, headers,
     body: body === undefined ? undefined : JSON.stringify(body), redirect: "manual", signal: AbortSignal.timeout(10000) });
   requests++;
+  return response;
+}
+async function request(endpoint, actor, options) {
+  const response = await sendRequest(endpoint, actor, options);
   assert.match(response.headers.get("content-type") ?? "", /application\/json/, `${endpoint.method} ${endpoint.route}: JSON required, never a login redirect`);
   assert.equal(response.headers.get("cache-control"), "private, no-store");
   return { status: response.status, body: await response.json(), retryAfter: response.headers.get("retry-after"), label: `${endpoint.method} ${endpoint.route}` };
@@ -84,11 +97,19 @@ function noSecrets(value) {
   }
 }
 
+function assertOptionalFare(value) {
+  if (Object.hasOwn(value, "fare_breakdown")) {
+    assert.equal(fareBreakdownSchema.parse(value.fare_breakdown).total_amount, value.total_amount);
+  }
+}
+
 function invoiceDto(value) {
   const { payment, ...summary } = value;
   noSecrets(summary);
   assert.deepEqual(Object.keys(value).sort(), ["invoice_id", "departure_id", "payment_code", "status", "total_amount", "expires_at", "created_at",
-    "responsible_name_snapshot", "responsible_role_snapshot", "customer_name", "departure", "tickets", "server_time", "payment"].sort());
+    "responsible_name_snapshot", "responsible_role_snapshot", "customer_name", "departure", "tickets", "server_time", "payment",
+    ...(Object.hasOwn(value, "fare_breakdown") ? ["fare_breakdown"] : [])].sort());
+  assertOptionalFare(value);
   assert.match(value.total_amount, /^(0|[1-9]\d*)$/);
   for (const key of ["created_at", "expires_at", "server_time"]) assert.equal(new Date(value[key]).toISOString(), value[key]);
   if (payment.status !== "Ready") {
@@ -113,8 +134,8 @@ async function startServer(bank = {}) {
   child = spawn(process.execPath, ["--import", "./tests/helpers/preload-redis.mjs", "node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", String(port)], {
     env: { ...process.env, VERCEL: "", NODE_ENV: "production", DATABASE_URL: database.connectionString,
       DIRECT_URL: database.connectionString, AUTH_SECRET: secret, NEXTAUTH_URL: origin,
-      UPSTASH_REDIS_REST_URL: "", UPSTASH_REDIS_REST_TOKEN: "", GO_TRAIL_MOCK_REDIS: "1",
-      BOOKING_RATE_LIMIT_NAMESPACE: "go-trail:booking:http-test", BANK_ID: "", BANK_ACCOUNT_NUMBER: "", BANK_ACCOUNT_NAME: "", ...bank },
+      UPSTASH_REDIS_REST_URL: "", UPSTASH_REDIS_REST_TOKEN: "", GO_TRAIL_MOCK_REDIS: "1", SEPAY_API_KEY: sepayKey,
+      CRON_SECRET: cronKey, BOOKING_RATE_LIMIT_NAMESPACE: "go-trail:booking:http-test", BANK_ID: "", BANK_ACCOUNT_NUMBER: "", BANK_ACCOUNT_NAME: "", ...bank },
     stdio: ["ignore", "pipe", "pipe", "ipc"], windowsHide: true,
   });
   child.stdout.resume(); child.stderr.resume();
@@ -188,9 +209,52 @@ try {
     for (const [method, body] of Object.entries(methods)) endpoints.push({ route, path, allowed, method, body,
       success: method === "POST" ? 201 : 200 });
   }
+  route("staff/dashboard", "/api/staff/dashboard?from_date=2030-01-01&to_date=2030-01-31", ["RouteMgr", "HRMgr", "Admin"], { GET: undefined });
   route("account/me", "/api/account/me", roles, { GET: undefined });
+  route("account/me", "/api/account/me", ["Customer"], { PATCH: () => ({ full_name: "Khách thử nghiệm", phone: "0900000025" }) });
+  route("staff/departures", "/api/staff/departures", ["RouteMgr", "HRMgr", "Admin"], { GET: undefined });
   route("invoices/[id]", `/api/invoices/${invoice.invoice_id}`, ["Customer", "Admin"], { GET: undefined });
   route("leader/departures", "/api/leader/departures", ["Leader", "Admin"], { GET: undefined });
+  await db.systemSetting.upsert({ where: { setting_key: "LEADER_RATIO" }, create: { setting_key: "LEADER_RATIO", setting_value: "15", description: "Fixture" }, update: {} });
+  route("admin/users", "/api/admin/users", ["Admin"], { GET: undefined, POST: () => ({
+    role: "RouteMgr", full_name: "Điều hành nội bộ", email: `employee-${next()}@rbac.example.test`,
+    phone: "0900000047", password: "isolated internal account password",
+  }) });
+  const removalTarget = await db.user.create({ data: { email: "managed-hr@rbac.example.test", full_name: "Nhân sự nội bộ",
+    phone: "0900000048", role: "HRMgr", password_hash: "fixture" }, select: { user_id: true } });
+  route("admin/users/[id]", `/api/admin/users/${removalTarget.user_id}`, ["Admin"], {
+    PATCH: () => ({ full_name: "Nhân sự đã cập nhật" }), DELETE: undefined,
+  });
+  route("admin/settings", "/api/admin/settings", ["Admin"], { GET: undefined });
+  route("admin/settings/[key]", "/api/admin/settings/LEADER_RATIO", ["Admin"], { PATCH: () => ({ setting_value: "15" }) });
+  route("admin/audit", "/api/admin/audit", ["Admin"], { GET: undefined });
+  const voucherTerms = { code: "RBAC-VOUCHER", kind: "fixed", value: "50000", minimum: "0",
+    usage_limit: 10, starts_at: null, ends_at: null, paused: false };
+  const voucher = await db.voucher.create({ data: voucherTerms });
+  route("admin/vouchers", "/api/admin/vouchers", ["Admin"], {
+    GET: undefined, POST: () => ({ ...voucherTerms, code: "RBAC-CREATED", trip_ids: [] }),
+  });
+  route("admin/vouchers/[id]", `/api/admin/vouchers/${voucher.voucher_id}`, ["Admin"], {
+    GET: undefined, PATCH: () => ({ paused: true }),
+  });
+  route("admin/promotions/trips/[id]", `/api/admin/promotions/trips/${trip.trip_id}`, ["Admin"], {
+    GET: undefined, PATCH: () => ({ fare_tiers: [{ min_seats: 2, percent: 5 }] }),
+  });
+  route("admin/promotions/trips", "/api/admin/promotions/trips", ["Admin"], {
+    POST: () => ({ kind: "group", trip_ids: [trip.trip_id, otherTrip.trip_id], fare_tiers: [{ min_seats: 2, percent: 8 }],
+      fare_tier_window: { starts_at: "2030-01-01T00:00:00Z", ends_at: "2030-02-01T00:00:00Z" } }),
+  });
+  endpoints.at(-1).success = 200;
+  const campaign = await db.promotionCampaign.create({ data: { kind: "group", name: "RBAC promotion", policy: { sale: null, tiers: [{ min_seats: 2, percent: 5 }] } } });
+  route("admin/promotions/detail", `/api/admin/promotions/detail?source=voucher&type=voucher&tab=trips&id=${voucher.voucher_id}`, ["Admin"], { GET: undefined });
+  route("admin/promotions/campaigns/[id]", `/api/admin/promotions/campaigns/${campaign.campaign_id}`, ["Admin"], {
+    PATCH: () => ({ kind: "group", name: "Edited RBAC promotion", trip_ids: [otherTrip.trip_id], fare_tiers: [{ min_seats: 2, percent: 6 }],
+      fare_tier_window: { starts_at: "2030-02-01T00:00:00Z", ends_at: "2030-03-01T00:00:00Z" } }),
+  });
+  route("departures/[id]/quote", `/api/departures/${departures[1].departure_id}/quote`, ["Customer", "Admin"], {
+    POST: () => ({ seat_count: 1 }),
+  });
+  endpoints.at(-1).success = 200;
   route("admin/users/[id]/access", `/api/admin/users/${actors.get("OtherCustomer").user_id}/access`, ["Admin"], { PATCH: () => ({ status: "Active" }) });
   route("staff/trips", "/api/staff/trips", ["RouteMgr", "Admin"], { GET: undefined, POST: () => ({ ...tripInput, name: `Created trail ${next()}` }) });
   route("staff/trips/[id]", `/api/staff/trips/${trip.trip_id}`, ["RouteMgr", "Admin"], { GET: undefined, PATCH: () => ({ name: `Edited trail ${next()}` }), DELETE: undefined });
@@ -244,6 +308,18 @@ try {
     license_class: "D", license_expiry: "2036-12-31" }) });
   route("staff/personnel/[id]", `/api/staff/personnel/${personnel.staff_id}`, ["HRMgr", "Admin"], {
     GET: undefined, PATCH: () => ({ phone: "0907654321" }), DELETE: undefined });
+  // C03: a RouteMgr only reaches the customers of invoices they are responsible for, so the directory needs one.
+  const directoryInvoice = await db.invoice.create({ data: { customer_id: actors.get("OtherCustomer").user_id,
+    departure_id: departures[1].departure_id, payment_code: "RBAC-DIRECTORY", total_amount: "500000",
+    expires_at: new Date("2030-01-01"), responsible_user_id: actors.get("RouteMgr").user_id,
+    responsible_name_snapshot: "RouteMgr fixture", responsible_role_snapshot: "RouteMgr" } });
+  route("staff/customers", "/api/staff/customers", ["RouteMgr", "Admin"], { GET: undefined });
+  route("staff/invoices", "/api/staff/invoices", ["RouteMgr", "Admin"], { GET: undefined });
+  route("staff/invoices/[id]", `/api/staff/invoices/${directoryInvoice.invoice_id}`, ["RouteMgr", "Admin"], { GET: undefined });
+  route("staff/tickets", "/api/staff/tickets", ["RouteMgr", "Admin"], { GET: undefined });
+  route("staff/customers/[id]", `/api/staff/customers/${actors.get("OtherCustomer").user_id}`, ["RouteMgr", "Admin"], { GET: undefined });
+  route("account/bookings", "/api/account/bookings", ["Customer", "Admin"], { GET: undefined });
+  route("account/tickets", "/api/account/tickets", ["Customer", "Admin"], { GET: undefined });
   let bookingSeatId, bookingPickupId;
   route("departures/[id]/holds", "/api/departures/2147483647/holds", ["Customer", "Admin"], { POST: () => ({
     idempotency_key: `rbac-booking-key-${next()}`, seats: [{ dep_seat_id: bookingSeatId, dep_pickup_id: bookingPickupId,
@@ -260,9 +336,115 @@ try {
     bookingSeatId = seat.dep_seat_id; bookingPickupId = sale.pickups[0].dep_pickup_id;
     holdEndpoint.path = `/api/departures/${sale.departure_id}/holds`;
   };
-  assert.equal(endpoints.length, 38);
+  // L01: a Paid/Valid ticket on the Confirmed departure the Leader is assigned to. Its owner is a dedicated
+  // account outside `actors`, so the Customer-facing blocks below keep their exact ticket and booking lists.
+  const boardingOwner = await db.user.create({ data: { email: "boarding@rbac.example.test", password_hash: "unused",
+    full_name: "Boarding owner", phone: "0901234567", role: "Customer" } });
+  const boardingInvoice = await db.invoice.create({ data: { customer_id: boardingOwner.user_id, departure_id: departures[3].departure_id,
+    payment_code: "RBAC-BOARDING", status: "Paid", total_amount: "500000", expires_at: new Date("2030-01-01") } });
+  const boardingVehicle = await db.departureVehicle.findFirstOrThrow({ where: { departure_id: departures[3].departure_id } });
+  const boardingSeat = await db.departureSeat.create({ data: { dep_vehicle_id: boardingVehicle.dep_vehicle_id, seat_id: otherSeat.seat_id,
+    status: "Sold", invoice_id: boardingInvoice.invoice_id } });
+  const boardingPickup = await db.departurePickup.create({ data: { departure_id: departures[3].departure_id, pickup_id: pickup.pickup_id,
+    pickup_time: new Date("2030-01-02") } });
+  const boardingTicket = await db.invoiceDetail.create({ data: { invoice_id: boardingInvoice.invoice_id, dep_seat_id: boardingSeat.dep_seat_id,
+    dep_pickup_id: boardingPickup.dep_pickup_id, passenger_name: "Boarding passenger", passenger_phone: "0901234567",
+    emergency_contact: "Fixture contact", health_declaration: true, unit_price: "500000", status: "Valid", ticket_code: "TK0000000000000000B0A2" } });
+  route("leader/departures/[id]/manifest", `/api/leader/departures/${departures[3].departure_id}/manifest`, ["Leader", "Admin"], { GET: undefined });
+  // A scan is idempotent, so both allowed roles succeed: the first checks in, the second reports AlreadyCheckedIn.
+  route("checkin", "/api/checkin", ["Leader", "Admin"], { POST: () => ({ action: "CheckIn",
+    departure_id: departures[3].departure_id, ticket_code: boardingTicket.ticket_code }) });
+  endpoints.at(-1).success = 200;
+  // L02: ending is idempotent, so the already Ended departure answers both allowed roles with 200.
+  route("leader/departures/[id]/end", `/api/leader/departures/${departures[5].departure_id}/end`, ["Leader", "Admin"], { POST: () => ({}) });
+  endpoints.at(-1).success = 200;
+  // I02: supply catalog and stock receipt.
+  const fixtureItem = await db.supplyItem.create({
+    data: { name: "Vật tư mẫu RBAC", category: "Gear", unit: "hộp", unit_price: "100", is_active: true },
+  });
+  route("staff/supplies", "/api/staff/supplies", ["HRMgr", "Admin"], { GET: undefined });
+  route("staff/supplies", "/api/staff/supplies", ["HRMgr", "Admin"], { POST: () => ({ name: `Vật tư ${next()}`, category: "Gear", unit: "hộp" }) });
+  route("staff/supplies/import", "/api/staff/supplies/import", ["HRMgr", "Admin"], {
+    POST: () => ({ rows: [{ name: `Vật tư Excel ${next()}`, category: "Gear", unit: "hộp", unit_price: "15000" }] }),
+  });
+  route("staff/supplies/export", "/api/staff/supplies/export", ["HRMgr", "Admin"], {
+    POST: () => ({ ids: [fixtureItem.item_id] }),
+  });
+  endpoints.at(-1).success = 200;
+  route("staff/supplies/[id]", `/api/staff/supplies/${fixtureItem.item_id}`, ["HRMgr", "Admin"], { GET: undefined });
+  route("staff/supplies/[id]", `/api/staff/supplies/${fixtureItem.item_id}`, ["HRMgr", "Admin"], { PATCH: () => ({ low_stock_threshold: 3 }) });
+  const unusedItem = await db.supplyItem.create({ data: { name: "Vật tư chưa dùng RBAC", category: "Gear", unit: "bộ", is_active: false } });
+  route("staff/supplies/[id]", `/api/staff/supplies/${unusedItem.item_id}`, ["HRMgr", "Admin"], { DELETE: undefined });
+  route("staff/supplies/suppliers", "/api/staff/supplies/suppliers", ["HRMgr", "Admin"], { GET: undefined,
+    POST: () => ({ name: `Nhà cung cấp ${next()}` }) });
+  const unusedSupplier = await db.supplier.create({ data: { name: "Nhà cung cấp chưa dùng RBAC" } });
+  route("staff/supplies/suppliers/[id]", `/api/staff/supplies/suppliers/${unusedSupplier.supplier_id}`, ["HRMgr", "Admin"], { DELETE: undefined });
+  await db.supplyTransaction.create({ data: { item_id: fixtureItem.item_id, quantity: 20, txn_type: "Receive",
+    created_by_user_id: actors.get("HRMgr").user_id, idempotency_key: "receipt-stock-legacy-rbac" } });
+  const receiptPath = "/api/staff/supplies/receipts";
+  const receiptFields = number => ({ supplier_name: "Kho fixture", supplier_tax_id: "RBAC-123",
+    invoice_number: String(number), invoice_date: "2026-01-01", adjustment: "0", invoice_total: "300",
+    lines: [{ item_id: fixtureItem.item_id, quantity: 3, unit_cost: "100" }] });
+  function receiptFixture(number, status) {
+    const { lines, ...fields } = receiptFields(number);
+    return db.stockReceipt.create({ data: { ...fields, invoice_date: new Date("2026-01-01"), author_id: actors.get("HRMgr").user_id,
+      supplier_key: "tax:rbac-123", invoice_key: String(number), idempotency_key: `receipt-seeded-${number}`, status,
+      lines: { create: lines.map(line => ({ ...line, item_name: fixtureItem.name, unit: fixtureItem.unit })) } } });
+  }
+  const draftReceipt = await receiptFixture(1, "Draft");
+  const pendingReceipt = await receiptFixture(2, "Pending");
+  const returnReceipt = await receiptFixture(3, "Pending");
+  const editReceipt = await receiptFixture(4, "Draft");
+  const deleteReceipt = await receiptFixture(5, "Draft");
+  route("staff/supplies/receipts", receiptPath, ["HRMgr", "Admin"], { GET: undefined });
+  route("staff/supplies/receipts", receiptPath, ["HRMgr"], {
+    POST: () => ({ ...receiptFields(`new-${next()}`), idempotency_key: `receipt-created-rbac-${next()}` }),
+  });
+  route("staff/supplies/receipts/[id]", `${receiptPath}/${draftReceipt.receipt_id}`, ["HRMgr", "Admin"], { GET: undefined });
+  route("staff/supplies/receipts/[id]", `${receiptPath}/${editReceipt.receipt_id}`, ["HRMgr"], {
+    PATCH: () => ({ ...receiptFields(4), note: "Đã rà hóa đơn", version: 0 }),
+  });
+  route("staff/supplies/receipts/[id]", `${receiptPath}/${deleteReceipt.receipt_id}`, ["HRMgr"], { DELETE: undefined });
+  route("staff/supplies/receipts/[id]", `${receiptPath}/${draftReceipt.receipt_id}`, ["HRMgr"], { POST: () => ({ action: "submit", version: 0 }) });
+  endpoints.at(-1).success = 200;
+  route("staff/supplies/receipts/[id]", `${receiptPath}/${pendingReceipt.receipt_id}`, ["Admin"], { POST: () => ({ action: "approve", version: 0 }) });
+  endpoints.at(-1).success = 200;
+  route("staff/supplies/receipts/[id]", `${receiptPath}/${returnReceipt.receipt_id}`, ["Admin"], {
+    POST: () => ({ action: "return", version: 0, reason: "Bổ sung chứng từ" }),
+  });
+  endpoints.at(-1).success = 200;
+  const supplyPath = `/api/staff/departures/${departures[3].departure_id}/supplies`;
+  route("staff/departures/[id]/supplies", supplyPath, ["Leader", "RouteMgr", "HRMgr", "Admin"], { GET: undefined });
+  for (const operation of ["issue", "return"]) {
+    route(`staff/departures/[id]/supplies/${operation}`, `${supplyPath}/${operation}`, ["HRMgr", "Admin"], {
+      POST: () => ({ item_id: fixtureItem.item_id, recipient_staff_id: staff.staff_id, quantity: 1,
+        idempotency_key: `supply-movement-rbac-${next()}`, note: "Trip supplies" }),
+    });
+  }
+  // P03: Admin payment reconciliation (read-only).
+  const paymentFixture = await db.payment.create({
+    data: {
+      invoice_id: invoice.invoice_id,
+      amount: "500000",
+      transaction_id: "RBAC-PAYMENT-1",
+      reference_code: "REF-RBAC-1",
+      status: "NeedsReview",
+      raw_payload: "{}",
+    },
+  });
+  route("admin/reports/revenue", "/api/admin/reports/revenue?from_date=2026-11-01&to_date=2026-11-30", ["Admin"], { GET: undefined });
+  route("admin/reports/revenue/quarterly", "/api/admin/reports/revenue/quarterly?year=2026", ["Admin"], { GET: undefined });
+  route("admin/reports/finance", "/api/admin/reports/finance", ["Admin"], { GET: undefined });
+  const endedDeparture = departures.find(departure => departure.status === "Ended");
+  route("admin/departure-costs", `/api/admin/departure-costs?departure_id=${endedDeparture.departure_id}`, ["Admin"], {
+    GET: undefined,
+    POST: () => ({ departure_id: endedDeparture.departure_id, cost_type: "Fuel", amount: "95000",
+      description: "Nhiên liệu", idempotency_key: `cost-rbac-receipt-${next()}` }),
+  });
+  route("admin/payments", "/api/admin/payments", ["Admin"], { GET: undefined });
+  route("admin/payments/[id]", `/api/admin/payments/${paymentFixture.payment_id}`, ["Admin"], { GET: undefined });
   await assertRouteCoverage(endpoints);
-  console.log("PASS: explicit A03 policies cover all 38 protected API methods; new/unclassified API methods fail this gate.");
+  console.log(`PASS: explicit A03 policies cover all ${endpoints.length} protected API methods; new/unclassified API methods fail this gate.`);
 
   await startServer();
   const deniedSnapshot = async () => {
@@ -270,13 +452,28 @@ try {
       db.pickupPoint.findMany({ orderBy: { pickup_id: "asc" } }), db.vehicle.findMany({ orderBy: { vehicle_id: "asc" } }),
       db.vehicleSeat.findMany({ orderBy: { seat_id: "asc" } }), db.vehicleMaintenance.findMany({ orderBy: { maintenance_id: "asc" } }),
       db.departure.findMany({ orderBy: { departure_id: "asc" } }), db.departurePickup.findMany({ orderBy: { dep_pickup_id: "asc" } }),
+      db.departureCost.findMany({ orderBy: { cost_id: "asc" } }), db.supplyTransaction.findMany({ orderBy: { txn_id: "asc" } }),
+      db.stockReceipt.findMany({ orderBy: { receipt_id: "asc" } }), db.stockReceiptLine.findMany({ orderBy: { line_id: "asc" } }),
+      db.supplyItem.findMany({ orderBy: { item_id: "asc" } }), db.supplier.findMany({ orderBy: { supplier_id: "asc" } }),
       db.departureVehicle.findMany({ orderBy: { dep_vehicle_id: "asc" } }), db.departureStaff.findMany({ orderBy: { dep_staff_id: "asc" } }),
       db.departureSeat.findMany({ orderBy: { dep_seat_id: "asc" } }),
       db.auditLog.findMany({ orderBy: { log_id: "asc" } }), db.invoice.findMany({ orderBy: { invoice_id: "asc" } }),
       db.invoiceDetail.findMany({ orderBy: { detail_id: "asc" } }),
+      db.payment.findMany({ orderBy: { payment_id: "asc" } }), db.refund.findMany({ orderBy: { refund_id: "asc" } }),
+      db.voucher.findMany({ orderBy: { voucher_id: "asc" } }),
       db.user.findMany({ orderBy: { user_id: "asc" }, select: { user_id: true, role: true, status: true, auth_version: true } })]);
     return createHash("sha256").update(JSON.stringify(rows)).digest("hex");
   };
+  const cronEndpoints = ["expire-invoices", "auto-close-departures"].map(name =>
+    ({ method: "POST", route: `cron/${name}`, path: `/api/cron/${name}` }));
+  const beforeCronDenial = await deniedSnapshot();
+  for (const endpoint of cronEndpoints) {
+    expect(await request(endpoint), 401, "UNAUTHENTICATED");
+    expect(await request(endpoint, undefined, { extraHeaders: { authorization: "Bearer wrong-secret" } }), 401, "UNAUTHENTICATED");
+    for (const role of roles) expect(await request(endpoint, actors.get(role)), 401, "UNAUTHENTICATED");
+  }
+  assert.equal(await deniedSnapshot(), beforeCronDenial, "sessions and wrong cron secrets must not change business rows");
+  console.log("PASS: cron endpoints reject anonymous requests, wrong secrets, and every authenticated role without writes.");
   for (const endpoint of endpoints) {
     const before = await deniedSnapshot();
     expect(await request(endpoint), 401, "UNAUTHENTICATED");
@@ -296,6 +493,45 @@ try {
     }
   }
   console.log("PASS: every allowed role executes each permitted method successfully; DTOs omit credentials/session versions and expose receiving-bank fields only in the authorized invoice payment contract.");
+  const beforeDirectReceipt = await deniedSnapshot();
+  for (const role of ["Admin", "HRMgr"]) {
+    const result = await sendRequest({ route: "staff/supplies/receive", path: "/api/staff/supplies/receive", method: "POST",
+      body: () => ({ item_id: fixtureItem.item_id, quantity: 9, idempotency_key: "retired-direct-warehouse-receive" }) }, actors.get(role));
+    assert.ok([404, 405].includes(result.status));
+    await result.arrayBuffer();
+  }
+  assert.equal(await deniedSnapshot(), beforeDirectReceipt);
+  console.log("PASS: direct receipt endpoint cannot bypass approval for either Admin or HRMgr.");
+
+  const revenueRead = endpoints.find(e => e.route === "admin/reports/revenue");
+  for (const fromDate of ["0000-01-01", "0001-01-01"]) {
+    const path = `/api/admin/reports/revenue?from_date=${fromDate}&to_date=2020-01-01`;
+    expect(await request({ ...revenueRead, path }, actors.get("Admin")), 422, "INVALID_INPUT");
+  }
+  console.log("PASS: Q01 rejects unsupported Vietnam-day boundaries as invalid input over HTTP.");
+
+  const dashboardRead = endpoints.find(e => e.route === "staff/dashboard");
+  for (const fromDate of ["0000-01-01", "0001-01-01"]) {
+    const path = `/api/staff/dashboard?from_date=${fromDate}&to_date=2020-01-01`;
+    for (const role of ["RouteMgr", "HRMgr", "Admin"]) {
+      expect(await request({ ...dashboardRead, path }, actors.get(role)), 422, "INVALID_INPUT");
+    }
+  }
+  console.log("PASS: Q02 rejects unsupported Vietnam-day boundaries over HTTP for all allowed roles.");
+
+  const unconfiguredStock = await db.supplyItem.create({ data: { name: "Q02 empty stock fixture", category: "Drink", unit: "bottle" } });
+  for (const role of ["HRMgr", "Admin"]) {
+    const result = await request(dashboardRead, actors.get(role));
+    expect(result, 200);
+    const alert = result.body.data.warehouse_low_stock_now.items.find(item => item.item_id === unconfiguredStock.item_id);
+    assert.equal(alert?.on_hand, 0);
+    assert.equal(alert.low_stock_threshold, null);
+  }
+  const routeDashboard = await request(dashboardRead, actors.get("RouteMgr"));
+  expect(routeDashboard, 200);
+  assert.ok(!("warehouse_low_stock_now" in routeDashboard.body.data) && !("revenue" in routeDashboard.body.data));
+  assert.equal((await db.supplyItem.findUniqueOrThrow({ where: { item_id: unconfiguredStock.item_id } })).low_stock_threshold, null);
+  console.log("PASS: Q02 exposes unconfigured empty stock to HR/Admin without changing its threshold or leaking warehouse data to RouteMgr.");
 
   const assignmentRead = endpoints.find(e => e.route === "staff/departures/[id]/assignments");
   expect(await request(assignmentRead, actors.get("OtherLeader")), 403, "FORBIDDEN");
@@ -304,6 +540,26 @@ try {
   expect(await request(assignmentRead, actors.get("RouteMgr")), 403, "FORBIDDEN");
   await db.departure.update({ where: { departure_id: departures[3].departure_id }, data: { invoice_owner_user_id: actors.get("RouteMgr").user_id } });
   console.log("PASS: assignment reads enforce RouteMgr ownership and assigned Leader operational-state scope.");
+
+  const supplyRead = endpoints.find(e => e.route === "staff/departures/[id]/supplies" && e.method === "GET");
+  for (const index of [0, 1, 2, 6, 7]) {
+    expect(await request({ ...supplyRead, path: `/api/staff/departures/${departures[index].departure_id}/supplies` }, actors.get("Leader")), 404, "NOT_FOUND");
+  }
+  for (const index of [3, 4, 5]) {
+    expect(await request({ ...supplyRead, path: `/api/staff/departures/${departures[index].departure_id}/supplies` }, actors.get("Leader")), 200);
+  }
+  expect(await request(supplyRead, actors.get("OtherLeader")), 404, "NOT_FOUND");
+  await db.staff.update({ where: { staff_id: staff.staff_id }, data: { status: "Inactive" } });
+  try {
+    expect(await request(supplyRead, actors.get("Leader")), 404, "NOT_FOUND");
+  } finally {
+    await db.staff.update({ where: { staff_id: staff.staff_id }, data: { status: "Active" } });
+  }
+  const supplyIssue = endpoints.find(e => e.route === "staff/departures/[id]/supplies/issue");
+  const supplyCount = await db.supplyTransaction.count();
+  expect(await request({ ...supplyIssue, path: `/api/staff/departures/${departures[5].departure_id}/supplies/issue` }, actors.get("HRMgr")), 409, "RESOURCE_CONFLICT");
+  assert.equal(await db.supplyTransaction.count(), supplyCount);
+  console.log("PASS: I03 HTTP scopes Leader reads and rejects new supplies on an ended departure.");
 
   // K01: use the real O03/O04 HTTP flow before exercising its public read contract.
   const saleDate = "2033-01-02T02:00:00.000Z", saleDeadline = "2033-01-01T02:00:00.000Z";
@@ -338,7 +594,8 @@ try {
   for (const actor of [undefined, ...roles.map(role => actors.get(role))]) {
     const result = await request(publicMap, actor);
     expect(result, 200); noSecrets(result.body.data);
-    assert.deepEqual(Object.keys(result.body.data).sort(), ["departure_id", "vehicles"]);
+    assert.deepEqual(Object.keys(result.body.data).sort(), ["booking_seat_limit", "departure_id", "vehicles"]);
+    assert.ok(Number.isInteger(result.body.data.booking_seat_limit) && result.body.data.booking_seat_limit > 0);
     assert.equal(result.body.data.departure_id, saleId);
     assert.equal(result.body.data.vehicles.length, 1);
     const bus = result.body.data.vehicles[0];
@@ -370,10 +627,33 @@ try {
   }
   console.log("PASS: K01 public seat map follows O03/O04 sale setup, returns only safe seat fields to guests/all roles, hides unavailable departures and never mutates holds.");
 
+  // Checkout consumes departure pickup IDs directly from the public HTTP contract, never from staff APIs.
+  const pickupRead = { method: "GET", route: "departures/[id]/pickups", path: `/api/departures/${saleId}/pickups` };
+  const beforePickupRead = await deniedSnapshot();
+  let publicPickups;
+  for (const actor of [undefined, ...roles.map(role => actors.get(role))]) {
+    const result = await request(pickupRead, actor);
+    expect(result, 200); noSecrets(result.body.data);
+    assert.deepEqual(Object.keys(result.body.data).sort(), ["departure_id", "pickups"]);
+    assert.equal(result.body.data.departure_id, saleId); assert.equal(result.body.data.pickups.length, 1);
+    for (const item of result.body.data.pickups) assert.deepEqual(Object.keys(item).sort(),
+      ["dep_pickup_id", "pickup_id", "name", "address", "pickup_time"].sort());
+    publicPickups = result.body.data;
+  }
+  expect(await request({ ...pickupRead, path: "/api/departures/2147483647/pickups" }), 404, "NOT_FOUND");
+  for (const id of ["0", "01", "-1", "1.5", "2147483648", "bad"]) {
+    expect(await request({ ...pickupRead, path: `/api/departures/${id}/pickups` }), 422, "INVALID_INPUT");
+  }
+  await db.departure.update({ where: { departure_id: saleId }, data: { status: "Closed" } });
+  expect(await request(pickupRead), 404, "NOT_FOUND");
+  await db.departure.update({ where: { departure_id: saleId }, data: { status: "Open" } });
+  assert.equal(await deniedSnapshot(), beforePickupRead, "Public pickup reads cannot change invoices, seats, assignments or audits");
+  console.log("PASS: public departure pickup API is readable by guests/all roles, returns only assigned schedule fields and feeds real K02 holds without mutations.");
+
   // K02 extends the same real Draft -> assignment -> Open flow; only its unpaid stale holds may be reclaimed.
   await db.invoice.update({ where: { invoice_id: holdInvoice.invoice_id }, data: { expires_at: new Date(Date.now() - 1000) } });
   await db.departureSeat.update({ where: { dep_seat_id: saleSeats[1].dep_seat_id }, data: { locked_until: new Date(Date.now() - 1000) } });
-  const salePickup = await db.departurePickup.findFirstOrThrow({ where: { departure_id: saleId } });
+  const salePickup = publicPickups.pickups[0];
   const bookingBody = { idempotency_key: "http-booking-key-0001", seats: saleSeats.slice(0, 2).map(seat => ({
     dep_seat_id: seat.dep_seat_id, dep_pickup_id: salePickup.dep_pickup_id, passenger_name: "Fixture passenger",
     passenger_phone: "0901234567", emergency_contact: "Fixture contact", health_declaration: true,
@@ -447,6 +727,264 @@ try {
   assert.equal(expiredRead.body.data.status, "Pending"); assert.deepEqual(expiredRead.body.data.payment, { status: "Expired" });
   assert.equal(await deniedSnapshot(), beforeExpiryRead, "Reading an expired Pending invoice must not release its seats or mutate status");
   console.log("PASS: K03 invoice/VietQR HTTP contract enforces owner/Admin, immutable employee snapshots, exact VND/UTC, no-store, safe configured/unconfigured states and read-only expiry.");
+
+  // C03: the customer directory and booking history over HTTP, with RouteMgr scoping and no PII beyond the contract.
+  const beforeDirectory = await deniedSnapshot();
+  const directoryList = { method: "GET", route: "staff/customers", path: "/api/staff/customers" };
+  const directoryRead = { method: "GET", route: "staff/customers/[id]", path: `/api/staff/customers/${actors.get("OtherCustomer").user_id}` };
+  const ownBookings = { method: "GET", route: "account/bookings", path: "/api/account/bookings" };
+  const summaryKeys = ["user_id", "full_name", "email", "phone", "status", "created_at", "invoice_count", "last_booking_at"].sort();
+  const historyKeys = ["invoice_id", "departure_id", "status", "total_amount", "created_at", "expires_at", "paid_at",
+    "responsible_name_snapshot", "responsible_role_snapshot", "trip_name", "departure_date", "tickets"].sort();
+  for (const actor of [actors.get("Admin"), actors.get("RouteMgr")]) {
+    const listed = await request(directoryList, actor);
+    expect(listed, 200); noSecrets(listed.body.data);
+    assert.deepEqual(Object.keys(listed.body.data).sort(), ["items", "pagination"]);
+    assert.deepEqual(Object.keys(listed.body.data.pagination).sort(), ["page", "pageSize", "totalItems", "totalPages"].sort());
+    assert.ok(listed.body.data.items.some(item => item.user_id === actors.get("OtherCustomer").user_id));
+    for (const item of listed.body.data.items) {
+      assert.deepEqual(Object.keys(item).sort(), summaryKeys);
+      assert.match(String(item.user_id), /^[1-9]\d*$/);
+    }
+    // Staff accounts are not customers and never appear in the directory.
+    for (const staffRole of ["Leader", "RouteMgr", "HRMgr", "Admin"]) {
+      assert.ok(!listed.body.data.items.some(item => item.user_id === actors.get(staffRole).user_id), `${staffRole} must not be listed as a customer`);
+    }
+  }
+  // Admin sees every customer; a RouteMgr only those tied to an invoice they are responsible for.
+  const adminList = await request(directoryList, actors.get("Admin"));
+  const managerList = await request(directoryList, actors.get("RouteMgr"));
+  assert.ok(adminList.body.data.pagination.totalItems >= managerList.body.data.pagination.totalItems);
+  for (const item of managerList.body.data.items) assert.ok(item.invoice_count >= 1, "a scoped directory never lists customers without a managed invoice");
+  for (const actor of [actors.get("Admin"), actors.get("RouteMgr")]) {
+    const detail = await request(directoryRead, actor);
+    expect(detail, 200); noSecrets(detail.body.data);
+    assert.deepEqual(Object.keys(detail.body.data).sort(), ["bookings", "customer"]);
+    assert.deepEqual(Object.keys(detail.body.data.customer).sort(), summaryKeys);
+    assert.ok(!JSON.stringify(detail.body.data).includes("ticket_code"), "C03 never returns ticket codes; P04 owns QR issuance");
+    for (const booking of detail.body.data.bookings) {
+      assert.deepEqual(Object.keys(booking).filter(key => key !== "fare_breakdown").sort(), historyKeys);
+      assertOptionalFare(booking);
+      assert.match(booking.total_amount, /^(0|[1-9]\d*)$/);
+      for (const key of ["created_at", "expires_at", "departure_date"]) assert.equal(new Date(booking[key]).toISOString(), booking[key]);
+      for (const ticket of booking.tickets) {
+        assert.deepEqual(Object.keys(ticket).sort(), ["detail_id", "seat_name", "passenger_name", "status", "check_in_status"].sort());
+      }
+    }
+  }
+  const scopedDetail = await request(directoryRead, actors.get("RouteMgr"));
+  assert.deepEqual(scopedDetail.body.data.bookings.map(booking => booking.invoice_id), [directoryInvoice.invoice_id]);
+  // Out-of-scope and non-customer ids are indistinguishable from missing ones.
+  expect(await request({ ...directoryRead, path: `/api/staff/customers/${actors.get("HRMgr").user_id}` }, actors.get("RouteMgr")), 404, "NOT_FOUND");
+  expect(await request({ ...directoryRead, path: "/api/staff/customers/2147483647" }, actors.get("Admin")), 404, "NOT_FOUND");
+  for (const id of ["0", "01", "-1", "1.5", "2147483648", "bad"]) {
+    expect(await request({ ...directoryRead, path: `/api/staff/customers/${id}` }, actors.get("Admin")), 422, "INVALID_INPUT");
+  }
+  for (const query of ["page=0", "pageSize=51", "status=Deleted", "q=", "unknown=1", "page=1&page=2"]) {
+    expect(await request({ ...directoryList, path: `/api/staff/customers?${query}` }, actors.get("Admin")), 422, "INVALID_INPUT");
+  }
+  // A Customer reads their own history only, and never another customer's invoices.
+  const own = await request(ownBookings, actors.get("Customer"));
+  expect(own, 200); noSecrets(own.body.data);
+  assert.deepEqual(Object.keys(own.body.data).sort(), ["bookings", "customer_id"]);
+  assert.equal(own.body.data.customer_id, actors.get("Customer").user_id);
+  assert.ok(!own.body.data.bookings.some(booking => booking.invoice_id === directoryInvoice.invoice_id));
+  assert.ok(!JSON.stringify(own.body.data).includes("ticket_code"));
+  for (const booking of own.body.data.bookings) {
+    assert.deepEqual(Object.keys(booking).filter(key => key !== "fare_breakdown").sort(), historyKeys);
+    assertOptionalFare(booking);
+  }
+  const otherOwn = await request(ownBookings, actors.get("OtherCustomer"));
+  expect(otherOwn, 200);
+  assert.equal(otherOwn.body.data.customer_id, actors.get("OtherCustomer").user_id);
+  // Own history is every invoice of that customer, regardless of which employee is responsible for it.
+  assert.ok(otherOwn.body.data.bookings.some(booking => booking.invoice_id === directoryInvoice.invoice_id));
+  assert.ok(otherOwn.body.data.bookings.some(booking => booking.invoice_id === paidInvoice.invoice_id));
+  assert.ok(!otherOwn.body.data.bookings.some(booking => booking.invoice_id === invoice.invoice_id),
+    "a customer's own history must never include another customer's invoice");
+  assert.equal(await deniedSnapshot(), beforeDirectory, "C03 reads cannot change accounts, invoices, tickets, seats or audits");
+  console.log("PASS: C03 customer directory and booking history enforce Admin/RouteMgr scoping, Customer-own history, allowlisted fields without credentials or ticket codes, and no mutations.");
+
+  // P01: the SePay webhook is machine-to-machine. A session must never substitute for the API key,
+  // and recording must not touch invoices, seats, tickets or audits — that is P02's job.
+  const webhook = { method: "POST", route: "webhooks/sepay", path: "/api/webhooks/sepay" };
+  const transfer = (overrides = {}) => ({ id: 70001, gateway: "Vietcombank", transactionDate: "2026-11-11 14:02:37",
+    accountNumber: "0123499999", code: "RBAC-OWN", content: "RBAC-OWN thanh toan", transferType: "in",
+    transferAmount: 500000, accumulated: 1, subAccount: null, referenceCode: "RBACREF1", description: "", ...overrides });
+  const businessSnapshot = async () => createHash("sha256").update(JSON.stringify(await Promise.all([
+    db.invoice.findMany({ orderBy: { invoice_id: "asc" } }), db.invoiceDetail.findMany({ orderBy: { detail_id: "asc" } }),
+    db.departureSeat.findMany({ orderBy: { dep_seat_id: "asc" } }), db.auditLog.findMany({ orderBy: { log_id: "asc" } }),
+    db.refund.findMany({ orderBy: { refund_id: "asc" } }),
+  ]))).digest("hex");
+
+  const beforeWebhook = await deniedSnapshot();
+  for (const header of [undefined, "", "Apikey", `Apikey ${sepayKey}x`, `Bearer ${sepayKey}`, sepayKey]) {
+    expect(await request(webhook, null, { body: transfer(), extraHeaders: header === undefined ? undefined : { authorization: header } }),
+      401, "UNAUTHENTICATED");
+  }
+  for (const role of [...roles, "OtherCustomer"]) {
+    // A valid session of any role, including Admin, is not a webhook credential.
+    expect(await request(webhook, actors.get(role), { body: transfer() }), 401, "UNAUTHENTICATED");
+  }
+  assert.equal(await deniedSnapshot(), beforeWebhook, "rejected webhook calls must not write anything, not even a payment row");
+
+  const keyed = { authorization: `Apikey ${sepayKey}` };
+  // This block checks transport, authentication and recording over real HTTP, not confirmation (P02 has its own
+  // unit and PostgreSQL race tests). RBAC-OWN has no tickets, so P02 always holds its transfers for review and the
+  // business rows below must stay unchanged. Assert that precondition instead of relying on it silently.
+  assert.equal(await db.invoiceDetail.count({ where: { invoice_id: invoice.invoice_id } }), 0,
+    "fixture precondition: RBAC-OWN has no tickets; give this block its own invoice before adding any");
+  const businessBefore = await businessSnapshot();
+  const outgoing = await request(webhook, null, { body: transfer({ id: 70002, transferType: "out" }), extraHeaders: keyed });
+  assert.equal(outgoing.status, 200); assert.deepEqual(outgoing.body, { success: true });
+  assert.equal(await db.payment.count({ where: { transaction_id: "70002" } }), 0, "outgoing transfers are ignored, not recorded");
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const ack = await request(webhook, null, { body: transfer(), extraHeaders: keyed });
+    assert.equal(ack.status, 200, "SePay must always get 200 once the transfer is recorded");
+    assert.deepEqual(ack.body, { success: true }, "the webhook answers SePay's own contract, not the { data } envelope");
+  }
+  const recorded = await db.payment.findMany({ where: { transaction_id: "70001" } });
+  assert.equal(recorded.length, 1, "retries of one transaction_id must leave exactly one row");
+  assert.equal(recorded[0].invoice_id, invoice.invoice_id, "the transfer attaches to the invoice named by payment_code");
+  assert.equal(recorded[0].amount.toFixed(0), "500000");
+  assert.equal(recorded[0].status, "NeedsReview", "an invoice without tickets is never confirmed (P02)");
+
+  const unmatched = await request(webhook, null, { body: transfer({ id: 70003, code: "NO-SUCH-CODE" }), extraHeaders: keyed });
+  assert.deepEqual(unmatched.body, { success: true });
+  assert.equal((await db.payment.findFirstOrThrow({ where: { transaction_id: "70003" } })).invoice_id, null);
+
+  // SePay forwards the code in the customer's letter case (Test mode, 16/11/2026); it must still find the invoice.
+  const lowercase = await request(webhook, null, { body: transfer({ id: 70005, code: "rbac-own" }), extraHeaders: keyed });
+  assert.deepEqual(lowercase.body, { success: true });
+  assert.equal((await db.payment.findFirstOrThrow({ where: { transaction_id: "70005" } })).invoice_id, invoice.invoice_id,
+    "a lowercase payment code must reach the same invoice as its uppercase form");
+
+  for (const bad of [{ transferAmount: -1 }, { transferAmount: 1.5 }, { transferType: "IN" }, { id: 0 }]) {
+    expect(await request(webhook, null, { body: transfer({ ...bad, id: bad.id ?? 70004 }), extraHeaders: keyed }), 422, "INVALID_INPUT");
+  }
+  assert.equal(await db.payment.count({ where: { transaction_id: "70004" } }), 0);
+  assert.equal(await businessSnapshot(), businessBefore,
+    "transfers held for review must not change invoices, tickets, seats, refunds or audits");
+  console.log("PASS: P01 SePay webhook rejects every session and wrong key, records only incoming transfers once per transaction_id, always answers SePay's contract, and transfers held for review never alter invoices, seats, tickets or audits.");
+
+  // C00: a real Paid/Valid/Sold fixture and direct HTTP mutations, including Admin.
+  const paidTicket = await db.invoiceDetail.create({ data: { invoice_id: paidInvoice.invoice_id,
+    dep_seat_id: saleSeats[2].dep_seat_id, dep_pickup_id: salePickup.dep_pickup_id,
+    passenger_name: "Policy fixture", passenger_phone: "0901234567", emergency_contact: "Fixture contact",
+    health_declaration: true, unit_price: "500000", status: "Valid", ticket_code: "C00-VALID-TICKET" } });
+  const beforePolicyAttempts = await deniedSnapshot();
+  const noCancel = { method: "PATCH", route: "staff/departures/[id]", path: `/api/staff/departures/${saleId}` };
+  for (const role of roles) {
+    const actor = actors.get(role), canOperate = ["RouteMgr", "Admin"].includes(role);
+    for (const status of ["Cancelled", "Rescheduled"]) {
+      expect(await request(noCancel, actor, { body: { status } }), canOperate ? 409 : 403,
+        canOperate ? "RESOURCE_CONFLICT" : "FORBIDDEN");
+    }
+    for (const body of [{ departure_date: "2033-01-03T02:00:00.000Z" },
+      { pickups: [{ pickup_id: operationsPickup.pickup_id, pickup_time: "2033-01-03T02:00:00.000Z" }] }]) {
+      expect(await request(noCancel, actor, { body }), canOperate ? 409 : 403,
+        canOperate ? "RESOURCE_CONFLICT" : "FORBIDDEN");
+    }
+  }
+  // Unsupported methods/routes have framework 404/405 responses rather than the application's JSON contract.
+  // Keep the strict JSON/no-store assertions above for every implemented endpoint.
+  const forbidden = [
+    ["PATCH", `/api/invoices/${paidInvoice.invoice_id}`, { status: "Cancelled" }],
+    ["DELETE", `/api/invoices/${paidInvoice.invoice_id}`],
+    ["POST", `/api/invoices/${paidInvoice.invoice_id}/cancel`],
+    ["POST", `/api/invoices/${paidInvoice.invoice_id}/refund`],
+    ["PATCH", `/api/tickets/${paidTicket.detail_id}`, { status: "Cancelled", departure_id: draft.departure_id }],
+    ["POST", `/api/tickets/${paidTicket.detail_id}/cancel`],
+    ["POST", `/api/refunds`, { invoice_id: paidInvoice.invoice_id, amount: "500000" }],
+    ["POST", `/api/admin/refunds`, { invoice_id: paidInvoice.invoice_id, amount: "500000" }],
+    ["DELETE", `/api/staff/departures/${saleId}`],
+    ["POST", `/api/staff/departures/${saleId}/cancel`],
+    ["POST", `/api/staff/departures/${saleId}/reschedule`, { departure_date: "2033-01-03T02:00:00.000Z" }],
+  ];
+  for (const role of roles) {
+    for (const [method, path, body] of forbidden) {
+      const result = await sendRequest({ method, path }, actors.get(role), { body });
+      assert.ok([403, 404, 405].includes(result.status), `${role} ${method} ${path}: must reject without a redirect`);
+      await result.arrayBuffer();
+    }
+  }
+  assert.equal(await deniedSnapshot(), beforePolicyAttempts,
+    "C00 forbidden requests cannot mutate Paid/Valid/Sold, Pending holds, departure schedules, payments, refunds or audits");
+  assert.equal((await db.invoice.findUniqueOrThrow({ where: { invoice_id: paidInvoice.invoice_id } })).status, "Paid");
+  assert.equal((await db.invoiceDetail.findUniqueOrThrow({ where: { detail_id: paidTicket.detail_id } })).status, "Valid");
+  const soldPolicySeat = await db.departureSeat.findUniqueOrThrow({ where: { dep_seat_id: saleSeats[2].dep_seat_id } });
+  assert.equal(soldPolicySeat.status, "Sold"); assert.equal(soldPolicySeat.locked_until, null);
+  assert.equal(await db.refund.count(), 0);
+  console.log("PASS: C00 all five roles, including Admin, cannot cancel/refund/reschedule through direct HTTP calls; Paid/Valid/Sold and all financial/history rows stay unchanged.");
+
+  // P04: "my tickets" over real HTTP. OtherCustomer now owns exactly one issued ticket (the C00 fixture above).
+  const ownTickets = (query = "") => ({ method: "GET", route: "account/tickets", path: `/api/account/tickets${query}` });
+  const ticketKeys = ["detail_id", "invoice_id", "invoice_status", "invoice_expires_at", "hold_expired", "status", "check_in_status", "ticket_code",
+    "trip_name", "departure_id", "departure_date", "passenger_name", "seat_name", "pickup", "unit_price", "responsible_name_snapshot"].sort();
+  const beforeTickets = await deniedSnapshot();
+  const owner = await request(ownTickets("?status=valid"), actors.get("OtherCustomer"));
+  expect(owner, 200); noSecrets(owner.body.data);
+  assert.deepEqual(owner.body.data.items.map(t => t.detail_id), [paidTicket.detail_id]);
+  assert.deepEqual(Object.keys(owner.body.data.items[0]).sort(), ticketKeys);
+  assert.equal(owner.body.data.items[0].ticket_code, "C00-VALID-TICKET", "the owner sees the issued code of a Paid/Valid ticket");
+  for (const leak of ["passenger_phone", "emergency_contact", "health_declaration", "customer_id", "responsible_user_id", "Fixture contact"]) {
+    assert.ok(!JSON.stringify(owner.body.data).includes(leak), `tickets must not expose ${leak}`);
+  }
+  const stranger = await request(ownTickets(), actors.get("Customer"));
+  expect(stranger, 200);
+  assert.ok(!stranger.body.data.items.some(t => t.detail_id === paidTicket.detail_id), "another customer's ticket is never listed");
+  assert.ok(!JSON.stringify(stranger.body.data).includes("C00-VALID-TICKET"), "nor its code");
+  assert.ok(stranger.body.data.items.every(t => t.ticket_code === null || (t.invoice_status === "Paid" && t.status === "Valid")));
+  // Admin may hold seats for itself (PRD 11, K02), so its list can be non-empty; it must still be only its own.
+  const adminTickets = await request(ownTickets("?pageSize=50"), actors.get("Admin"));
+  expect(adminTickets, 200);
+  const adminInvoiceIds = new Set((await db.invoice.findMany({ where: { customer_id: actors.get("Admin").user_id },
+    select: { invoice_id: true } })).map(row => row.invoice_id));
+  assert.ok(adminTickets.body.data.items.every(t => adminInvoiceIds.has(t.invoice_id)),
+    "Admin passes the Customer route but reads only tickets of its own invoices");
+  assert.ok(!adminTickets.body.data.items.some(t => t.detail_id === paidTicket.detail_id));
+  for (const query of ["?status=all", "?status=Valid", "?customer_id=1", "?pageSize=51", "?page=0", "?status=valid&status=pending"]) {
+    expect(await request(ownTickets(query), actors.get("OtherCustomer")), 422, "INVALID_INPUT");
+  }
+  assert.equal(await deniedSnapshot(), beforeTickets, "reading tickets cannot change any business or audit row");
+  console.log("PASS: P04 my tickets returns only the caller's tickets with an allowlisted contract, shows a code only for Paid/Valid, refuses malformed queries and never mutates.");
+
+  // L01: manifest and QR check-in over real HTTP. The matrix above already checked the boarding ticket in.
+  const manifestRead = endpoints.find(e => e.route === "leader/departures/[id]/manifest");
+  const checkinWrite = endpoints.find(e => e.route === "checkin");
+  const scanBody = (body) => ({ ...checkinWrite, body: () => body });
+  const beforeCheckin = await deniedSnapshot();
+  const crewManifest = await request(manifestRead, actors.get("Leader"));
+  expect(crewManifest, 200); noSecrets(crewManifest.body.data);
+  assert.deepEqual(Object.keys(crewManifest.body.data).sort(), ["crew", "departure", "passengers", "server_time", "summary"]);
+  assert.deepEqual(crewManifest.body.data.passengers.map(p => p.detail_id), [boardingTicket.detail_id]);
+  assert.deepEqual(crewManifest.body.data.summary, { total: 1, checked_in: 1, absent: 0, pending: 0 });
+  assert.doesNotMatch(JSON.stringify(crewManifest.body.data), /TK0000000000000000B0A2|ticket_code|RBAC-BOARDING|payment|email|health/,
+    "the manifest carries no QR code, payment, account or health data");
+  expect(await request(manifestRead, actors.get("OtherLeader")), 404, "NOT_FOUND");
+  expect(await request({ ...manifestRead, path: `/api/leader/departures/${departures[2].departure_id}/manifest` }, actors.get("Leader")), 404, "NOT_FOUND");
+  for (const id of ["0", "01", "-1", "2147483648", "bad"]) {
+    expect(await request({ ...manifestRead, path: `/api/leader/departures/${id}/manifest` }, actors.get("Leader")), 422, "INVALID_INPUT");
+  }
+  const rescan = await request(checkinWrite, actors.get("Leader"));
+  expect(rescan, 200);
+  assert.equal(rescan.body.data.result, "AlreadyCheckedIn"); assert.equal(rescan.body.data.changed, false);
+  const confirmed = departures[3].departure_id;
+  expect(await request(scanBody({ action: "CheckIn", departure_id: confirmed, ticket_code: "TK00000000000000000000" }), actors.get("Leader")),
+    404, "TICKET_NOT_FOUND");
+  expect(await request(scanBody({ action: "CheckIn", departure_id: departures[5].departure_id, ticket_code: boardingTicket.ticket_code }),
+    actors.get("Leader")), 409, "CHECKIN_CLOSED");
+  expect(await request(scanBody({ action: "CheckIn", departure_id: confirmed, ticket_code: boardingTicket.ticket_code }),
+    actors.get("OtherLeader")), 404, "NOT_FOUND");
+  expect(await request(scanBody({ action: "MarkAbsent", departure_id: confirmed, detail_id: boardingTicket.detail_id }),
+    actors.get("Leader")), 409, "ALREADY_CHECKED_IN");
+  for (const body of [{ action: "CheckIn", departure_id: confirmed }, { action: "CheckIn", departure_id: confirmed,
+    ticket_code: boardingTicket.ticket_code, check_in_status: "Absent" }, { action: "CheckIn", departure_id: confirmed, ticket_code: "x".repeat(1100) }]) {
+    expect(await request(scanBody(body), actors.get("Leader")), body.ticket_code?.length === 1100 ? 413 : 422, "INVALID_INPUT");
+  }
+  assert.equal(await deniedSnapshot(), beforeCheckin, "reads, repeated scans and rejected check-ins change nothing");
+  console.log("PASS: L01 manifest is scoped to the assigned Leader and Confirmed/Running/Ended, omits codes and money; check-in over HTTP is idempotent with distinct errors and no writes on rejection.");
 
   // K04: retries are budgeted too; rotating browser-supplied source headers cannot reset the account budget.
   const beforeQuota = await deniedSnapshot();
@@ -523,7 +1061,7 @@ try {
     expect(await request(startup, fresh), 200);
     expect(await request(startup, fresh, { claims: { authenticated_at: Math.floor(Date.now() / 1000) - 8 * 60 * 60 } }), 401, "UNAUTHENTICATED");
   }
-  console.log("PASS: Locked and revoked sessions fail all 38 methods for every role; fresh sessions work and absolute expiry remains enforced.");
+  console.log(`PASS: Locked and revoked sessions fail all ${endpoints.length} methods for every role; fresh sessions work and absolute expiry remains enforced.`);
   const oldAccountant = { user_id: legacy.user_id, role: "Accountant", auth_version: 4 };
   for (const endpoint of endpoints) expect(await request(endpoint, oldAccountant), 401, "UNAUTHENTICATED");
   const admin = { ...actors.get("Admin"), auth_version: 1 };
@@ -536,6 +1074,55 @@ try {
   expect(await request(startup, newCustomer), 200);
   expect(await request({ method: "GET", route: "staff/vehicles", path: "/api/staff/vehicles" }, newCustomer, { claims: { role: "Accountant" } }), 403, "FORBIDDEN");
   console.log(`PASS: actual Accountant migration and Admin unlock never revive pre-cutover sessions or retired privileges (${requests} HTTP checks).`);
+
+  stage = "Q03";
+  const cronTrip = await db.trip.create({ data: { ...tripInput, name: "Cron HTTP fixture" } });
+  const due = await db.departure.create({ data: { trip_id: cronTrip.trip_id, status: "Open", min_passengers: 1,
+    invoice_owner_user_id: admin.user_id, departure_date: new Date("2001-01-02T00:00:00Z"), booking_deadline: new Date("2001-01-01T00:00:00Z") } });
+  const stale = await db.invoice.create({ data: { customer_id: newCustomer.user_id, departure_id: due.departure_id,
+    payment_code: "CRON-HTTP-EXPIRED", total_amount: "500000", expires_at: new Date("2000-01-01T00:00:00Z") } });
+  for (const endpoint of cronEndpoints) {
+    const result = await request(endpoint, undefined, { originHeader: null, extraHeaders: { authorization: `Bearer ${cronKey}` } });
+    expect(result, 200);
+    assert.ok(Number.isInteger(result.body.data.processed) && result.body.data.processed >= 1);
+    assert.equal(typeof result.body.data.batch_full, "boolean");
+    expect(await request(endpoint, undefined, { originHeader: null, extraHeaders: { authorization: `Bearer ${cronKey}` } }), 200);
+  }
+  assert.equal((await db.invoice.findUniqueOrThrow({ where: { invoice_id: stale.invoice_id } })).status, "Expired");
+  assert.equal((await db.departure.findUniqueOrThrow({ where: { departure_id: due.departure_id } })).status, "Closed");
+  assert.equal(await db.auditLog.count({ where: { user_id: null, action: "DepartureStatusChanged", record_id: String(due.departure_id) } }), 1);
+  const audit = { method: "GET", route: "admin/audit", path: `/api/admin/audit?table_name=departures&record_id=${due.departure_id}` };
+  const systemAudit = await request(audit, admin);
+  expect(systemAudit, 200);
+  assert.equal(systemAudit.body.data.items.length, 1);
+  assert.equal(systemAudit.body.data.items[0].actor_name, "Hệ thống");
+  assert.equal(systemAudit.body.data.items[0].user_id, null);
+  assert.equal(systemAudit.body.data.items[0].event.source, "cron");
+  assert.equal(systemAudit.body.data.items[0].event.reason, "deadline");
+  expect(await request({ ...audit, path: "/api/admin/audit?user_id=2147483648" }, admin), 422, "INVALID_INPUT");
+
+  // Q04 server guard on /admin/audit: active Admin gets 200; revoked, locked or spoofed sessions cannot bypass via JWT-only proxy.
+  const auditPage = { method: "GET", route: "admin/audit/page", path: "/admin/audit" };
+  const assertAuditLoginRedirect = (response) => {
+    assert.equal(response.status, 307);
+    const location = new URL(response.headers.get("location") ?? "", origin);
+    assert.equal(location.pathname, "/staff/login");
+    assert.equal(location.searchParams.get("callbackUrl"), "/admin/audit");
+  };
+  assert.equal((await sendRequest(auditPage, admin)).status, 200);
+  assertAuditLoginRedirect(await sendRequest(auditPage));
+  assert.equal((await sendRequest(auditPage, newCustomer)).status, 403);
+  assertAuditLoginRedirect(await sendRequest(auditPage, { ...admin, auth_version: admin.auth_version - 1 }));
+  await db.user.update({ where: { user_id: admin.user_id }, data: { status: "Locked" } });
+  assertAuditLoginRedirect(await sendRequest(auditPage, admin));
+  await db.user.update({ where: { user_id: admin.user_id }, data: { status: "Active" } });
+  assert.equal((await sendRequest(auditPage, newCustomer, { claims: { role: "Admin" } })).status >= 400, true);
+  if (child?.pid && child.exitCode === null) { child.kill(); await once(child, "exit"); }
+  await startServer({ CRON_SECRET: "" });
+  for (const endpoint of cronEndpoints) {
+    expect(await request(endpoint, undefined, { extraHeaders: { authorization: `Bearer ${cronKey}` } }), 503, "CRON_UNAVAILABLE");
+  }
+  console.log("PASS: authenticated Q03 jobs expire/close and audit once; missing scheduler secret fails closed with 503.");
 } catch (error) {
   // Keep the original assertion diagnosable even if a DB/socket cleanup also fails.
   console.error("RBAC_HTTP_FAILURE", {

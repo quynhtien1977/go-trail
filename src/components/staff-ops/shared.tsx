@@ -1,0 +1,274 @@
+"use client";
+
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
+import { AlertCircle, CheckCircle2, Inbox, RefreshCw, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Drawer as DetailDrawer } from "@/components/accounts/ui-parts";
+import { filterControlClass } from "@/components/ui/filter-toolbar";
+import { errorMessage, type DepartureStatus, type StaffStatus, type VehicleStatus } from "@/lib/staff-ops-client";
+import { cn } from "@/lib/utils";
+
+// ---------------------------------------------------------------------------
+// Data loading: `key` identifies what is loaded; null skips loading. A response that
+// arrives after the key changed is ignored, so fast filter/page clicks never show stale rows.
+// ---------------------------------------------------------------------------
+type ResourceState<T> = { key: string | null; data?: T; error?: string };
+
+export function useResource<T>(key: string | null, load: () => Promise<T>) {
+  const [nonce, setNonce] = useState(0);
+  const [state, setState] = useState<ResourceState<T>>({ key: null });
+  const requestKey = key === null ? null : `${key}#${nonce}`;
+  const run = useEffectEvent(() => load());
+
+  useEffect(() => {
+    if (requestKey === null) return;
+    let alive = true;
+    run().then(
+      (data) => { if (alive) setState({ key: requestKey, data }); },
+      (error) => { if (alive) setState({ key: requestKey, error: errorMessage(error) }); },
+    );
+    return () => { alive = false; };
+  }, [requestKey]);
+
+  const sameBase = state.key !== null && key !== null && state.key.startsWith(`${key}#`);
+  return {
+    data: sameBase ? state.data : undefined,
+    error: state.key === requestKey ? state.error : undefined,
+    loading: requestKey !== null && state.key !== requestKey,
+    reload: () => setNonce((value) => value + 1),
+    /** Replace the loaded value with a fresh server response after a mutation. */
+    setData: (data: T) => setState((current) => ({ ...current, key: requestKey, data, error: undefined })),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Layout
+// ---------------------------------------------------------------------------
+export function Panel({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <section className={cn("rounded-[8px] border border-[#D8E2EF] bg-white p-4 sm:p-5", className)}>
+      {children}
+    </section>
+  );
+}
+
+export function SectionHeader({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      <div className="min-w-0 space-y-1">
+        <h3 className="text-base font-bold text-[#263449] sm:text-lg">{title}</h3>
+        {description && <p className="text-xs text-[#3D4E66]">{description}</p>}
+      </div>
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+    </div>
+  );
+}
+
+export function RefreshButton({ onClick, loading, label }: { onClick: () => void; loading: boolean; label: string }) {
+  return (
+    <Button type="button" variant="outline" size="icon" onClick={onClick} disabled={loading} aria-label={label} title={label}>
+      <RefreshCw className={cn(loading && "animate-spin")} />
+    </Button>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Loading / empty / error states
+// ---------------------------------------------------------------------------
+export function LoadingState({ label }: { label: string }) {
+  return (
+    <div role="status" aria-live="polite" className="flex flex-col items-center justify-center gap-3 py-12 text-center">
+      <RefreshCw className="size-6 animate-spin text-[#FEBB02]" aria-hidden />
+      <span className="text-xs font-bold text-[#3D4E66]">{label}</span>
+    </div>
+  );
+}
+
+export function ErrorState({ title, message, onRetry }: { title: string; message: string; onRetry?: () => void }) {
+  return (
+    <div role="alert" className="mx-auto flex max-w-sm flex-col items-center justify-center gap-2 py-10 text-center">
+      <AlertCircle className="size-8 text-[#C62828]" aria-hidden />
+      <span className="text-sm font-bold text-[#C62828]">{title}</span>
+      <p className="text-xs text-[#3D4E66]">{message}</p>
+      {onRetry && (
+        <Button type="button" size="sm" className="mt-2" onClick={onRetry}>
+          Thử lại
+        </Button>
+      )}
+    </div>
+  );
+}
+
+export function EmptyState({ title, message, action, icon }: { title: string; message?: string; action?: ReactNode; icon?: ReactNode }) {
+  return (
+    <div className="mx-auto flex max-w-sm flex-col items-center justify-center gap-2 py-10 text-center">
+      {icon ?? <Inbox className="size-9 text-[#3D4E66]/60" aria-hidden />}
+      <span className="text-sm font-bold text-[#263449]">{title}</span>
+      {message && <p className="text-xs text-[#3D4E66]">{message}</p>}
+      {action && <div className="mt-2">{action}</div>}
+    </div>
+  );
+}
+
+/** Renders loading, error or empty states, or the children when there is data. */
+export function ResourceView<T>({ resource, loadingLabel, errorTitle, isEmpty, empty, children }: {
+  resource: { data?: T; error?: string; loading: boolean; reload: () => void };
+  loadingLabel: string; errorTitle: string; isEmpty: (data: T) => boolean; empty: ReactNode;
+  children: (data: T) => ReactNode;
+}) {
+  if (resource.error) return <ErrorState title={errorTitle} message={resource.error} onRetry={resource.reload} />;
+  if (resource.data === undefined) return <LoadingState label={loadingLabel} />;
+  if (isEmpty(resource.data)) return <>{empty}</>;
+  return <div className={cn("transition-opacity", resource.loading && "opacity-60")} aria-busy={resource.loading}>{children(resource.data)}</div>;
+}
+
+// ---------------------------------------------------------------------------
+// Feedback
+// ---------------------------------------------------------------------------
+export type NoticeValue = { type: "success" | "error"; text: string; hint?: string } | null;
+
+export function Notice({ notice, onClose }: { notice: NoticeValue; onClose: () => void }) {
+  if (!notice) return null;
+  const error = notice.type === "error";
+  return (
+    <div
+      role={error ? "alert" : "status"}
+      className={cn(
+        "flex items-start justify-between gap-3 rounded-lg border p-3 text-xs sm:p-4",
+        error
+          ? "border-[#C62828]/30 bg-[#FFEBEE] text-[#C62828]"
+          : "border-[#C8E6C9] bg-[#E8F5E9] text-[#186734]",
+      )}
+    >
+      <div className="flex min-w-0 items-start gap-2">
+        {error ? <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden /> : <CheckCircle2 className="mt-0.5 size-4 shrink-0" aria-hidden />}
+        <div className="min-w-0 space-y-1">
+          <p className="font-semibold break-words">{notice.text}</p>
+          {notice.hint && <p className="break-words opacity-90">{notice.hint}</p>}
+        </div>
+      </div>
+      <button type="button" onClick={onClose} className="shrink-0 opacity-70 hover:opacity-100" aria-label="Đóng thông báo">
+        <X className="size-4" />
+      </button>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Form controls that match components/ui/input
+// ---------------------------------------------------------------------------
+const controlClass = filterControlClass;
+
+export function FieldLabel({ htmlFor, children, required }: { htmlFor: string; children: ReactNode; required?: boolean }) {
+  return (
+    <label htmlFor={htmlFor} className="block text-sm font-semibold text-[#263449]">
+      {children}
+      {required && <span className="ml-1 text-[#C62828]">*</span>}
+    </label>
+  );
+}
+
+export function SelectField({ id, label, value, onChange, options, required, disabled, helperText }: {
+  id: string; label: string; value: string; onChange: (value: string) => void;
+  options: { value: string; label: string }[]; required?: boolean; disabled?: boolean; helperText?: string;
+}) {
+  return (
+    <div className="w-full space-y-1.5">
+      <FieldLabel htmlFor={id} required={required}>{label}</FieldLabel>
+      <select id={id} value={value} onChange={(event) => onChange(event.target.value)} required={required} disabled={disabled} className={controlClass}>
+        {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+      </select>
+      {helperText && <p className="text-xs leading-5 text-[#3D4E66]">{helperText}</p>}
+    </div>
+  );
+}
+
+export function TextAreaField({ id, label, value, onChange, required, maxLength }: {
+  id: string; label: string; value: string; onChange: (value: string) => void; required?: boolean; maxLength?: number;
+}) {
+  return (
+    <div className="w-full space-y-1.5">
+      <FieldLabel htmlFor={id} required={required}>{label}</FieldLabel>
+      <textarea id={id} value={value} onChange={(event) => onChange(event.target.value)} required={required} maxLength={maxLength} rows={3}
+        className={cn(controlClass, "h-auto py-2")} />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Side drawer (accessible dialog from components/ui/sheet)
+// ---------------------------------------------------------------------------
+export function Drawer({ open, onClose, title, description, children, busy }: {
+  open: boolean; onClose: () => void; title: string; description?: string; children: ReactNode; busy?: boolean;
+}) {
+  return open && <DetailDrawer onClose={onClose} title={title} description={description} busy={busy}>{children}</DetailDrawer>;
+}
+
+// ---------------------------------------------------------------------------
+// Status badges
+// ---------------------------------------------------------------------------
+const tone = {
+  green: "bg-[#E8F5E9] text-[#186734] border-[#C8E6C9]",
+  amber: "bg-[#FFF8E1] text-[#8A5A00] border-[#E6C775]",
+  blue: "bg-[#EEF4FC] text-[#1A4280] border-[#D8E2EF]",
+  indigo: "bg-[#E8EEF8] text-[#2458A6] border-[#B8C7DC]",
+  gray: "bg-[#F5F5F5] text-[#616161] border-[#D8E2EF]",
+  red: "bg-[#FFEBEE] text-[#C62828] border-[#C62828]/30",
+} as const;
+
+export function Pill({ color, children }: { color: keyof typeof tone; children: ReactNode }) {
+  return (
+    <span className={cn("inline-flex min-h-6 items-center whitespace-nowrap rounded-[5px] border px-2 py-0.5 text-xs font-semibold", tone[color])}>
+      {children}
+    </span>
+  );
+}
+
+export const departureStatusLabel: Record<DepartureStatus, { label: string; color: keyof typeof tone }> = {
+  Draft: { label: "Nháp", color: "gray" },
+  Open: { label: "Đang mở bán", color: "green" },
+  Closed: { label: "Đã đóng bán", color: "amber" },
+  Confirmed: { label: "Đã xác nhận chạy", color: "blue" },
+  Running: { label: "Đang chạy", color: "indigo" },
+  Ended: { label: "Đã kết thúc", color: "gray" },
+  Cancelled: { label: "Đã hủy · Dữ liệu cũ", color: "red" },
+  Rescheduled: { label: "Đã dời lịch · Dữ liệu cũ", color: "red" },
+};
+
+export const departureStatusOptions = [
+  { value: "", label: "Tất cả trạng thái" },
+  ...(["Draft", "Open", "Closed", "Confirmed", "Running", "Ended"] as const).map(value => ({
+    value, label: departureStatusLabel[value].label,
+  })),
+];
+
+export const vehicleStatusLabel: Record<VehicleStatus, { label: string; color: keyof typeof tone }> = {
+  Ready: { label: "Sẵn sàng", color: "green" },
+  Maintenance: { label: "Bảo dưỡng", color: "amber" },
+  Inactive: { label: "Ngừng hoạt động", color: "gray" },
+};
+
+export const staffStatusLabel: Record<StaffStatus, { label: string; color: keyof typeof tone }> = {
+  Active: { label: "Đang làm việc", color: "green" },
+  Inactive: { label: "Ngừng hoạt động", color: "gray" },
+};
+
+export const crewRoleLabel = { Driver: "Tài xế", Assistant: "Phụ xe", Leader: "Leader" } as const;
+
+export function DepartureStatusPill({ status }: { status: DepartureStatus }) {
+  const item = departureStatusLabel[status];
+  return <Pill color={item.color}>{item.label}</Pill>;
+}
+
+export function TableShell({ children, tableClassName = "min-w-[560px] text-xs" }: { children: ReactNode; tableClassName?: string }) {
+  return (
+    <div className="overflow-hidden rounded-[8px] border border-[#D8E2EF] bg-white">
+      <div className="overflow-x-auto">
+        <table className={cn("w-full text-left", tableClassName)}>{children}</table>
+      </div>
+    </div>
+  );
+}
+
+export const thClass = "bg-[#1A4280] px-3 py-2.5 text-xs font-semibold text-white";
+export const tdClass = "px-3 py-2.5 align-middle text-[#263449]";

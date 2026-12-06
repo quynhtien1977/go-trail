@@ -1,9 +1,8 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
-import Link from "next/link";
+import { Suspense, useState, useEffect, useCallback } from "react";
 import Image from "next/image";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { Navbar } from "@/components/ui/navbar";
 import { Footer } from "@/components/ui/footer";
 import {
@@ -15,6 +14,7 @@ import {
 } from "@/lib/catalog-client";
 import type { TripDto, PickupDto, DepartureDto, Page } from "@/schemas/catalog";
 import { RefreshCw } from "lucide-react";
+import { BackLink } from "@/components/ui/back-link";
 
 import { TripHeroSection } from "@/components/catalog/trip-hero-section";
 import { TripHighlightsSection, type FeatureCard } from "@/components/catalog/trip-highlights-section";
@@ -26,7 +26,7 @@ import { TripLightbox, type LightboxImage } from "@/components/catalog/trip-ligh
 /**
  * Tra cứu link Zalo Group hỗ trợ theo từng tuyến thực tế
  */
-export function getTripZaloGroup(sourceUrl?: string | null): string {
+function getTripZaloGroup(sourceUrl?: string | null): string {
   if (!sourceUrl) return "https://zalo.me/0972699242";
   if (sourceUrl.includes("chua-chan")) return "https://zalo.me/g/xvmqca473";
   if (sourceUrl.includes("ba-den")) return "https://zalo.me/g/ctfdkq473";
@@ -37,7 +37,25 @@ export function getTripZaloGroup(sourceUrl?: string | null): string {
 }
 
 export default function TripDetailPage() {
+  return <Suspense fallback={<p role="status" className="p-6">Đang tải tuyến trekking…</p>}><TripDetail /></Suspense>;
+}
+
+async function loadDepartureChoices(id: string, requested: string | null, signal?: AbortSignal) {
+  let result = await fetchPublicTripDeparturesPage(id, { page: 1, pageSize: 20, signal });
+  const items = [...result.items];
+  while (requested && !items.some(item => String(item.departure_id) === requested) &&
+    result.items.length && result.pagination.page < result.pagination.totalPages) {
+    result = await fetchPublicTripDeparturesPage(id, { page: result.pagination.page + 1, pageSize: 20, signal });
+    items.push(...result.items);
+  }
+  const match = requested && items.find(departure => String(departure.departure_id) === requested);
+  return { items, pagination: result.pagination, selected: match ? requested : items.length ? String(items[0].departure_id) : null };
+}
+
+function TripDetail() {
   const routeParams = useParams();
+  const departureParam = useSearchParams().get("departure");
+  const requestedDeparture = departureParam && /^[1-9]\d{0,9}$/.test(departureParam) ? departureParam : null;
   const id = typeof routeParams?.id === "string" ? routeParams.id : Array.isArray(routeParams?.id) ? routeParams.id[0] : "";
 
   // Trạng thái dữ liệu tuyến chính
@@ -164,19 +182,15 @@ export default function TripDetailPage() {
 
   // 3. Tải trang đầu lịch khởi hành
   const loadDepartures = useCallback(
-    (page: number = 1) => {
+    () => {
       setDeparturesLoading(true);
       setDeparturesError(null);
       setLoadMoreDeparturesError(null);
-      fetchPublicTripDeparturesPage(id, { page, pageSize: 20 })
+      loadDepartureChoices(id, requestedDeparture)
         .then((pageData) => {
           setDepartures(pageData.items);
           setDeparturesPageMeta(pageData.pagination);
-          if (pageData.items.length > 0) {
-            setSelectedDepId(String(pageData.items[0].departure_id));
-          } else {
-            setSelectedDepId(null);
-          }
+          setSelectedDepId(pageData.selected);
         })
         .catch((err) => {
           setDeparturesError(
@@ -187,7 +201,7 @@ export default function TripDetailPage() {
           setDeparturesLoading(false);
         });
     },
-    [id]
+    [id, requestedDeparture]
   );
 
   // Tải thêm chuyến khởi hành tiếp theo
@@ -221,6 +235,7 @@ export default function TripDetailPage() {
   // Khởi chạy khi mount hoặc id thay đổi (qua async tasks không setState đồng bộ)
   useEffect(() => {
     let isCancelled = false;
+    const controller = new AbortController();
 
     fetchPublicTripDetail(id)
       .then((data) => {
@@ -257,16 +272,12 @@ export default function TripDetailPage() {
         if (!isCancelled) setPickupsLoading(false);
       });
 
-    fetchPublicTripDeparturesPage(id, { page: 1, pageSize: 20 })
+    loadDepartureChoices(id, requestedDeparture, controller.signal)
       .then((pageData) => {
         if (!isCancelled) {
           setDepartures(pageData.items);
           setDeparturesPageMeta(pageData.pagination);
-          if (pageData.items.length > 0) {
-            setSelectedDepId(String(pageData.items[0].departure_id));
-          } else {
-            setSelectedDepId(null);
-          }
+          setSelectedDepId(pageData.selected);
         }
       })
       .catch((err) => {
@@ -282,22 +293,32 @@ export default function TripDetailPage() {
 
     return () => {
       isCancelled = true;
+      controller.abort();
     };
-  }, [id]);
+  }, [id, requestedDeparture]);
+
+  useEffect(() => {
+    if (loadingTrip || departuresLoading || !requestedDeparture || window.location.hash !== "#seat-selection") return;
+    const target = document.getElementById("seat-selection");
+    target?.scrollIntoView({ block: "start" });
+  }, [loadingTrip, departuresLoading, requestedDeparture]);
 
   // Nếu đang loading toàn trang
   if (loadingTrip) {
     return (
       <div className="min-h-screen flex flex-col bg-white font-sans">
         <Navbar />
-        <main className="flex-1 max-w-[1240px] w-full mx-auto px-4 pt-[120px] pb-16 space-y-8 animate-pulse">
-          <div className="h-12 bg-neutral-200 rounded w-full mb-6" />
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-            <div className="h-[460px] bg-neutral-200 rounded-[16px]" />
-            <div className="space-y-4">
-              <div className="h-10 bg-neutral-200 rounded w-3/4" />
-              <div className="grid grid-cols-2 gap-4 h-36 bg-neutral-100 rounded" />
-              <div className="h-32 bg-neutral-100 rounded" />
+        <main className="flex-1 max-w-[1240px] w-full mx-auto px-4 pt-[120px] pb-16">
+          <BackLink href="/trips">Về danh sách tuyến</BackLink>
+          <div aria-hidden="true" className="mt-4 space-y-8 motion-safe:animate-pulse">
+            <div className="h-12 bg-neutral-200 rounded w-full mb-6" />
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+              <div className="h-[460px] bg-neutral-200 rounded-[16px]" />
+              <div className="space-y-4">
+                <div className="h-10 bg-neutral-200 rounded w-3/4" />
+                <div className="grid grid-cols-2 gap-4 h-36 bg-neutral-100 rounded" />
+                <div className="h-32 bg-neutral-100 rounded" />
+              </div>
             </div>
           </div>
         </main>
@@ -313,14 +334,14 @@ export default function TripDetailPage() {
         <Navbar />
         <main className="flex-1 max-w-[1240px] w-full mx-auto px-4 pt-[140px] pb-24 text-center">
           <div className="max-w-md mx-auto space-y-5 p-8 rounded-2xl bg-neutral-50 border border-neutral-200">
-            <h2 className="text-2xl font-bold text-neutral-900">
-              Không tìm thấy tuyến trekking
-            </h2>
+            <h1 className="text-2xl font-bold text-neutral-900">
+              Không tải được tuyến trekking
+            </h1>
             <p className="text-neutral-600 text-sm leading-relaxed">
               {tripError ||
                 "Tuyến trekking bạn đang tìm kiếm không tồn tại hoặc đã tạm dừng hoạt động."}
             </p>
-            <div className="flex items-center justify-center gap-3 pt-2">
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
               <button
                 type="button"
                 onClick={loadTrip}
@@ -328,12 +349,7 @@ export default function TripDetailPage() {
               >
                 <RefreshCw className="w-4 h-4" /> Thử lại
               </button>
-              <Link
-                href="/"
-                className="inline-block px-5 py-2.5 bg-[#FEBB02] text-black font-bold text-sm rounded-[6px] hover:bg-[#E5A800] transition-colors"
-              >
-                Quay lại trang chủ
-              </Link>
+              <BackLink href="/trips">Về danh sách tuyến</BackLink>
             </div>
           </div>
         </main>
@@ -431,7 +447,10 @@ export default function TripDetailPage() {
         </div>
       </div>
 
-      <main className="flex-1">
+      <main className="flex-1 pt-[102px] md:pt-0">
+        <div className="mx-auto max-w-[1240px] px-4 pt-2 md:pt-4">
+          <BackLink href="/trips">Về danh sách tuyến</BackLink>
+        </div>
         {/* =========================================================================
             2. PRODUCT DETAIL TOP (Hero carousel + Overview + Description)
             ========================================================================= */}
@@ -459,6 +478,7 @@ export default function TripDetailPage() {
               <div className="lg:col-span-8">
                 <TripScheduleSection
                   trip={trip}
+                  supplies={departuresLoading || departuresError ? undefined : selectedDeparture?.equipment?.supplies}
                   pickups={pickups}
                   pickupsPageMeta={pickupsPageMeta}
                   pickupsLoading={pickupsLoading}
@@ -474,14 +494,18 @@ export default function TripDetailPage() {
               </div>
 
               {/* CỘT PHẢI (4 CỘT): SIDEBAR ĐẶT CHỖ & SƠ ĐỒ GHẾ */}
-              <div className="lg:col-span-4">
+              <div className="min-w-0 lg:col-span-4">
+                {requestedDeparture && !departuresLoading && !departuresError &&
+                  !departures.some(departure => String(departure.departure_id) === requestedDeparture) && (
+                    <p role="status" className="mb-3 text-sm text-[#5C636A]">Chuyến đã chọn hiện không mở bán. Bạn có thể xem các chuyến khác bên dưới.</p>
+                  )}
                 <TripBookingSidebar
                   trip={trip}
                   departures={departures}
                   departuresPageMeta={departuresPageMeta}
                   departuresLoading={departuresLoading}
                   departuresError={departuresError}
-                  onRetryDepartures={() => loadDepartures(1)}
+                  onRetryDepartures={loadDepartures}
                   onLoadMoreDepartures={loadMoreDepartures}
                   loadingMoreDepartures={loadingMoreDepartures}
                   loadMoreDeparturesError={loadMoreDeparturesError}
@@ -506,7 +530,7 @@ export default function TripDetailPage() {
         <section className="section-text py-12 text-center px-4 bg-white">
           <div className="max-w-[1240px] mx-auto">
             <p className="inspire-text text-[18px] md:text-[20px] text-[#212529] font-medium leading-relaxed m-0">
-              Hãy để <strong>GO TRAIL</strong> trở thành một phần trong cuộc sống của bạn – một tấm vé cho hành trình xanh, một thói quen cuối tuần đầy cảm hứng! 🚍🌿
+              Hãy để <strong>GO TRAIL</strong> trở thành một phần trong cuộc sống của bạn – một tấm vé cho hành trình xanh, một thói quen cuối tuần đầy cảm hứng!
             </p>
           </div>
         </section>

@@ -115,6 +115,27 @@ enum RefundStatus {
   Failed
 }
 
+enum SupplyCategory {
+  Food
+  Drink
+  Gear
+  Medical
+}
+
+enum SupplyTransactionType {
+  Receive
+  Issue
+  Return
+  Dispose
+}
+
+enum StockReceiptStatus {
+  Draft
+  Pending
+  Returned
+  Posted
+}
+
 model User {
   user_id       Int        @id @default(autoincrement())
   email         String     @unique
@@ -125,6 +146,7 @@ model User {
   status        UserStatus @default(Active)
   auth_version  Int        @default(0)
   created_at    DateTime   @default(now()) @db.Timestamptz(6)
+  deleted_at    DateTime?  @db.Timestamptz(6)
   staff         Staff?
   audit_logs    AuditLog[]
   invoices      Invoice[]  @relation("InvoiceCustomer")
@@ -133,6 +155,9 @@ model User {
   requests      Refund[]   @relation("RefundRequester")
   approvals     Refund[]   @relation("RefundApprover")
   owned_departures Departure[] @relation("DepartureInvoiceOwner")
+  supply_transactions SupplyTransaction[] @relation("SupplyTransactionCreator")
+  stock_receipts_created StockReceipt[] @relation("StockReceiptAuthor")
+  stock_receipts_reviewed StockReceipt[] @relation("StockReceiptReviewer")
 
   @@map("users")
 }
@@ -147,13 +172,13 @@ model SystemSetting {
 
 model AuditLog {
   log_id      Int      @id @default(autoincrement())
-  user_id     Int
+  user_id     Int?
   action      String
   table_name  String
   record_id   String
   description String
   created_at  DateTime @default(now()) @db.Timestamptz(6)
-  user        User     @relation(fields: [user_id], references: [user_id], onDelete: Restrict)
+  user        User?    @relation(fields: [user_id], references: [user_id], onDelete: Restrict)
 
   @@index([user_id])
   @@index([table_name, record_id, created_at])
@@ -171,7 +196,9 @@ model Staff {
   license_expiry DateTime?        @db.Date
   status         StaffStatus      @default(Active)
   user           User?            @relation(fields: [user_id], references: [user_id], onDelete: Restrict)
+  supply_handoffs SupplyTransaction[]
   assignments    DepartureStaff[]
+  departure_costs DepartureCost[]
 
   @@map("staff")
 }
@@ -180,6 +207,7 @@ model Vehicle {
   vehicle_id   Int                  @id @default(autoincrement())
   plate_number String               @unique
   vehicle_type String
+  image_url    String?
   seat_count   Int
   status       VehicleStatus        @default(Ready)
   seats        VehicleSeat[]
@@ -224,9 +252,11 @@ model Trip {
   district         String?
   location_name    String
   difficulty_level String?
+  tags             String[]      @default([])
   length_km        Decimal       @db.Decimal(8, 2)
   peak_height_m    Int?
   base_price       Decimal       @db.Decimal(14, 0)
+  fare_policy      Json?
   description      String
   schedule_content String
   source_url       String?       @unique
@@ -236,6 +266,8 @@ model Trip {
   departures       Departure[]
 
   media            TripMedia[]
+  voucher_scopes   VoucherTrip[]
+  promotion_campaigns PromotionCampaignTrip[]
 
   @@map("trips")
 }
@@ -280,6 +312,7 @@ model Departure {
   min_passengers   Int
   booking_deadline DateTime           @db.Timestamptz(6)
   price_override   Decimal?           @db.Decimal(14, 0)
+  fare_policy      Json?
   status           DepartureStatus    @default(Draft)
   is_demo          Boolean            @default(false)
   // Active RouteMgr named on new invoices; NULL only for departures created before PRD 6.2.
@@ -291,6 +324,7 @@ model Departure {
   staff            DepartureStaff[]
   costs            DepartureCost[]
   invoices         Invoice[]
+  supply_transactions SupplyTransaction[]
 
   @@index([trip_id, departure_date])
   @@index([status, departure_date])
@@ -347,6 +381,7 @@ model DepartureSeat {
 }
 
 model DepartureStaff {
+  agreed_fee     Decimal?         @db.Decimal(14, 0)
   dep_staff_id   Int              @id @default(autoincrement())
   departure_id   Int
   staff_id       Int
@@ -368,6 +403,10 @@ model DepartureCost {
   cost_type    CostType
   amount       Decimal   @db.Decimal(14, 0)
   description  String
+  staff_id     Int?
+  idempotency_key String?  @unique
+  created_at   DateTime?  @default(now()) @db.Timestamptz(6)
+  staff        Staff?     @relation(fields: [staff_id], references: [staff_id], onDelete: Restrict)
   departure    Departure @relation(fields: [departure_id], references: [departure_id], onDelete: Restrict)
 
   @@index([departure_id])
@@ -380,6 +419,9 @@ model Invoice {
   departure_id Int
   payment_code String          @unique
   total_amount Decimal         @db.Decimal(14, 0)
+  fare_breakdown Json?
+  quote_key      String?        @db.Char(64)
+  voucher_id     Int?
   status       InvoiceStatus   @default(Pending)
   expires_at   DateTime        @db.Timestamptz(6)
   created_at   DateTime        @default(now()) @db.Timestamptz(6)
@@ -391,16 +433,19 @@ model Invoice {
   customer     User            @relation("InvoiceCustomer", fields: [customer_id], references: [user_id], onDelete: Restrict)
   responsible  User?           @relation("InvoiceResponsible", fields: [responsible_user_id], references: [user_id], onDelete: Restrict)
   departure    Departure       @relation(fields: [departure_id], references: [departure_id], onDelete: Restrict)
+  voucher      Voucher?        @relation(fields: [voucher_id], references: [voucher_id], onDelete: Restrict)
   details      InvoiceDetail[]
   seats        DepartureSeat[]
   payments     Payment[]
   refunds      Refund[]
+  promotion_campaigns InvoicePromotionCampaign[]
 
   @@unique([customer_id, idempotency_key])
   @@index([responsible_user_id])
   @@index([customer_id, created_at])
   @@index([departure_id])
   @@index([status, expires_at])
+  @@index([voucher_id, status, expires_at])
   @@map("invoices")
 }
 
@@ -440,6 +485,7 @@ model Payment {
   transaction_id String        @unique
   reference_code String
   status         PaymentStatus
+  voucher_unavailable Boolean   @default(false)
   raw_payload    String
   created_at     DateTime      @default(now()) @db.Timestamptz(6)
   invoice        Invoice?      @relation(fields: [invoice_id], references: [invoice_id], onDelete: Restrict)
@@ -448,6 +494,67 @@ model Payment {
   @@index([invoice_id])
   @@index([status, created_at])
   @@map("payments")
+}
+
+model Voucher {
+  voucher_id  Int          @id @default(autoincrement())
+  code        String       @unique @db.VarChar(24)
+  kind        String       @db.VarChar(7)
+  value       Decimal      @db.Decimal(13, 0)
+  minimum     Decimal      @db.Decimal(13, 0)
+  starts_at   DateTime?    @db.Timestamptz(6)
+  ends_at     DateTime?    @db.Timestamptz(6)
+  usage_limit Int
+  paused      Boolean      @default(false)
+  trips       VoucherTrip[]
+  invoices    Invoice[]
+
+  @@map("vouchers")
+}
+
+model VoucherTrip {
+  voucher_id Int
+  trip_id    Int
+  voucher    Voucher @relation(fields: [voucher_id], references: [voucher_id], onDelete: Restrict)
+  trip       Trip    @relation(fields: [trip_id], references: [trip_id], onDelete: Restrict)
+
+  @@id([voucher_id, trip_id])
+  @@index([trip_id])
+  @@map("voucher_trips")
+}
+
+model PromotionCampaign {
+  campaign_id Int                        @id @default(autoincrement())
+  name        String                     @db.VarChar(160)
+  kind        String                     @db.VarChar(5)
+  policy      Json
+  trips       PromotionCampaignTrip[]
+  invoices    InvoicePromotionCampaign[]
+
+  @@unique([campaign_id, kind])
+  @@map("promotion_campaigns")
+}
+
+model PromotionCampaignTrip {
+  trip_id     Int
+  campaign_id Int
+  trip        Trip              @relation(fields: [trip_id], references: [trip_id], onDelete: Restrict)
+  campaign    PromotionCampaign @relation(fields: [campaign_id], references: [campaign_id], onDelete: Restrict)
+
+  @@id([trip_id, campaign_id])
+  @@index([campaign_id])
+  @@map("promotion_campaign_trips")
+}
+
+model InvoicePromotionCampaign {
+  invoice_id  Int
+  campaign_id Int
+  invoice     Invoice           @relation(fields: [invoice_id], references: [invoice_id], onDelete: Restrict)
+  campaign    PromotionCampaign @relation(fields: [campaign_id], references: [campaign_id], onDelete: Restrict)
+
+  @@id([invoice_id, campaign_id])
+  @@index([campaign_id, invoice_id])
+  @@map("invoice_promotion_campaigns")
 }
 
 model RefundPolicyRule {
@@ -503,4 +610,112 @@ model Review {
 
   @@index([customer_id])
   @@map("reviews")
+}
+
+// One MVP warehouse: stock is the sum of the append-only ledger below, never a stored column (PRD 7.12).
+model SupplyItem {
+  item_id      Int                 @id @default(autoincrement())
+  name         String              @unique
+  category     SupplyCategory
+  // One counted unit, e.g. "chai 500ml"; ledger quantities are whole numbers of it.
+  unit         String
+  unit_price   Decimal?            @db.Decimal(14, 0)
+  image_url    String?
+  is_active    Boolean             @default(true)
+  deleted_at   DateTime?           @db.Timestamptz(6)
+  created_at   DateTime            @default(now()) @db.Timestamptz(6)
+  low_stock_threshold Int?
+  transactions SupplyTransaction[]
+  receipt_lines StockReceiptLine[]
+
+  @@map("supply_items")
+}
+
+// Append-only (DB trigger rejects UPDATE/DELETE). Issue/Return carry a departure; Receive/Dispose do not.
+model SupplyTransaction {
+  txn_id             Int                   @id @default(autoincrement())
+  item_id            Int
+  txn_type           SupplyTransactionType
+  quantity           Int
+  unit_cost          Decimal?              @db.Decimal(14, 0)
+  receipt_line_id    Int?                  @unique
+  receipt_line       StockReceiptLine?     @relation(fields: [receipt_line_id], references: [line_id], onDelete: Restrict)
+  departure_id       Int?
+  created_by_user_id Int
+  recipient_staff_id Int?
+  recipient          Staff? @relation(fields: [recipient_staff_id], references: [staff_id], onDelete: Restrict)
+  idempotency_key    String                @unique
+  note               String?
+  created_at         DateTime              @default(now()) @db.Timestamptz(6)
+  item               SupplyItem            @relation(fields: [item_id], references: [item_id], onDelete: Restrict)
+  departure          Departure?            @relation(fields: [departure_id], references: [departure_id], onDelete: Restrict)
+  created_by         User                  @relation("SupplyTransactionCreator", fields: [created_by_user_id], references: [user_id], onDelete: Restrict)
+
+  @@index([item_id, created_at])
+  @@index([departure_id])
+  @@index([created_by_user_id])
+  @@map("supply_transactions")
+}
+
+model Supplier {
+  supplier_id Int            @id @default(autoincrement())
+  name        String         @unique
+  website_url String?
+  is_active   Boolean        @default(true)
+  deleted_at  DateTime?      @db.Timestamptz(6)
+  created_at  DateTime       @default(now()) @db.Timestamptz(6)
+  receipts    StockReceipt[]
+
+  @@map("suppliers")
+}
+
+model StockReceipt {
+  receipt_id       Int                @id @default(autoincrement())
+  status           StockReceiptStatus @default(Draft)
+  version          Int                @default(0)
+  idempotency_key  String             @unique
+  supplier_id      Int?
+  supplier_name    String?
+  supplier_tax_id  String?
+  supplier_key     String?
+  invoice_number   String?
+  invoice_key      String?
+  invoice_date     DateTime?          @db.Date
+  adjustment       Decimal            @db.Decimal(14, 0)
+  invoice_total    Decimal            @db.Decimal(14, 0)
+  note             String?
+  author_id        Int
+  reviewer_id      Int?
+  review_note      String?
+  created_at       DateTime           @default(now()) @db.Timestamptz(6)
+  deleted_at       DateTime?          @db.Timestamptz(6)
+  posted_at        DateTime?          @db.Timestamptz(6)
+  simulated_paid_at DateTime?         @db.Timestamptz(6)
+  author           User               @relation("StockReceiptAuthor", fields: [author_id], references: [user_id], onDelete: Restrict)
+  reviewer         User?              @relation("StockReceiptReviewer", fields: [reviewer_id], references: [user_id], onDelete: Restrict)
+  supplier         Supplier?          @relation(fields: [supplier_id], references: [supplier_id], onDelete: Restrict)
+  lines            StockReceiptLine[]
+
+  @@unique([supplier_key, invoice_key])
+  @@index([author_id, receipt_id])
+  @@index([status, receipt_id])
+  @@index([supplier_id, receipt_id])
+  @@map("stock_receipts")
+}
+
+model StockReceiptLine {
+  line_id     Int                @id @default(autoincrement())
+  receipt_id  Int
+  item_id     Int
+  item_name   String
+  unit        String
+  quantity    Int
+  unit_cost   Decimal            @db.Decimal(14, 0)
+  receipt     StockReceipt       @relation(fields: [receipt_id], references: [receipt_id], onDelete: Restrict)
+  item        SupplyItem         @relation(fields: [item_id], references: [item_id], onDelete: Restrict)
+  transaction SupplyTransaction?
+
+  @@unique([receipt_id, item_id])
+  @@index([item_id])
+  @@map("stock_receipt_lines")
 }

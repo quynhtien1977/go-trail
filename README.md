@@ -1,29 +1,63 @@
 # Go-Trail
 
-Ứng dụng đặt vé xe khứ hồi kèm Leader dẫn đoàn trekking
+**Nền tảng đặt vé xe khứ hồi kết hợp trekking và quản lý vận hành đoàn.**
 
-## Trạng thái dự án
+[![CI Quality Gate](https://github.com/quynhtien1977/go-trail/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/quynhtien1977/go-trail/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Đã có schema/database, dữ liệu mẫu, Auth/RBAC/audit, backend catalog và quản lý tuyến/điểm đón, giao diện đăng nhập/đăng ký, portal theo role, trang chủ và About Us. GitHub Actions đã kiểm tra chất lượng tự động.
+Đồ án xây dựng luồng đặt chuyến, giữ ghế, thanh toán VietQR/SePay và check-in QR, đồng thời hỗ trợ quản lý tuyến, xe, nhân sự, vật tư, chứng từ và thu chi. Bản hiện tại phục vụ báo cáo và demo của nhóm.
 
-Backend catalog có metadata media theo tuyến; giao diện catalog/chi tiết đang tích hợp và nghiệm thu. Quản lý xe/nhân sự/chuyến, booking, thanh toán SePay và check-in QR đang được phát triển.
+## Chức năng
 
-## Công nghệ
+| Vai trò | Chức năng chính |
+| --- | --- |
+| Customer | Xem/lọc tuyến, chọn chuyến/điểm đón/ghế, nhập hành khách, dùng ưu đãi, thanh toán, tra cứu hóa đơn và vé QR |
+| Leader | Xem chuyến được phân công, danh sách hành khách, quét QR check-in, đánh dấu vắng, xem vật tư và kết thúc chuyến |
+| RouteMgr | Quản lý tuyến/điểm đón, tạo và vận hành chuyến, phân xe, theo dõi hóa đơn/khách trong phạm vi phụ trách |
+| HRMgr | Quản lý xe/bảo dưỡng/nhân sự/phân công, danh mục và cấp/hoàn vật tư, nhà cung cấp, lập phiếu nhập |
+| Admin | Quản lý tài khoản/quyền, duyệt phiếu nhập, đối soát tiền cần kiểm tra, ưu đãi, chi phí, thống kê và nhật ký |
 
-Next.js App Router · React · TypeScript · Tailwind CSS · shadcn/ui · Prisma · PostgreSQL/Supabase · Auth.js · Upstash Redis.
+Các quy tắc trọng tâm gồm giữ ghế có thời hạn, xử lý webhook trùng, kiểm quyền theo vai trò/phân công, lưu giá tại thời điểm lập hóa đơn và sổ kho có lịch sử. Redis phục vụ rate limit và cache danh mục; hóa đơn và giao dịch tiếp tục đọc từ PostgreSQL.
 
-## Cài đặt và chạy
+Phạm vi hiện tại chưa có hủy/hoàn vé đã mua hoặc dời chuyến. HRMgr ghi cấp/hoàn kho; Leader xem vật tư của chuyến. Thù lao theo phân công chuyến không phải hệ thống bảng lương tháng đầy đủ.
 
-### 1. Lấy mã nguồn
+## Công nghệ và kiến trúc
 
-Cài **Node.js 24** theo `.node-version` và dùng npm với `package-lock.json`.
+Next.js App Router · React · TypeScript · Tailwind CSS · shadcn/ui · Prisma · PostgreSQL/Supabase · NextAuth · Upstash Redis · SePay.
 
-```bash
-git clone --branch develop https://github.com/quynhtien1977/go-trail.git
-cd go-trail
+Dự án dùng **3 lớp logic** trong cùng ứng dụng:
+
+```text
+Presentation                  Business                      Data Access
+Pages, Components, API  →  Services và policies  →  Repositories  →  PostgreSQL / Redis
 ```
 
-Tạo `.env` từ file mẫu (PowerShell trên Windows):
+| Vị trí | Nội dung |
+| --- | --- |
+| `src/app/`, `src/components/` | Trang, giao diện và HTTP controllers |
+| `src/server/services/` | Validation, quyền/ownership, quy tắc nghiệp vụ và điều phối transaction |
+| `src/server/repositories/` | Prisma/SQL, khóa, truy vấn và lưu dữ liệu |
+| `src/server/auth/`, `src/server/storage/` | Policy và adapter auth, Redis, object storage |
+| `src/schemas/`, `src/types/`, `src/lib/` | Hợp đồng dữ liệu, kiểu dùng chung, HTTP clients và helpers |
+| `prisma/` | Models, migrations và công cụ khởi tạo dữ liệu |
+| `data/reference/` | Snapshot catalog và metadata ảnh dùng cho import |
+| `tests/` | Kiến trúc, nghiệp vụ, HTTP, Redis và tranh chấp đồng thời |
+
+UI/controller gọi service; service quyết định nghiệp vụ và gọi repository. Supabase host PostgreSQL và lưu ảnh; đăng nhập do NextAuth xử lý.
+
+## Cài đặt
+
+### 1. Chuẩn bị
+
+Cần Node.js **24.11.1** theo [`.node-version`](.node-version), npm, Git, một PostgreSQL local hoặc Supabase development project riêng và Upstash Redis REST cho đăng nhập/giữ ghế.
+
+```bash
+git clone https://github.com/quynhtien1977/go-trail.git
+cd go-trail
+npm ci
+```
+
+Tạo `.env` từ [`.env.example`](.env.example). Với PowerShell:
 
 ```powershell
 Copy-Item .env.example .env
@@ -31,87 +65,75 @@ Copy-Item .env.example .env
 
 ### 2. Cấu hình môi trường
 
-Mỗi thành viên tạo **một project Supabase development riêng**. Điền các biến sau trong `.env`:
-
-| Biến | Giá trị cần điền |
+| Nhóm | Biến và mục đích |
 | --- | --- |
-| `DATABASE_URL` | PostgreSQL connection string của DB riêng, lấy ở mục **Connect** trong Supabase |
-| `DIRECT_URL` | Direct hoặc **Session pooler** của cùng DB cho migration/seed; có thể dùng Session pooler cho cả hai URL khi chạy local |
-| `AUTH_SECRET` | Secret ngẫu nhiên riêng, ít nhất 32 ký tự |
-| `NEXTAUTH_URL` | `http://localhost:3000` |
-| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Redis REST endpoint và token dùng cho development |
-| `AUTH_RATE_LIMIT_NAMESPACE` | Tên riêng cho mỗi thành viên, ví dụ `go-trail:dev:ten-ban` |
-| `SEED_PASSWORD` | Mật khẩu tài khoản mẫu, ít nhất 16 ký tự và tối đa 72 byte UTF-8 |
+| Database | `DATABASE_URL` cho runtime; `DIRECT_URL` cho migration/import nếu dùng kết nối riêng |
+| Auth | `AUTH_SECRET` ngẫu nhiên ít nhất 32 ký tự; `NEXTAUTH_URL=http://localhost:3000` khi chạy local |
+| Redis | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`; tách `AUTH_RATE_LIMIT_NAMESPACE` và `BOOKING_RATE_LIMIT_NAMESPACE` khi dùng chung Redis |
+| Thanh toán | `SEPAY_API_KEY`, `BANK_ID`, `BANK_ACCOUNT_NUMBER`, `BANK_ACCOUNT_NAME` khi kiểm luồng nhận tiền/VietQR |
+| Scheduler | `CRON_SECRET` và lịch ngoài gọi hai endpoint cron bằng Bearer header |
+| Media | Các biến Storage theo `.env.example`; upload ảnh bìa cần cấu hình server Storage |
 
-Seed dùng `DIRECT_URL` nếu đã điền, nếu không thì dùng `DATABASE_URL`; không cần khai báo thêm project ref. URL PostgreSQL cần đúng mật khẩu DB; mã hóa các ký tự đặc biệt trong mật khẩu nếu có. Không dùng Supabase API URL thay connection string.
+`DATABASE_URL` là connection string PostgreSQL ở mục **Connect**, không phải project API URL. Migration/import ưu tiên `DIRECT_URL` rồi đến `DATABASE_URL`. Mỗi thành viên dùng DB riêng; dữ liệu của người khác không tự đi kèm khi clone. Không commit `.env`, mật khẩu, token, DB backup hoặc tài khoản demo.
 
-Redis có thể dùng riêng hoặc dùng Redis development của nhóm với namespace riêng. Giữ URL ảnh public có sẵn trong `.env.example`; SePay, cron và thông tin ngân hàng chưa cần cấu hình ở bước này. Không chia sẻ `.env` hoặc đưa secrets lên GitHub.
+### 3. Khởi tạo DB và chạy
 
-### 3. Khởi tạo DB và chạy ứng dụng
-
-Kiểm tra cả hai URL trỏ đúng DB development của mình, rồi chạy:
+Kiểm tra URL trỏ đúng DB của mình trước khi chạy:
 
 ```bash
-npm ci
-npm run db:deploy
-npm run db:seed
-npm run dev
-```
-
-Mở [localhost:3000](http://localhost:3000). Auth/portal cần DB đã migration và Redis hoạt động.
-
-Seed tạo **8 tuyến tham khảo, 13 điểm đón, 5 tài khoản theo role, 3 nhân sự, 1 xe/16 ghế và 3 chuyến demo**, cùng cấu hình/chính sách hoàn tiền legacy. Các chuyến demo không phải lịch mở bán thật.
-
-Đăng nhập bằng email `<role viết thường>@go-trail.example.test`: `customer`, `leader`, `routemgr`, `hrmgr` hoặc `admin`; mật khẩu là `SEED_PASSWORD` đã điền. Đăng ký tại `/register` luôn tạo Customer. Migration 5 role chuyển Accountant cũ thành Customer bị khóa và thu hồi phiên; seed không tự mở lại tài khoản này.
-
-Seed có thể chạy lại và giữ các giá trị đã có; đổi `SEED_PASSWORD` không đổi mật khẩu tài khoản đã tạo.
-
-Ảnh tuyến được phục vụ từ Supabase Storage. Seed nạp thêm **148 vị trí ảnh của 8 tuyến** vào DB riêng từ manifest dùng chung; không tải binary ảnh về repo. Thành viên chạy app/seed không cần `SUPABASE_SERVICE_ROLE_KEY`; biến này chỉ dành cho người phụ trách upload dữ liệu ảnh.
-
-Chỉ seed DB development của mình. Seed/importer từ chối khi `NODE_ENV=production`; URL không tự cho biết một DB là development hay production.
-
-## Khi nhận code mới
-
-```bash
-npm ci
 npm run db:deploy
 npm run dev
 ```
 
-`db:deploy` chỉ áp dụng migrations chưa chạy trên DB của mình, không tạo lại toàn bộ DB. Chạy `db:seed` khi cần dữ liệu mẫu hoặc có hướng dẫn seed mới; migration và seed là hai việc riêng.
+Mở [localhost:3000](http://localhost:3000). `/register` tạo Customer; tài khoản nội bộ được quản trị viên môi trường cấp. Với DB hoàn toàn mới, liên hệ người phụ trách nhóm để bootstrap Admin theo quy trình nội bộ.
 
-## Lệnh thường dùng
+Nếu cần nạp snapshot tuyến và metadata media vào **DB development của mình**:
+
+```bash
+npm run db:catalog -- --apply
+npm run db:media -- --apply
+```
+
+Hai lệnh nạp dữ liệu tham chiếu, không sao chép khách hàng, mật khẩu, hóa đơn hoặc toàn bộ dữ liệu demo của nhóm. Xe, nhân sự, vật tư và chuyến được quản lý qua các màn nghiệp vụ. Import Excel vật tư thêm danh mục; tồn thay đổi qua phiếu nhập được duyệt và nghiệp vụ cấp/hoàn.
+
+`db:seed` dành cho fixture PostgreSQL local có thể bỏ; script không cho seed Supabase. Không reset DB có dữ liệu cần giữ.
+
+### 4. Thanh toán và cron
+
+Trang VietQR cung cấp hướng dẫn chuyển khoản. Webhook được xác thực và đối chiếu thành công mới xác nhận thanh toán; xem QR không tự chuyển hóa đơn sang Paid. Dùng môi trường kiểm thử khi chuẩn bị demo và kiểm soát việc phát sinh chuyển khoản thật.
+
+`POST /api/cron/expire-invoices` và `POST /api/cron/auto-close-departures` cần scheduler gọi định kỳ. Merge code hoặc đặt `CRON_SECRET` chưa tự tạo lịch chạy. CI chưa tự deploy hoặc migrate DB của thành viên.
+
+## Kiểm tra chất lượng
 
 | Lệnh | Mục đích |
 | --- | --- |
-| `npm run dev` | Chạy development |
-| `npm run lint` | Kiểm tra ESLint |
-| `npm run typecheck` | Sinh Prisma Client và kiểm tra TypeScript |
-| `npm test` | Tests trên DB PGlite cô lập, không dùng DB Supabase của thành viên |
-| `npm run test:catalog:http` | HTTP smoke catalog trên production build có sẵn, DB cô lập |
-| `npm run test:rbac:http` | Kiểm ma trận 5 role qua HTTP trên production build có sẵn, DB cô lập; không cần secrets bên ngoài |
-| `npm run build` | Build production |
-| `npm run db:status` | Xem migrations của DB đang cấu hình |
-| `npm run db:media` | Kiểm tra import metadata media bằng transaction rollback; `--apply` để áp dụng vào DB development của mình khi có manifest hoàn chỉnh |
-| `npm run audit:check` | Kiểm tra dependency theo baseline của nhóm |
+| `npm run lint` | ESLint |
+| `npm run typecheck` | Sinh Prisma/route types và kiểm TypeScript |
+| `npm test` | Các bộ test trên PGlite cô lập |
+| `npm run build` | Production build |
+| `npm run test:auth:http` | HTTP smoke Auth trên production build |
+| `npm run test:catalog:http` | HTTP smoke catalog |
+| `npm run test:rbac:http` | Ma trận quyền HTTP với DB và Redis mock cô lập |
+| `npm run test:assignments:concurrency` | Tranh chấp phân công trên PostgreSQL dùng một lần, cần Docker |
+| `npm run test:bookings:concurrency` | Tranh chấp ghế/thanh toán trên PostgreSQL dùng một lần, cần Docker |
+| `npm run audit:check` | Kiểm dependency theo security baseline có thời hạn |
+| `npm run db:status` | Kiểm migration trên DB đang cấu hình |
 
-## Cấu trúc dự án
+Chạy `npm run build` trước các HTTP smoke suite dùng production server. GitHub Actions kiểm lint, typecheck, tests, concurrency, build, HTTP RBAC và audit; kết quả từng commit ở [Actions](https://github.com/quynhtien1977/go-trail/actions).
 
-| Thư mục | Nội dung |
-| --- | --- |
-| `src/app/` | Pages và API |
-| `src/server/` | Auth, phân quyền và nghiệp vụ backend |
-| `src/schemas/` | Validation |
-| `prisma/` | Schema, migrations và seed |
-| `data/reference/` | Snapshot catalog dùng chung cho dữ liệu mẫu |
-| `tests/` | Unit/integration tests và HTTP smoke |
+## Quy trình nhóm
 
-## Làm việc trong nhóm
+- `main` giữ bản demo/báo cáo ổn định; `develop` tích hợp các thay đổi tiếp theo.
+- Tạo nhánh theo nhiệm vụ từ `develop`, mở PR vào `develop`. Đưa bản ổn định vào `main` bằng PR phát hành.
+- Kiểm CI đúng commit mới nhất, ghi kết quả thực tế và giữ đúng tác giả trong lịch sử Git.
+- Thay schema phải có migration. Thành viên cập nhật bằng `npm ci` và `npm run db:deploy`; không sửa migration đã áp dụng hoặc thay schema riêng bằng SQL Editor.
+- Yêu cầu nghiệp vụ công khai ở [PRD](docs/PRD.md). Tài liệu kiểm định, handoff và hướng dẫn demo nội bộ nhận từ người phụ trách nhóm.
 
-- Tạo branch theo nhiệm vụ từ `develop`, ví dụ `feat/trip-catalog`; mở PR vào `develop`. `main` dành cho bản ổn định/release.
-- PR cần mô tả thay đổi, cách kiểm thử, đồng đội review và CI của đúng head mới nhất PASS.
-- Khi thay cấu trúc DB, PR phải có `schema.prisma` và migration tương ứng. Không sửa migration đã áp dụng; không dùng SQL Editor để thay schema riêng rồi bỏ quên migration.
-- Người tạo migration dùng DB local có thể bỏ và shadow DB riêng; các thành viên khác áp dụng file migration bằng `db:deploy`. Không chạy reset trên DB có dữ liệu cần giữ.
-- Mỗi người có dữ liệu chạy thử riêng; chia sẻ dữ liệu khởi tạo qua seed/catalog trong repository.
-- CI kiểm tra chất lượng; chưa tự deploy hoặc migration DB của thành viên.
-- PRD và ghi chú kỹ thuật nội bộ được quản lý riêng, không nằm trong bản clone GitHub; nhận từ người phụ trách trước khi làm nghiệp vụ.
+## Nguồn tham khảo và giấy phép
+
+Đồ án tham khảo bố cục giao diện, thông tin tuyến và tư liệu công khai từ [Go-Trail](https://gotrail.vn/). Đây là dự án học tập độc lập, không phải website chính thức của Go-Trail. Dữ liệu giao dịch dùng để demo không phải báo cáo hoạt động thực tế của doanh nghiệp.
+
+Mã nguồn do nhóm xây dựng được phát hành theo [MIT License](LICENSE). Hình ảnh, logo, thương hiệu, nội dung tham chiếu và thư viện bên thứ ba vẫn tuân theo quyền/giấy phép của chủ sở hữu tương ứng; MIT của repo không cấp lại quyền sở hữu những tài sản đó.
+
+Xem [contributors](https://github.com/quynhtien1977/go-trail/graphs/contributors) và lịch sử PR để theo dõi đóng góp của nhóm.

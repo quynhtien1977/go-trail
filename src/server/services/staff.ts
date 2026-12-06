@@ -3,6 +3,7 @@ import { hash } from "bcryptjs";
 import type { z } from "zod";
 import { inTransaction, type Database } from "@/server/repositories/database";
 import * as staff from "@/server/repositories/staff";
+import { insertLoginAccount, saveInternalProfile, withAccountAccessTransaction } from "@/server/repositories/accounts";
 import type { Page } from "@/schemas/catalog";
 import { createStaffSchema, staffQuerySchema, updateStaffSchema, type StaffDto } from "@/schemas/staff";
 import { requireActor, requireRole, type Actor, type AuthDatabase } from "@/server/auth/authorization";
@@ -69,12 +70,13 @@ export async function createStaff(db: Database, identity: Actor, input: unknown,
   if ((data.staff_type === "Leader") !== (account !== undefined)) throw new AppError("INVALID_INPUT", 422);
   // Hash before the transaction so the bcrypt cost does not hold row locks.
   const password_hash = account && await hash(account.password, 12);
-  return inTransaction(db, async (tx) => {
+  const transact = account ? withAccountAccessTransaction : inTransaction;
+  return transact(db, async (tx) => {
     const actor = await hrManager(tx, identity);
     let user_id: number | undefined;
     if (account && password_hash) {
-      const user = await staff.insertUser(tx, { email: account.email, password_hash, full_name: data.full_name,
-        phone: data.phone, role: "Leader", status: "Active" });
+      const user = await insertLoginAccount(tx, { email: account.email, password_hash, full_name: data.full_name,
+        phone: data.phone }, "Leader");
       if (!user) throw new AppError("RESOURCE_CONFLICT", 409);
       user_id = user.user_id;
       await writeAudit(tx, actor.user_id, { action: "LeaderAccountCreated", record_id: user_id });
@@ -96,13 +98,20 @@ export async function updateStaff(db: Database, identity: Actor, staffId: number
     if (licenseChanged) assertLicense(current.staff_type, next, now);
     // Crew still held by a departure must stay Active, and a Driver's licence must cover each of those days.
     if (licenseChanged || (current.status === "Active" && next.status === "Inactive")) {
-      const days = (await staff.findAssignedDepartureDates(tx, staffId, closedDepartures))
+      const days = (await staff.findAssignedDepartureDates(tx, staffId, closedDepartures, next.status === "Inactive"))
         .map((row) => vietnamDay(row.departure.departure_date).date);
       if (days.length && (next.status !== "Active" || (current.staff_type === "Driver" && days.some((day) => next.license_expiry! < day)))) {
         throw new AppError("RESOURCE_CONFLICT", 409);
       }
     }
-    return dto(await staff.updateStaff(tx, staffId, patch));
+    const updated = await staff.updateStaff(tx, staffId, patch);
+    if (current.user && (data.full_name !== undefined || data.phone !== undefined)) {
+      await saveInternalProfile(tx, current.user.user_id, {
+        ...(data.full_name === undefined ? {} : { full_name: data.full_name }),
+        ...(data.phone === undefined ? {} : { phone: data.phone }),
+      });
+    }
+    return dto(updated);
   });
 }
 

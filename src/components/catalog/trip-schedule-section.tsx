@@ -1,12 +1,16 @@
 "use client";
 
+import { LoadMoreButton } from "@/components/ui/pagination";
+
 import { useState, useRef, useEffect, useCallback } from "react";
 import Image from "next/image";
-import type { TripDto, PickupDto, Page } from "@/schemas/catalog";
+import type { DepartureEquipmentDto, TripDto, PickupDto, Page } from "@/schemas/catalog";
 import { RefreshCw, AlertCircle, ChevronLeft, ChevronRight, Maximize2, ImageOff } from "lucide-react";
 import type { LightboxImage } from "./trip-lightbox";
+import { DepartureSupplies } from "./departure-equipment";
 
 interface TripScheduleSectionProps {
+  supplies?: DepartureEquipmentDto["supplies"];
   trip: TripDto;
   pickups: PickupDto[];
   pickupsPageMeta: Page<PickupDto>["pagination"] | null;
@@ -22,6 +26,7 @@ interface TripScheduleSectionProps {
 }
 
 export function TripScheduleSection({
+  supplies,
   trip,
   pickups,
   pickupsPageMeta,
@@ -80,8 +85,9 @@ export function TripScheduleSection({
       {/* LỊCH TRÌNH CHI TIẾT */}
       <div className="schedule-box">
         <h2 className="text-[26px] sm:text-[30px] font-bold text-black uppercase mb-4 tracking-tight">
-          LỊCH TRÌNH CHI TIẾT
+          LỊCH TRÌNH THAM KHẢO
         </h2>
+        <p className="mb-4 text-sm text-[#5C636A]">Giờ khởi hành và giờ đón thực tế được hiển thị khi chọn chuyến.</p>
 
         <div className="border border-neutral-300 rounded-[5px] overflow-hidden bg-white shadow-2xs">
           <button
@@ -208,22 +214,9 @@ export function TripScheduleSection({
                       </div>
                     ) : (
                       hasMorePickups && onLoadMorePickups && (
-                        <div className="text-center pt-2">
-                          <button
-                            type="button"
-                            onClick={onLoadMorePickups}
-                            disabled={loadingMorePickups}
-                            className="inline-flex items-center gap-2 px-4 py-2 bg-neutral-100 hover:bg-neutral-200 text-neutral-800 text-xs font-bold rounded-[6px] transition-colors cursor-pointer"
-                          >
-                            {loadingMorePickups ? (
-                              <>
-                                <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Đang tải thêm điểm đón...
-                              </>
-                            ) : (
-                              <>Xem thêm điểm đón ({pickupsPageMeta.totalItems - pickups.length} điểm còn lại)</>
-                            )}
-                          </button>
-                        </div>
+                        <LoadMoreButton onClick={onLoadMorePickups} pending={loadingMorePickups}
+                          pendingLabel="Đang tải thêm điểm đón..."
+                          label={`Xem thêm điểm đón (${pickupsPageMeta.totalItems - pickups.length} điểm còn lại)`} />
                       )
                     )}
                   </div>
@@ -347,6 +340,7 @@ export function TripScheduleSection({
           </div>
         </div>
       </div>
+      {supplies && <DepartureSupplies supplies={supplies} />}
     </div>
   );
 }

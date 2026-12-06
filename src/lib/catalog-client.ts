@@ -7,63 +7,12 @@ import type {
   TripInput,
   TripPatch,
 } from "@/schemas/catalog";
-import toursData from "./fixtures/gotrail-tours.json";
-
 import { getLegacyMediaUrl } from "@/lib/legacy-media";
 
 export const FALLBACK_TRIP_IMAGE = getLegacyMediaUrl(
   "shared-bus-background",
   "https://anqtlegcsrqzqenytrjo.supabase.co/storage/v1/object/public/gotrail-media/site/banners/d7cf75bcc0e815c69d0988e6cdee4add198766fc1dbac81e8c408049ccad1db8.webp"
 );
-
-interface FixtureTour {
-  slug: string;
-  link: string;
-  tags?: string[];
-  time?: string;
-  difficultyIcon?: string;
-}
-
-const fixtureMap = new Map<string, FixtureTour>();
-for (const item of toursData as FixtureTour[]) {
-  if (item.link) {
-    fixtureMap.set(item.link.trim(), item);
-    // Also map normalized key without trailing slash
-    fixtureMap.set(item.link.trim().replace(/\/+$/, ""), item);
-  }
-  if (item.slug) {
-    fixtureMap.set(item.slug.trim(), item);
-  }
-}
-
-/**
- * Maps a trip to display tags and difficulty icon based on its source_url or slug,
- * with graceful fallback for manual / custom trips. Images come from the API's cover_image_url.
- */
-export function getTripMedia(trip: { source_url?: string | null; name?: string }): {
-  tags: string[];
-  difficultyIcon: string;
-} {
-  if (trip.source_url) {
-    const rawUrl = trip.source_url.trim();
-    const matched =
-      fixtureMap.get(rawUrl) || fixtureMap.get(rawUrl.replace(/\/+$/, ""));
-    if (matched) {
-      return {
-        tags: (matched.tags || []).filter(
-          (t) => !t.toLowerCase().includes("chinh phục")
-        ),
-        difficultyIcon: matched.difficultyIcon || "/ref/i-do-kho-2.svg",
-      };
-    }
-  }
-
-  // Fallback for manual or unmatched trips
-  return {
-    tags: ["Trekking", "Xe bus khứ hồi", "Leader dẫn đoàn"],
-    difficultyIcon: "/ref/i-do-kho-2.svg",
-  };
-}
 
 /**
  * Formats Decimal/string VND amount into readable Vietnamese currency format.
@@ -76,6 +25,14 @@ export function formatVnd(amount: string | number): string {
   } catch {
     return `${amount} đ`;
   }
+}
+
+export function departurePriceAt(departure: Pick<DepartureDto, "price" | "original_price" | "sale">, now: number) {
+  const { price, original_price, sale } = departure;
+  if (!sale) return { price, original: original_price };
+  const regular = original_price ?? price;
+  return Date.parse(sale.starts_at) <= now && now < Date.parse(sale.ends_at)
+    ? { price: sale.price, original: regular } : { price: regular, original: undefined };
 }
 
 /**
@@ -105,7 +62,7 @@ export async function fetchPublicTrips(params?: {
   pageSize?: number;
   q?: string;
   city?: string;
-}): Promise<Page<TripSummaryDto>> {
+}, signal?: AbortSignal): Promise<Page<TripSummaryDto>> {
   const query = new URLSearchParams();
   if (params?.page) query.set("page", String(params.page));
   if (params?.pageSize) query.set("pageSize", String(params.pageSize));
@@ -116,6 +73,7 @@ export async function fetchPublicTrips(params?: {
     method: "GET",
     headers: { Accept: "application/json" },
     cache: "no-store",
+    signal,
   });
 
   if (!res.ok) {
@@ -188,7 +146,7 @@ export async function fetchPublicTripPickups(
 
 export async function fetchPublicTripDeparturesPage(
   tripId: number | string,
-  params?: { page?: number; pageSize?: number }
+  params?: { page?: number; pageSize?: number; signal?: AbortSignal }
 ): Promise<Page<DepartureDto>> {
   const query = new URLSearchParams();
   if (params?.page) query.set("page", String(params.page));
@@ -199,6 +157,7 @@ export async function fetchPublicTripDeparturesPage(
     method: "GET",
     headers: { Accept: "application/json" },
     cache: "no-store",
+    signal: params?.signal,
   });
 
   if (!res.ok) {
@@ -230,10 +189,12 @@ export async function fetchPublicTripDepartures(
 export async function fetchStaffTrips(params?: {
   page?: number;
   pageSize?: number;
+  view?: "options";
 }): Promise<Page<TripSummaryDto>> {
   const query = new URLSearchParams();
   if (params?.page) query.set("page", String(params.page));
   if (params?.pageSize) query.set("pageSize", String(params.pageSize));
+  if (params?.view) query.set("view", params.view);
 
   const res = await fetch(`/api/staff/trips?${query.toString()}`, {
     method: "GET",
@@ -253,14 +214,19 @@ export async function fetchStaffTrips(params?: {
   return json.data;
 }
 
-export async function createStaffTrip(data: TripInput): Promise<TripDto> {
+function tripWrite(data: TripInput | TripPatch, cover?: File) {
+  const value = JSON.stringify(data);
+  if (!cover) return { body: value, headers: { "Content-Type": "application/json", Accept: "application/json" } };
+  const body = new FormData();
+  body.set("trip", value);
+  body.set("cover", cover);
+  return { body, headers: new Headers({ Accept: "application/json" }) };
+}
+
+export async function createStaffTrip(data: TripInput, cover?: File): Promise<TripDto> {
   const res = await fetch("/api/staff/trips", {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-    },
-    body: JSON.stringify(data),
+    ...tripWrite(data, cover),
   });
 
   if (!res.ok) {
@@ -276,15 +242,12 @@ export async function createStaffTrip(data: TripInput): Promise<TripDto> {
 
 export async function updateStaffTrip(
   id: number,
-  data: TripPatch
+  data: TripPatch,
+  cover?: File,
 ): Promise<TripDto> {
   const res = await fetch(`/api/staff/trips/${id}`, {
     method: "PATCH",
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-    },
-    body: JSON.stringify(data),
+    ...tripWrite(data, cover),
   });
 
   if (!res.ok) {
@@ -317,11 +280,12 @@ export async function retireStaffTrip(id: number): Promise<TripDto> {
 
 export async function fetchStaffPickupsPage(
   tripId: number,
-  params?: { page?: number; pageSize?: number }
+  params?: { page?: number; pageSize?: number; view?: "options" }
 ): Promise<Page<PickupDto>> {
   const query = new URLSearchParams();
   if (params?.page) query.set("page", String(params.page));
   if (params?.pageSize) query.set("pageSize", String(params.pageSize));
+  if (params?.view) query.set("view", params.view);
   const queryString = query.toString() ? `?${query.toString()}` : "";
 
   const res = await fetch(`/api/staff/trips/${tripId}/pickups${queryString}`, {

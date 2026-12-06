@@ -9,7 +9,7 @@ export type DataClient = Database | Transaction;
 export function inTransaction<T>(
   db: Database,
   work: (tx: Transaction) => Promise<T>,
-  options?: { isolationLevel: "RepeatableRead" },
+  options?: { isolationLevel?: "RepeatableRead"; timeout?: number },
 ) {
   return db.$transaction(work, options);
 }

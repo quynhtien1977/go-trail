@@ -5,8 +5,25 @@ import Link from "next/link";
 import Image from "next/image";
 import { Navbar } from "@/components/ui/navbar";
 import { Footer } from "@/components/ui/footer";
-import { TrailbusCarousel } from "@/components/catalog/trailbus-carousel";
+import { TripCatalog } from "@/components/catalog/trip-catalog";
+import { usePublicCatalog } from "@/components/catalog/use-public-catalog";
 import { getLegacyMediaUrl } from "@/lib/legacy-media";
+import { Minus, Plus } from "lucide-react";
+
+const regions = [
+  { name: "Miền Nam", routes: [
+    ["Chứa Chan", "bus-trail-chua-chan"], ["Cát Tiên", "bus-trail-cat-tien"], ["Núi Dinh", "bus-trail-nui-dinh"],
+    ["Bà Đen", "trail-bus-ba-den"], ["Lang Biang", "trail-bus-lang-biang"],
+    ["Núi Thị Vải", "trail-bus-thi-vai"], ["Tà Cú – Kê Gà", "trail-bus-ta-cu-ke-ga"],
+  ] },
+  { name: "Miền Bắc", routes: [
+    ["Lảo Thẩn", "trail-bus-lao-than"], ["Ba Vì", "trail-bus-ba-vi"],
+    ["Suối Cửa Tử", "trail-bus-suoi-cua-tu"], ["Tam Đảo", "trail-bus-tam-dao"],
+  ] },
+] as const;
+
+const regionBadgeClass =
+  "inline-flex min-h-11 items-center justify-center rounded-[5px] px-3 py-2.5 text-center text-sm font-semibold leading-snug sm:w-[178px] sm:text-[18px]";
 
 interface FaqItem {
   q: string;
@@ -34,16 +51,10 @@ const FAQS: FaqItem[] = [
 
 export default function Home() {
   const [openFaq, setOpenFaq] = useState<number | null>(0);
-  const [selectedCity, setSelectedCity] = useState<string | null>(null);
+  const catalog = usePublicCatalog();
 
   const toggleFaq = (index: number) => {
     setOpenFaq(openFaq === index ? null : index);
-  };
-
-  const handleRegionClick = (city: string) => {
-    setSelectedCity(city);
-    const el = document.getElementById("system-trailbus");
-    if (el) el.scrollIntoView({ behavior: "smooth" });
   };
 
   return (
@@ -146,96 +157,33 @@ export default function Home() {
                     <span className="text-[#FFC107]">trail</span>
                   </h2>
                   <p className="text-[18px] text-[#212529] leading-relaxed mb-10 max-w-2xl">
-                    Cách trung tâm Hà Nội và TP.HCM không quá 5 tiếng di chuyển, những chuyến trail bus
-                    của chúng tôi sẽ đưa và đón bạn về trong vòng 24 giờ, phù hợp với bất cứ nhu cầu di
-                    chuyển và khám phá cho cuối tuần của bạn.
+                    Khám phá các cung trekking từ Hà Nội và TP.HCM bằng xe khứ hồi.
+                    Xem lịch trình và giờ khởi hành ở từng tuyến để chọn chuyến phù hợp.
                   </p>
                 </div>
 
                 <div className="flex flex-col gap-6">
-                  {/* Row 1: Miền Nam */}
-                  <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 sm:gap-6">
-                    {/* Region Label: Width 178px, Bold, Yellow #fbbf24 */}
-                    <div className="w-[178px] shrink-0 text-center uppercase font-bold text-[18px] py-2.5 px-3 rounded-[5px] bg-[#fbbf24] text-white shadow-sm">
-                      MIỀN NAM
+                  {regions.map(region => (
+                    <div key={region.name} className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:gap-6">
+                      <h3 className={`${regionBadgeClass} w-[178px] shrink-0 bg-[#fbbf24] font-bold uppercase text-[#121212] shadow-sm`}>
+                        {region.name}
+                      </h3>
+                      <div className="grid w-full min-w-0 grid-cols-2 gap-3 sm:w-auto sm:flex sm:flex-wrap sm:gap-6">
+                        {region.routes.map(([label, slug]) => {
+                          const trip = catalog.trips.find(item => item.source_url?.replace(/\/$/, "").endsWith(`/${slug}`));
+                          return trip ? (
+                            <Link key={slug} href={`/trips/${trip.trip_id}`}
+                              className={`${regionBadgeClass} bg-[#186734] text-white transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#186734]`}>
+                              {label}
+                            </Link>
+                          ) : null;
+                        })}
+                        {catalog.phase === "ready" && <span className={`${regionBadgeClass} bg-[#cbd5e1] text-[#555]`}>Dự kiến 2027</span>}
+                        {catalog.phase === "loading" && <span role="status" className="py-2 text-sm text-neutral-600">Đang tải tuyến…</span>}
+                        {catalog.phase === "error" && <Link href="#system-trailbus" className="py-2 text-sm font-semibold underline">Xem danh sách tuyến</Link>}
+                      </div>
                     </div>
-                    {/* Region List */}
-                    <div className="flex flex-wrap gap-4 sm:gap-6">
-                      <button
-                        type="button"
-                        onClick={() => handleRegionClick("Đồng Nai")}
-                        className="w-[178px] text-center font-semibold text-[18px] py-2.5 px-4 rounded-[5px] bg-[#186734] text-white hover:opacity-85 transition-opacity cursor-pointer"
-                      >
-                        Chứa Chan
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleRegionClick("Đồng Nai")}
-                        className="w-[178px] text-center font-semibold text-[18px] py-2.5 px-4 rounded-[5px] bg-[#186734] text-white hover:opacity-85 transition-opacity cursor-pointer"
-                      >
-                        Cát Tiên
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleRegionClick("Bà Rịa - Vũng Tàu")}
-                        className="w-[178px] text-center font-semibold text-[18px] py-2.5 px-4 rounded-[5px] bg-[#186734] text-white hover:opacity-85 transition-opacity cursor-pointer"
-                      >
-                        Núi Dinh
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleRegionClick("Tây Ninh")}
-                        className="w-[178px] text-center font-semibold text-[18px] py-2.5 px-4 rounded-[5px] bg-[#186734] text-white hover:opacity-85 transition-opacity cursor-pointer"
-                      >
-                        Bà Đen
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleRegionClick("Lâm Đồng")}
-                        className="w-[178px] text-center font-semibold text-[18px] py-2.5 px-4 rounded-[5px] bg-[#186734] text-white hover:opacity-85 transition-opacity cursor-pointer"
-                      >
-                        Lang Biang
-                      </button>
-                      <span className="w-[178px] text-center font-semibold text-[18px] py-2.5 px-4 rounded-[5px] bg-[#cbd5e1] text-[#555] cursor-not-allowed">
-                        XX/2025
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Row 2: Miền Bắc */}
-                  <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 sm:gap-6">
-                    {/* Region Label: Width 178px, Bold, Yellow #fbbf24 */}
-                    <div className="w-[178px] shrink-0 text-center uppercase font-bold text-[18px] py-2.5 px-3 rounded-[5px] bg-[#fbbf24] text-white shadow-sm">
-                      MIỀN BẮC
-                    </div>
-                    {/* Region List */}
-                    <div className="flex flex-wrap gap-4 sm:gap-6">
-                      <button
-                        type="button"
-                        onClick={() => handleRegionClick("Hà Nội")}
-                        className="w-[178px] text-center font-semibold text-[18px] py-2.5 px-4 rounded-[5px] bg-[#186734] text-white hover:opacity-85 transition-opacity cursor-pointer"
-                      >
-                        Ba Vì
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleRegionClick("Thái Nguyên")}
-                        className="w-[178px] text-center font-semibold text-[18px] py-2.5 px-4 rounded-[5px] bg-[#186734] text-white hover:opacity-85 transition-opacity cursor-pointer"
-                      >
-                        Suối Cửa Tử
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleRegionClick("Vĩnh Phúc")}
-                        className="w-[178px] text-center font-semibold text-[18px] py-2.5 px-4 rounded-[5px] bg-[#186734] text-white hover:opacity-85 transition-opacity cursor-pointer"
-                      >
-                        Tam Đảo
-                      </button>
-                      <span className="w-[178px] text-center font-semibold text-[18px] py-2.5 px-4 rounded-[5px] bg-[#cbd5e1] text-[#555] cursor-not-allowed">
-                        XX/2025
-                      </span>
-                    </div>
-                  </div>
+                  ))}
                 </div>
               </div>
 
@@ -256,7 +204,7 @@ export default function Home() {
             ========================================================================= */}
         <section
           id="system-trailbus"
-          className="section-trailbus py-[95px] relative"
+          className="section-trailbus relative scroll-mt-[102px] py-12 lg:py-[95px]"
           style={{
             backgroundColor: "#9ACE7D",
             backgroundImage: "url('/ref/topo-2.svg')",
@@ -264,7 +212,7 @@ export default function Home() {
           }}
         >
           <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8">
-            <TrailbusCarousel initialCity={selectedCity} onCitySelect={setSelectedCity} />
+            <TripCatalog {...catalog} layout="carousel" />
           </div>
         </section>
 
@@ -369,7 +317,7 @@ export default function Home() {
         {/* =========================================================================
             8. SECTION FAQ (NHỮNG CÂU HỎI THƯỜNG GẶP - HOTLINE CỦA TEAM)
             ========================================================================= */}
-        <section className="section-faq bg-[#EEEEEE] py-16 px-4 sm:px-8">
+        <section id="faq" className="section-faq scroll-mt-[126px] bg-[#EEEEEE] py-16 px-4 sm:px-8">
           <div className="max-w-[1280px] mx-auto">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
               {/* Left Column: Title and Hotline của team */}
@@ -389,6 +337,10 @@ export default function Home() {
                     0972699242
                   </a>
                 </p>
+                <p id="booking-policy" className="scroll-mt-[126px] text-sm leading-relaxed text-neutral-700">
+                  Vé đã thanh toán không áp dụng hủy, hoàn hoặc chuyển chuyến. Chỗ chưa thanh toán
+                  được giữ đến thời hạn ghi trên hóa đơn.
+                </p>
               </div>
 
               {/* Right Column: Accordion */}
@@ -403,12 +355,12 @@ export default function Home() {
                       <button
                         type="button"
                         onClick={() => toggleFaq(idx)}
+                        aria-expanded={isOpen}
                         className="w-full p-5 text-left flex items-center justify-between font-bold text-base sm:text-lg text-neutral-900 hover:text-[#4CA62F] transition-colors"
                       >
                         <span>{faq.q}</span>
-                        <span className="text-xl font-bold ml-4 text-neutral-500">
-                          {isOpen ? "−" : "+"}
-                        </span>
+                        {isOpen ? <Minus aria-hidden="true" className="ml-4 size-5 shrink-0 text-neutral-600" />
+                          : <Plus aria-hidden="true" className="ml-4 size-5 shrink-0 text-neutral-600" />}
                       </button>
                       {isOpen && (
                         <div className="px-5 pb-5 text-neutral-600 text-sm leading-relaxed border-t border-neutral-100 pt-3">
@@ -431,7 +383,7 @@ export default function Home() {
             <p className="text-xl sm:text-2xl lg:text-3xl font-bold text-neutral-800 leading-relaxed">
               Hãy để <strong className="text-black font-extrabold">GO TRAIL</strong> trở thành một
               phần trong cuộc sống của bạn – một tấm vé cho hành trình xanh, một thói quen cuối tuần
-              đầy cảm hứng!🚍🌿
+              đầy cảm hứng!
             </p>
           </div>
         </section>

@@ -1,81 +1,35 @@
-"use client"
+"use client";
 
-import { Tabs as TabsPrimitive } from "@base-ui/react/tabs"
-import { cva, type VariantProps } from "class-variance-authority"
-import { cn } from "cn"
+import { Tabs as Primitive } from "@base-ui/react/tabs";
+import { cn } from "@/lib/utils";
 
-function Tabs({
-  className,
-  orientation = "horizontal",
-  ...props
-}: TabsPrimitive.Root.Props) {
+export type TabsTone = "default" | "backoffice";
+
+export const selectionClass = "inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-md px-3 text-sm font-semibold leading-tight text-neutral-700 hover:bg-neutral-100 data-active:hover:bg-green-800 aria-pressed:hover:bg-green-800 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-green-800 data-active:bg-green-800 data-active:text-white aria-pressed:bg-green-800 aria-pressed:text-white disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0";
+
+export const backOfficeSelectionClass = "backoffice-selection inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-[6px] px-3 text-sm font-semibold leading-tight focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#2458A6] disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0";
+
+export function Tabs({ className, ...props }: Primitive.Root.Props) {
+  return <Primitive.Root className={cn("flex min-w-0 flex-col gap-4", className)} {...props} />;
+}
+
+export function TabsList({ tone = "default", className, ...props }: Primitive.List.Props & { tone?: TabsTone }) {
   return (
-    <TabsPrimitive.Root
-      data-slot="tabs"
-      data-orientation={orientation}
+    <Primitive.List
       className={cn(
-        "group/tabs flex gap-2 data-horizontal:flex-col",
-        className
+        "grid grid-cols-2 gap-1 rounded-[8px] border bg-white p-1 [&>:last-child:nth-child(odd)]:col-span-2 sm:flex sm:flex-wrap",
+        tone === "backoffice" ? "border-[#D8E2EF]" : "border-neutral-200",
+        className,
       )}
       {...props}
     />
-  )
+  );
 }
 
-const tabsListVariants = cva(
-  "group/tabs-list inline-flex w-fit items-center justify-center rounded-lg p-[3px] text-muted-foreground group-data-horizontal/tabs:h-8 group-data-vertical/tabs:h-fit group-data-vertical/tabs:flex-col data-[variant=line]:rounded-none",
-  {
-    variants: {
-      variant: {
-        default: "bg-muted",
-        line: "gap-1 bg-transparent",
-      },
-    },
-    defaultVariants: {
-      variant: "default",
-    },
-  }
-)
-
-function TabsList({
-  className,
-  variant = "default",
-  ...props
-}: TabsPrimitive.List.Props & VariantProps<typeof tabsListVariants>) {
-  return (
-    <TabsPrimitive.List
-      data-slot="tabs-list"
-      data-variant={variant}
-      className={cn(tabsListVariants({ variant }), className)}
-      {...props}
-    />
-  )
+export function TabsTrigger({ tone = "default", className, ...props }: Primitive.Tab.Props & { tone?: TabsTone }) {
+  return <Primitive.Tab className={cn(tone === "backoffice" ? backOfficeSelectionClass : selectionClass, className)} {...props} />;
 }
 
-function TabsTrigger({ className, ...props }: TabsPrimitive.Tab.Props) {
-  return (
-    <TabsPrimitive.Tab
-      data-slot="tabs-trigger"
-      className={cn(
-        "relative inline-flex h-[calc(100%-1px)] flex-1 items-center justify-center gap-1.5 rounded-md border border-transparent px-1.5 py-0.5 text-sm font-medium whitespace-nowrap text-foreground/60 transition-all group-data-vertical/tabs:w-full group-data-vertical/tabs:justify-start hover:text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 has-data-[icon=inline-end]:pr-1 has-data-[icon=inline-start]:pl-1 aria-disabled:pointer-events-none aria-disabled:opacity-50 dark:text-muted-foreground dark:hover:text-foreground group-data-[variant=default]/tabs-list:data-active:shadow-sm group-data-[variant=line]/tabs-list:data-active:shadow-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-        "group-data-[variant=line]/tabs-list:bg-transparent group-data-[variant=line]/tabs-list:data-active:bg-transparent dark:group-data-[variant=line]/tabs-list:data-active:border-transparent dark:group-data-[variant=line]/tabs-list:data-active:bg-transparent",
-        "data-active:bg-background data-active:text-foreground dark:data-active:border-input dark:data-active:bg-input/30 dark:data-active:text-foreground",
-        "after:absolute after:bg-foreground after:opacity-0 after:transition-opacity group-data-horizontal/tabs:after:inset-x-0 group-data-horizontal/tabs:after:bottom-[-5px] group-data-horizontal/tabs:after:h-0.5 group-data-vertical/tabs:after:inset-y-0 group-data-vertical/tabs:after:-right-1 group-data-vertical/tabs:after:w-0.5 group-data-[variant=line]/tabs-list:data-active:after:opacity-100",
-        className
-      )}
-      {...props}
-    />
-  )
+export function TabsContent({ className, ...props }: Primitive.Panel.Props) {
+  return <Primitive.Panel className={cn("min-w-0 focus-visible:outline-[#2458A6]", className)} {...props} />;
 }
-
-function TabsContent({ className, ...props }: TabsPrimitive.Panel.Props) {
-  return (
-    <TabsPrimitive.Panel
-      data-slot="tabs-content"
-      className={cn("flex-1 text-sm outline-none", className)}
-      {...props}
-    />
-  )
-}
-
-export { Tabs, TabsList, TabsTrigger, TabsContent, tabsListVariants }

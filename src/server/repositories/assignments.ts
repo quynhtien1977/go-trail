@@ -5,7 +5,7 @@ import type { DataClient, Transaction } from "./database";
 const assignmentSelect = { departure_id: true, status: true, invoice_owner_user_id: true,
   vehicles: { orderBy: { dep_vehicle_id: "asc" }, select: { dep_vehicle_id: true, vehicle_id: true,
     vehicle: { select: { plate_number: true, seat_count: true } }, _count: { select: { seats: true } },
-    staff: { orderBy: { dep_staff_id: "asc" }, select: { dep_staff_id: true, staff_id: true, role_in_trip: true,
+    staff: { orderBy: { dep_staff_id: "asc" }, select: { dep_staff_id: true, staff_id: true, role_in_trip: true, agreed_fee: true,
       staff: { select: { full_name: true, user_id: true, status: true, staff_type: true } } } } } },
 } satisfies Prisma.DepartureSelect;
 export type AssignmentRow = Prisma.DepartureGetPayload<{ select: typeof assignmentSelect }>;
@@ -39,7 +39,7 @@ export async function lockStaff(tx: Transaction, staffId: number) {
 export type StaffRow = NonNullable<Awaited<ReturnType<typeof lockStaff>>>;
 export function findStaffAssignment(db: DataClient, departureId: number, staffId: number, role: StaffType) {
   return db.departureStaff.findUnique({ where: { departure_id_staff_id_role_in_trip: { departure_id: departureId, staff_id: staffId, role_in_trip: role } },
-    select: { dep_vehicle_id: true } });
+    select: { dep_vehicle_id: true, agreed_fee: true } });
 }
 export function countBusyStaff(db: DataClient, departureId: number, staffId: number, range: { gte: Date; lt: Date }, excludedStatuses: readonly DepartureStatus[]) {
   return db.departureStaff.count({ where: { staff_id: staffId,
@@ -48,11 +48,12 @@ export function countBusyStaff(db: DataClient, departureId: number, staffId: num
 export function countDrivers(db: DataClient, depVehicleId: number) {
   return db.departureStaff.count({ where: { dep_vehicle_id: depVehicleId, role_in_trip: "Driver" } });
 }
-export function insertStaff(tx: Transaction, data: { departure_id: number; staff_id: number; role_in_trip: StaffType; dep_vehicle_id: number }) {
+export function insertStaff(tx: Transaction, data: { departure_id: number; staff_id: number; role_in_trip: StaffType; dep_vehicle_id: number; agreed_fee?: string }) {
   return tx.departureStaff.create({ data });
 }
 export function findStaffAssignmentById(db: DataClient, departureId: number, assignmentId: number) {
-  return db.departureStaff.findFirst({ where: { dep_staff_id: assignmentId, departure_id: departureId }, select: { staff_id: true } });
+  return db.departureStaff.findFirst({ where: { dep_staff_id: assignmentId, departure_id: departureId },
+    select: { staff_id: true, role_in_trip: true, dep_vehicle_id: true, agreed_fee: true } });
 }
 export function removeStaff(tx: Transaction, departureId: number, assignmentId: number) {
   return tx.departureStaff.deleteMany({ where: { dep_staff_id: assignmentId, departure_id: departureId } });
