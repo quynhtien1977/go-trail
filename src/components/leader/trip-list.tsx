@@ -1,6 +1,7 @@
 "use client";
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Pagination } from "@/components/ui/pagination";
 import Link from "next/link";
 import { useState } from "react";
 import { Backpack, CalendarDays, ChevronRight, MapPin } from "lucide-react";
@@ -19,8 +20,13 @@ const emptyCopy: Record<TripTab, string> = {
 
 export function TripList({ departures }: { departures: LeaderDepartureSummary[] }) {
   const [tab, setTab] = useState<TripTab>(() => defaultTripTab(departures));
+  const [page, setPage] = useState(1);
   const counts = countByTab(departures);
   const visible = departuresForTab(departures, tab);
+  const pageSize = 12;
+  const totalPages = Math.ceil(visible.length / pageSize);
+  const currentPage = Math.min(page, Math.max(1, totalPages));
+  const pageItems = visible.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
   return (
     <div className="space-y-4 md:space-y-6">
@@ -29,7 +35,7 @@ export function TripList({ departures }: { departures: LeaderDepartureSummary[] 
         <p className="mt-1 text-sm text-[#5C636A]">Chỉ hiển thị chuyến bạn phụ trách.</p>
       </div>
 
-      <Tabs value={tab} onValueChange={value => setTab(value as TripTab)}>
+      <Tabs value={tab} onValueChange={value => { setTab(value as TripTab); setPage(1); }}>
         <TabsList aria-label="Lọc theo trạng thái chuyến">
           {tripTabs.map(item => <TabsTrigger key={item.id} value={item.id}>{item.label} ({counts[item.id]})</TabsTrigger>)}
         </TabsList>
@@ -44,7 +50,7 @@ export function TripList({ departures }: { departures: LeaderDepartureSummary[] 
         </EmptyState>
       ) : (
         <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {visible.map((departure) => (
+          {pageItems.map((departure) => (
             <li key={departure.departure_id} className="flex flex-col rounded-[5px] border border-[#E0E0E0] bg-white p-4">
               <div className="flex items-start justify-between gap-3">
                 <h2 className="min-w-0 break-words text-lg font-bold leading-snug">{departure.trip.name}</h2>
@@ -76,6 +82,8 @@ export function TripList({ departures }: { departures: LeaderDepartureSummary[] 
           ))}
         </ul>
       )}
+          <Pagination page={currentPage} totalPages={totalPages} totalItems={visible.length} pageSize={pageSize}
+            noun="chuyến" label="Phân trang chuyến được phân công" onChange={setPage} />
         </TabsContent>
       </Tabs>
     </div>

@@ -26,7 +26,7 @@ import { SupplierDialog } from "./supplier-dialog";
 import { RemoveWarehouseRecordDialog } from "./remove-warehouse-record-dialog";
 
 const endpoint = "/api/staff/supplies/receipts";
-const labels = { Draft: "Nháp", Pending: "Chờ duyệt", Returned: "Đã trả lại", Posted: "Đã nhập kho" } as const;
+const labels = { Draft: "Nháp", Pending: "Chờ duyệt", Returned: "Cần bổ sung", Posted: "Đã nhập kho" } as const;
 const colors = { Draft: "gray", Pending: "amber", Returned: "red", Posted: "green" } as const;
 type ReceiptEditor = { receipt?: StockReceiptDetail };
 type ReceiptRole = "Admin" | "HRMgr";
