@@ -14,6 +14,9 @@ export function getDb(): PrismaClient {
     max: 5,
     connectionTimeoutMillis: 10000,
     idleTimeoutMillis: 30000,
+    // PrismaPg normalizes timestamptz offsets as UTC. Initialize every pooled
+    // session before use so a Docker/server timezone cannot shift the instant.
+    onConnect: async (connection) => { await connection.query("SET TIME ZONE 'UTC'"); },
   });
   const client = new PrismaClient({ adapter });
   globalForPrisma.prisma = client;

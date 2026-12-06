@@ -193,8 +193,8 @@ function AuditLogView({ actorKey, onUnauthorized }: { actorKey: string; onUnauth
       </section>
 
       <form onSubmit={submit} role="search" aria-label="Lọc nhật ký hoạt động" className={filterToolbarClass}>
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-12">
-          <label className={cn(filterFieldClass, "xl:col-span-3")}>
+        <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:grid-cols-4">
+          <label className={filterFieldClass}>
             <span>Mã đối tượng</span>
             <span className="relative block">
               <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[#5C636A]" />
@@ -204,21 +204,30 @@ function AuditLogView({ actorKey, onUnauthorized }: { actorKey: string; onUnauth
             </span>
             {recordError && <span id="record-error" className="mt-1 block text-xs text-[#C62828]">{recordError}</span>}
           </label>
-          <div className="space-y-1.5 md:col-span-2 xl:col-span-4">
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <label className={filterFieldClass}>
-                <span>Tìm người thực hiện</span>
-                <input value={actorSearch} onChange={(event) => setActorSearch(event.target.value)}
-                  placeholder="Tên, email hoặc SĐT..." className={fieldClass} />
-              </label>
-              <label className={filterFieldClass}>
-                <span>Mã người dùng (#ID)</span>
-                <input value={draftUserId} onChange={(event) => { setDraftUserId(event.target.value); setUserIdError(null); }}
-                  placeholder="Ví dụ 12" inputMode="numeric" aria-invalid={userIdError ? true : undefined}
-                  aria-describedby={userIdError ? "user-id-error" : undefined} className={cn(fieldClass, userIdError && "border-[#C62828]")} />
-              </label>
-            </div>
-            {userIdError && <span id="user-id-error" className="block text-xs text-[#C62828]">{userIdError}</span>}
+          <Select label="Hành động" value={draft.action ?? ""}
+            onChange={(value) => setDraft({ ...draft, action: (value || undefined) as AuditAction | undefined })}
+            options={[{ value: "", label: "Tất cả hành động" }, ...AUDIT_ACTIONS.map((item) => ({ value: item, label: auditActionLabel(item) }))]} />
+          <Select label="Đối tượng" value={draft.table ?? ""}
+            onChange={(value) => setDraft({ ...draft, table: (value || undefined) as AuditTable | undefined })}
+            options={[{ value: "", label: "Tất cả" }, ...AUDIT_TABLE_FILTERS.map((table) => ({ value: table, label: AUDIT_TABLE_LABELS[table] }))]} />
+          <Select label="Khoảng thời gian" value={draft.range}
+            onChange={(value) => setDraft({ ...draft, range: value as AuditRange })}
+            options={AUDIT_RANGES.map((item) => ({ value: item.value, label: item.label }))} />
+        </div>
+        <div className="mt-3 grid grid-cols-1 items-start gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <label className={filterFieldClass}>
+            <span>Tìm người thực hiện</span>
+            <input value={actorSearch} onChange={(event) => setActorSearch(event.target.value)}
+              placeholder="Tên, email hoặc SĐT..." className={fieldClass} />
+          </label>
+          <label className={filterFieldClass}>
+            <span>Mã người dùng (#ID)</span>
+            <input value={draftUserId} onChange={(event) => { setDraftUserId(event.target.value); setUserIdError(null); }}
+              placeholder="Ví dụ 12" inputMode="numeric" aria-invalid={userIdError ? true : undefined}
+              aria-describedby={userIdError ? "user-id-error" : undefined} className={cn(fieldClass, userIdError && "border-[#C62828]")} />
+            {userIdError && <span id="user-id-error" className="text-xs text-[#C62828]">{userIdError}</span>}
+          </label>
+          <div className="space-y-1.5 sm:col-span-2 xl:col-span-1">
             <Select label="Chọn tài khoản (mọi vai trò)" value={draftUserId}
               onChange={(value) => {
                 setDraftUserId(value);
@@ -231,15 +240,6 @@ function AuditLogView({ actorKey, onUnauthorized }: { actorKey: string; onUnauth
               </p>
             )}
           </div>
-          <Select label="Hành động" className="xl:col-span-2" value={draft.action ?? ""}
-            onChange={(value) => setDraft({ ...draft, action: (value || undefined) as AuditAction | undefined })}
-            options={[{ value: "", label: "Tất cả hành động" }, ...AUDIT_ACTIONS.map((item) => ({ value: item, label: auditActionLabel(item) }))]} />
-          <Select label="Đối tượng" className="xl:col-span-2" value={draft.table ?? ""}
-            onChange={(value) => setDraft({ ...draft, table: (value || undefined) as AuditTable | undefined })}
-            options={[{ value: "", label: "Tất cả" }, ...AUDIT_TABLE_FILTERS.map((table) => ({ value: table, label: AUDIT_TABLE_LABELS[table] }))]} />
-          <Select label="Khoảng thời gian" className="xl:col-span-1" value={draft.range}
-            onChange={(value) => setDraft({ ...draft, range: value as AuditRange })}
-            options={AUDIT_RANGES.map((item) => ({ value: item.value, label: item.label }))} />
         </div>
         {actorsFailure && (
           <div className="mt-3">
@@ -436,8 +436,8 @@ function Select({ label, value, onChange, options, className }: {
   label: string; value: string; onChange: (value: string) => void; options: { value: string; label: string }[]; className?: string;
 }) {
   return (
-    <label className={className}>
-      <span className="mb-1 block text-xs font-medium text-[#5C636A]">{label}</span>
+    <label className={cn(filterFieldClass, className)}>
+      <span>{label}</span>
       <select value={value} onChange={(event) => onChange(event.target.value)} className={fieldClass}>
         {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
       </select>

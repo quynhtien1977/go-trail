@@ -217,6 +217,28 @@ test("Leader sees only assigned Confirmed/Running/Ended departures, never paymen
   assert.deepEqual(await listLeaderDepartures(db, actor(4, "Leader")), []);
 });
 
+test("Leader's active trips and scan options are not hidden behind 100 older ended departures", async () => {
+  const fixtures = await departureFixtures();
+  const staff = await db.staff.findUniqueOrThrow({ where: { user_id: 4 } });
+  const vehicle = await db.vehicle.findFirstOrThrow();
+  for (let index = 0; index < 101; index++) {
+    const departure = await db.departure.create({ data: {
+      trip_id: fixtures[0].trip_id, status: "Ended", departure_date: new Date("2028-01-01"),
+      booking_deadline: new Date("2027-12-31"), min_passengers: 1,
+    } });
+    const assignment = await db.departureVehicle.create({ data: { departure_id: departure.departure_id, vehicle_id: vehicle.vehicle_id } });
+    await db.departureStaff.create({ data: { departure_id: departure.departure_id, staff_id: staff.staff_id,
+      role_in_trip: "Leader", dep_vehicle_id: assignment.dep_vehicle_id } });
+  }
+  const rows = await listLeaderDepartures(db, actor(4, "Leader"));
+  assert.equal(rows.filter(row => row.status === "Ended").length, 102);
+  assert.deepEqual(rows.filter(row => row.status !== "Ended").map(row => row.status).sort(), ["Confirmed", "Running"]);
+  assert.equal(rows.length, 104);
+  assert.deepEqual(await listLeaderDepartures(db, actor(5, "Leader")), []);
+  const adminRows = await listLeaderDepartures(db, actor(1, "Admin"));
+  assert.equal(adminRows.length, rows.length);
+});
+
 test("only Admin changes access; role/status changes revoke old sessions and have atomic audit logs", async () => {
   await assert.rejects(updateAccountAccess(db, actor(6, "HRMgr"), 7, { role: "Admin" }), { code: "FORBIDDEN" });
   await updateAccountAccess(db, actor(1, "Admin"), 7, { role: "HRMgr", status: "Locked" });
