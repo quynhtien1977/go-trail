@@ -1,6 +1,6 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
-import type { StockReceiptFields, StockReceiptStatus } from "@/schemas/stock-receipt";
+import type { StockReceiptCounts, StockReceiptFields, StockReceiptStatus } from "@/schemas/stock-receipt";
 import type { DataClient, Transaction } from "./database";
 
 const includePeople = {
@@ -16,16 +16,24 @@ export type ReceiptDraft = Omit<StockReceiptFields, "invoice_date" | "lines"> & 
   supplier_key: string | null; invoice_key: string | null; invoice_date: Date | null; lines: ReceiptLineInput[];
 };
 
-export function selectReceiptItems(db: DataClient, ids: number[]) {
-  return db.supplyItem.findMany({ where: { item_id: { in: ids }, is_active: true },
-    select: { item_id: true, name: true, unit: true, unit_price: true } });
+export function lockReceiptItems(tx: Transaction, ids: number[]) {
+  return tx.$queryRaw<{ item_id: number; name: string; unit: string }[]>`
+    SELECT item_id, name, unit FROM supply_items
+    WHERE item_id = ANY(${ids}::int[]) AND is_active AND deleted_at IS NULL
+    ORDER BY item_id FOR SHARE
+  `;
 }
 
 export async function pageStockReceipts(db: DataClient, options: { page: number; size: number; owner?: number; status?: StockReceiptStatus; supplierId?: number }) {
-  const where = { author_id: options.owner, status: options.status, supplier_id: options.supplierId };
+  const scope = { deleted_at: null, author_id: options.owner, supplier_id: options.supplierId };
+  const where = { ...scope, status: options.status };
   const rows = await db.stockReceipt.findMany({ where, include: includePeople,
     orderBy: { receipt_id: "desc" }, skip: (options.page - 1) * options.size, take: options.size });
-  return { rows, total: await db.stockReceipt.count({ where }) };
+  const counts = await db.stockReceipt.groupBy({ by: ["status"], where: scope, _count: { _all: true } });
+  const summary: StockReceiptCounts = { Draft: 0, Pending: 0, Returned: 0, Posted: 0 };
+  for (const count of counts) summary[count.status] = count._count._all;
+  const total = options.status ? summary[options.status] : Object.values(summary).reduce((sum, count) => sum + count, 0);
+  return { rows, total, summary };
 }
 
 export async function pageLegacyReceipts(db: DataClient, options: { page: number; size: number; owner?: number }) {
@@ -72,4 +80,9 @@ export function setReceiptStatus(tx: Transaction, receiptId: number, status: Sto
     review_note: review?.reason ?? null, posted_at: review?.postedAt ?? null,
     simulated_paid_at: status === "Posted" ? review?.postedAt ?? null : null,
   }, include: includeDetail });
+}
+
+export function markReceiptDraftDeleted(tx: Transaction, receiptId: number, now: Date) {
+  return tx.stockReceipt.update({ where: { receipt_id: receiptId },
+    data: { deleted_at: now, invoice_key: null, version: { increment: 1 } } });
 }

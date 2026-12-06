@@ -20,6 +20,7 @@ export const staffInvoiceQuerySchema = z.strictObject({
   page: pageField(10000, 1),
   pageSize: pageField(100, 20),
   status: z.enum(invoiceStatuses).optional(),
+  trip_id: z.union([id, z.string().regex(/^\d+$/).transform(Number)]).optional(),
   departure_id: z.union([id, z.string().regex(/^\d+$/).transform(Number)]).optional(),
   responsible_user_id: z.union([id, z.string().regex(/^\d+$/).transform(Number)]).optional(),
   search: z.string().trim().max(100).optional(),
@@ -32,6 +33,7 @@ export const staffTicketQuerySchema = z.strictObject({
   pageSize: pageField(100, 20),
   // Exact lookup only (the customer reads the code aloud); a ticket code is never listed or matched partially.
   ticket_code: z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/).transform((code) => code.toUpperCase()).optional(),
+  trip_id: z.union([id, z.string().regex(/^\d+$/).transform(Number)]).optional(),
   departure_id: z.union([id, z.string().regex(/^\d+$/).transform(Number)]).optional(),
   passenger_phone: z.string().trim().max(20).optional(),
   passenger_name: z.string().trim().max(100).optional(),
@@ -92,6 +94,7 @@ export type StaffInvoicePaymentDto = {
 
 export type StaffInvoiceDetailDto = StaffInvoiceSummaryDto & {
   fare_breakdown?: FareBreakdown;
+  customer_profile_available: boolean;
   tickets: StaffInvoiceTicketDto[];
   payments: StaffInvoicePaymentDto[];
 };

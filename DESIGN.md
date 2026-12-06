@@ -236,7 +236,7 @@ Mọi màn hình (cả trang công khai lẫn portal nội bộ) phải tuân th
 - Chiều cao dòng: `44px - 48px`.
 - Header bảng: Nền xanh đậm `#1A4280` (tầng phụ `#2458A6`), chữ hoa đầu câu (Sentence case), bán đậm (weight 600), font-size `12px - 13px`, chữ `#FFFFFF`, viền đáy `1px solid #163669`.
 - Dòng tổng kết bảng (`tfoot`): Nền `#E8EEF8`, chữ `#1A4280` đậm, viền trên `2px solid #2458A6/30`.
-- Dòng dữ liệu: Nền xen kẽ `#FFFFFF` / `#F7FAFE`, hover `#EEF4FC`, hàng đang chọn/mở `#E8EEF8`, viền phân tách `#E8EEF8`.
+- Dòng dữ liệu: Nền xen kẽ `#FFFFFF` / `#F7FAFE`, nền hover và focus `#DBEAFB`, hàng đang mở chi tiết có nền `#C4D9F6` và đường bao `#5E84BB`. Viền phân tách thường dùng `#E8EEF8`.
 - Căn lề chuẩn mực:
   - Cột văn bản (Tên, Email, Tuyến): Căn trái (Left).
   - Cột trạng thái / Badge: Căn giữa (Center).

@@ -71,3 +71,20 @@ test("a catalog page opened before or during a sale displays current prices at b
   assert.deepEqual(departurePriceAt(running, ends - 1), { price: "550000", original: "600000" });
   assert.deepEqual(departurePriceAt(running, ends), { price: "600000", original: undefined });
 });
+
+test("scheduled seat discounts apply from the start until the exclusive end", () => {
+  const tier_window = { starts_at: "2026-12-02T01:00:00Z", ends_at: "2026-12-03T01:00:00Z" };
+  const scheduled = farePolicyWriteSchema.parse({ sale: policy.sale, tiers: [{ min_seats: 2, percent: 10 }], tier_window });
+  const quote = (seats, at) => fareQuote(1, { ...input, policy: scheduled, seats, at: new Date(at) }, 10);
+  const start = Date.parse(tier_window.starts_at), end = Date.parse(tier_window.ends_at);
+  assert.equal(quote(2, start - 1).fare.group_discount, "0");
+  assert.equal(quote(1, start - 1).next_tier, null);
+  assert.equal(quote(2, start).fare.group_discount, "110000");
+  assert.equal(quote(1, end - 1).next_tier.total_amount, "990000");
+  assert.equal(quote(2, end).fare.group_discount, "0");
+  assert.equal(quote(1, end).next_tier, null);
+  assert.notEqual(quote(2, end - 1).quote_key, quote(2, end).quote_key);
+  assert.equal(farePolicyWriteSchema.safeParse({
+    ...scheduled, tier_window: { starts_at: tier_window.ends_at, ends_at: tier_window.starts_at },
+  }).success, false);
+});

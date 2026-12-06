@@ -72,7 +72,7 @@ export function saveInternalProfile(db: AccountDatabase, user_id: number, patch:
     data: { ...patch, ...(patch.email !== undefined ? { auth_version: { increment: 1 } } : {}) } });
 }
 
-export function archiveInternalAccount(db: AccountDatabase, user_id: number, deleted_at: Date) {
+export function archiveAccount(db: AccountDatabase, user_id: number, deleted_at: Date) {
   return db.user.update({ where: { user_id }, select: { user_id: true, deleted_at: true },
     data: { status: "Locked", auth_version: { increment: 1 }, deleted_at } });
 }

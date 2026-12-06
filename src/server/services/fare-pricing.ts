@@ -2,7 +2,7 @@ import "server-only";
 import { hash } from "node:crypto";
 import { farePolicySchema, maxVietQrAmount, type FareBreakdown, type FarePolicy, type FareQuote, type VoucherWrite } from "@/schemas/fare";
 import { AppError } from "@/server/errors";
-import { groupFare } from "@/lib/group-fare";
+import { groupFare, inFareWindow } from "@/lib/group-fare";
 import { routeSalePrice } from "@/lib/route-sale-price";
 
 export type VoucherTerms = Pick<VoucherWrite, "code" | "kind" | "value" | "minimum">;
@@ -22,13 +22,17 @@ export function activeSalePrice(original: string, policy: FarePolicy | null, at:
     ? routeSalePrice(original, sale) ?? original : original;
 }
 
+export function activeGroupTiers(policy: FarePolicy | null, at: Date) {
+  return inFareWindow(policy?.tier_window, +at) ? policy?.tiers ?? [] : [];
+}
+
 export function calculateFare(input: {
   original: string; policy: FarePolicy | null; seats: number; at: Date; voucher?: VoucherTerms;
 }): FareBreakdown {
   const { original, policy, seats, at, voucher } = input;
   const sale = activeSalePrice(original, policy, at);
   const subtotal = BigInt(original) * BigInt(seats);
-  const { subtotal: afterSale, tier, discount: group, total: beforeVoucher } = groupFare(sale, seats, policy?.tiers ?? []);
+  const { subtotal: afterSale, tier, discount: group, total: beforeVoucher } = groupFare(sale, seats, activeGroupTiers(policy, at));
   let discount = BigInt(0);
   if (voucher) {
     if (beforeVoucher < BigInt(voucher.minimum)) throw new AppError("VOUCHER_MINIMUM", 422);
@@ -50,7 +54,7 @@ export function fareQuote(departureId: number, input: Parameters<typeof calculat
   const fare = calculateFare(input);
   assertPayableFare(fare);
   const quote_key = hash("sha256", JSON.stringify([departureId, fare]));
-  const next = input.policy?.tiers.find(tier => tier.min_seats > input.seats && tier.min_seats <= limit);
+  const next = activeGroupTiers(input.policy, input.at).find(tier => tier.min_seats > input.seats && tier.min_seats <= limit);
   let next_tier: FareQuote["next_tier"] = null;
   if (next) {
     try {

@@ -4,7 +4,7 @@ import { Pagination } from "@/components/ui/pagination";
 
 import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
 
-import { filterGridClass } from "@/components/ui/filter-toolbar";
+import { FilterBar, FilterSelect } from "@/components/ui/filter-actions";
 import { useState, type FormEvent } from "react";
 import { Plus, UserRound, Users } from "lucide-react";
 import type { StaffDto } from "@/schemas/staff";
@@ -34,6 +34,7 @@ const statusOptions = [
 export function PersonnelManager() {
   const [type, setType] = useState<"" | StaffType>("");
   const [status, setStatus] = useState<"" | StaffStatus>("Active");
+  const [draft, setDraft] = useState({ type, status });
   const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<StaffDto | null>(null);
@@ -67,12 +68,13 @@ export function PersonnelManager() {
         </>}
       />
       <Notice notice={notice} onClose={() => setNotice(null)} />
-      <div className={filterGridClass}>
-        <SelectField id="staff-type-filter" label="Loại nhân sự" value={type} options={typeOptions}
-          onChange={(value) => { setType(value as "" | StaffType); setPage(1); }} />
-        <SelectField id="staff-status-filter" label="Trạng thái" value={status} options={statusOptions}
-          onChange={(value) => { setStatus(value as "" | StaffStatus); setPage(1); }} />
-      </div>
+      <FilterBar label="Lọc nhân sự" onApply={() => { setType(draft.type); setStatus(draft.status); setPage(1); }}
+        onReset={() => { setDraft({ type: "", status: "" }); setType(""); setStatus(""); setPage(1); }}>
+        <FilterSelect id="staff-type-filter" label="Loại nhân sự" value={draft.type} options={typeOptions}
+          onChange={event => setDraft({ ...draft, type: event.target.value as "" | StaffType })} />
+        <FilterSelect id="staff-status-filter" label="Trạng thái" value={draft.status} options={statusOptions}
+          onChange={event => setDraft({ ...draft, status: event.target.value as "" | StaffStatus })} />
+      </FilterBar>
 
       <ResourceView resource={staff} loadingLabel="Đang tải danh sách nhân sự..." errorTitle="Không thể tải danh sách nhân sự"
         isEmpty={(data) => data.items.length === 0}

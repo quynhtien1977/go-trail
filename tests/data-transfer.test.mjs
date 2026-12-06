@@ -65,7 +65,7 @@ describe("spreadsheet files", () => {
     const prices = checkSupplyRows([supplyTemplate.headers, ["A", "Food", "kg", "15.000", null], ["B", "Food", "kg", "1,250,000", null]]);
     assert.deepEqual(prices.rows.map((item) => item.unit_price), ["15000", "1250000"], "VND thousands separators");
     const images = checkSupplyRows([supplyTemplate.headers, ["A", "Food", "kg", null, null, image],
-      ["B", "Food", "kg", null, null, "https://example.com/a.png"], ["C", "Food", "kg", null, null, image.replace("/supplies/", "/fleet/")]]);
+      ["B", "Food", "kg", null, null, "http://example.com/a.png"], ["C", "Food", "kg", null, null, "javascript:alert(1)"]]);
     assert.deepEqual(images.rows.map((item) => item.image_url), [image]);
     assert.deepEqual(images.problems.map((problem) => problem.line), [3, 4]);
     assert.match(images.problems[0].message, /Link hình ảnh/);
@@ -131,7 +131,7 @@ describe("import and export services", () => {
 
   test("one bad row, a duplicate or a stock column rejects the whole import", async () => {
     for (const rows of [[], [row("A"), row("")], [row("A"), row(" a ")], [row("A"), { ...row("B"), quantity: 9 }],
-      [row("A", { category: "Other" })], [row("A", { low_stock_threshold: -1 })], [row("A", { unit_price: "1.5" })], [row("A", { unit_price: 5000 })], [row("A", { image_url: "https://example.com/a.png" })], [row("A\u0000b")]]) {
+      [row("A", { category: "Other" })], [row("A", { low_stock_threshold: -1 })], [row("A", { unit_price: "1.5" })], [row("A", { unit_price: 5000 })], [row("A", { image_url: "http://example.com/a.png" })], [row("A\u0000b")]]) {
       await assert.rejects(importSupplyItems(db, actors.HRMgr, { rows }), failsWith("INVALID_INPUT", 422));
     }
     assert.equal(await db.supplyItem.count(), 0);

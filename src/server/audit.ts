@@ -21,7 +21,7 @@ const eventSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("MoneyRecorded"), record_id: id,
     table_name: z.enum(["payments", "refunds", "departure_costs", "vehicle_maintenance", "supply_transactions", "stock_receipts"]), amount: z.string().regex(/^(0|[1-9]\d{0,13})$/) }),
   z.strictObject({ action: z.literal("StockReceiptChanged"), record_id: id,
-    change: z.enum(["created", "edited", "submitted", "returned", "posted"]) }),
+    change: z.enum(["created", "edited", "submitted", "returned", "posted", "deleted"]) }),
   z.strictObject({ action: z.literal("DepartureOwnerChanged"), record_id: id, from: id.nullable(), to: id }),
   z.strictObject({ action: z.literal("DeparturePriceChanged"), record_id: id, from: amount.nullable(), to: amount.nullable() }),
   z.strictObject({ action: z.literal("FarePolicyChanged"), record_id: id }),
@@ -32,6 +32,7 @@ const eventSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("InternalAccountUpdated"), record_id: id,
     fields: z.array(z.enum(internalProfileFields)).min(1).max(internalProfileFields.length) }),
   z.strictObject({ action: z.literal("InternalAccountDeleted"), record_id: id, role: z.enum(internalAccountRoles) }),
+  z.strictObject({ action: z.literal("CustomerAccountDeleted"), record_id: id }),
   z.strictObject({ action: z.literal("VehicleStatusChanged"), record_id: id,
     from: z.enum(vehicleStatuses), to: z.enum(vehicleStatuses) }),
   z.strictObject({ action: z.literal("TripCreated"), record_id: id, base_price: amount }),
@@ -39,7 +40,11 @@ const eventSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("TripAvailabilityChanged"), record_id: id, from: z.boolean(), to: z.boolean() }),
   z.strictObject({ action: z.literal("SupplyItemCreated"), record_id: id }),
   z.strictObject({ action: z.literal("SupplyItemUpdated"), record_id: id }),
+  z.strictObject({ action: z.literal("SupplyItemDeleted"), record_id: id }),
+  z.strictObject({ action: z.literal("SupplyItemRestored"), record_id: id }),
   z.strictObject({ action: z.literal("SupplierCreated"), record_id: id }),
+  z.strictObject({ action: z.literal("SupplierDeleted"), record_id: id }),
+  z.strictObject({ action: z.literal("SupplierRestored"), record_id: id }),
   z.strictObject({ action: z.literal("SupplyIssued"), record_id: id, item_id: id, departure_id: id, quantity: id }),
   z.strictObject({ action: z.literal("SupplyReturned"), record_id: id, item_id: id, departure_id: id, quantity: id }),
   z.strictObject({ action: z.literal("SupplyReceived"), record_id: id, item_id: id, quantity: z.number().int().positive() }),
@@ -69,8 +74,8 @@ function auditRow(actorId: number, input: AuditEvent) {
       : value.action === "SettingChanged" ? "system_settings"
       : value.action === "VehicleStatusChanged" ? "vehicles"
       : value.action === "TripCreated" || value.action === "TripPriceChanged" || value.action === "TripAvailabilityChanged" || value.action === "TripPromotionChanged" ? "trips"
-        : value.action === "SupplyItemCreated" || value.action === "SupplyItemUpdated" ? "supply_items"
-        : value.action === "SupplierCreated" ? "suppliers"
+        : value.action === "SupplyItemCreated" || value.action === "SupplyItemUpdated" || value.action === "SupplyItemDeleted" || value.action === "SupplyItemRestored" ? "supply_items"
+        : value.action === "SupplierCreated" || value.action === "SupplierDeleted" || value.action === "SupplierRestored" ? "suppliers"
           : (value.action === "SupplyReceived" || value.action === "SupplyIssued" || value.action === "SupplyReturned") ? "supply_transactions" : "users";
   return { user_id: actorId, action: value.action, table_name,
     record_id: String(value.record_id), description: JSON.stringify(value) };

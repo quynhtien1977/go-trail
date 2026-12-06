@@ -5,7 +5,8 @@ import { Pagination } from "@/components/ui/pagination";
 import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
 
 import Link from "next/link";
-import { filterControlClass, filterToolbarClass } from "@/components/ui/filter-toolbar";
+import { FilterActions } from "@/components/ui/filter-actions";
+import { filterControlClass, filterFieldClass, filterToolbarClass } from "@/components/ui/filter-toolbar";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useSession } from "next-auth/react";
 import { ArrowRight, History, RefreshCw, Search } from "lucide-react";
@@ -80,6 +81,7 @@ export function AuditLog() {
 function AuditLogView({ actorKey, onUnauthorized }: { actorKey: string; onUnauthorized: (actorKey: string) => void }) {
   const [now, setNow] = useState(() => new Date());
   const [draftRecord, setDraftRecord] = useState("");
+  const [draft, setDraft] = useState<Pick<AuditQuery, "action" | "table" | "range">>({ range: "7d" });
   const [recordError, setRecordError] = useState<string | null>(null);
   const [draftUserId, setDraftUserId] = useState("");
   const [userIdError, setUserIdError] = useState<string | null>(null);
@@ -121,6 +123,7 @@ function AuditLogView({ actorKey, onUnauthorized }: { actorKey: string; onUnauth
   const set = (patch: Partial<AuditQuery>) => setQuery((current) => ({ ...current, page: 1, ...patch }));
   const filtered = Boolean(query.recordId || query.userId !== undefined || query.action || query.table || query.range !== "7d");
   const reset = () => {
+    setDraft({ range: "7d" });
     setDraftRecord("");
     setRecordError(null);
     setDraftUserId("");
@@ -137,7 +140,7 @@ function AuditLogView({ actorKey, onUnauthorized }: { actorKey: string; onUnauth
     if (!parsedUserId.valid) { setUserIdError("Mã người dùng phải là số nguyên từ 1 đến 2.147.483.647."); return; }
     setRecordError(null);
     setUserIdError(null);
-    set({ recordId: draftRecord.trim().replace(/^#/, "") || undefined, userId: parsedUserId.value });
+    set({ ...draft, recordId: draftRecord.trim().replace(/^#/, "") || undefined, userId: parsedUserId.value });
   };
 
   const actorOptions = actors.state.phase === "ready" ? actors.state.data.items : [];
@@ -189,10 +192,10 @@ function AuditLogView({ actorKey, onUnauthorized }: { actorKey: string; onUnauth
         <Summary label="Đổi giá và ghi nhận chi phí" status={summary.state.phase} value={summary.state.phase === "ready" ? summary.state.data.moneyAndPrice : null} hint="Các chỉnh sửa giá và chi phí trong 7 ngày" />
       </section>
 
-      <form onSubmit={submit} role="search" className={filterToolbarClass}>
+      <form onSubmit={submit} role="search" aria-label="Lọc nhật ký hoạt động" className={filterToolbarClass}>
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-12">
-          <label className="xl:col-span-3">
-            <span className="mb-1 block text-xs font-medium text-[#5C636A]">Mã đối tượng</span>
+          <label className={cn(filterFieldClass, "xl:col-span-3")}>
+            <span>Mã đối tượng</span>
             <span className="relative block">
               <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[#5C636A]" />
               <input value={draftRecord} onChange={(event) => setDraftRecord(event.target.value)} maxLength={41}
@@ -203,24 +206,23 @@ function AuditLogView({ actorKey, onUnauthorized }: { actorKey: string; onUnauth
           </label>
           <div className="space-y-1.5 md:col-span-2 xl:col-span-4">
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <label>
-                <span className="mb-1 block text-xs font-medium text-[#5C636A]">Tìm người thực hiện</span>
+              <label className={filterFieldClass}>
+                <span>Tìm người thực hiện</span>
                 <input value={actorSearch} onChange={(event) => setActorSearch(event.target.value)}
                   placeholder="Tên, email hoặc SĐT..." className={fieldClass} />
               </label>
-              <label>
-                <span className="mb-1 block text-xs font-medium text-[#5C636A]">Mã người dùng (#ID)</span>
+              <label className={filterFieldClass}>
+                <span>Mã người dùng (#ID)</span>
                 <input value={draftUserId} onChange={(event) => { setDraftUserId(event.target.value); setUserIdError(null); }}
                   placeholder="Ví dụ 12" inputMode="numeric" aria-invalid={userIdError ? true : undefined}
                   aria-describedby={userIdError ? "user-id-error" : undefined} className={cn(fieldClass, userIdError && "border-[#C62828]")} />
               </label>
             </div>
             {userIdError && <span id="user-id-error" className="block text-xs text-[#C62828]">{userIdError}</span>}
-            <Select label="Chọn tài khoản (mọi vai trò)" value={query.userId === undefined ? "" : String(query.userId)}
+            <Select label="Chọn tài khoản (mọi vai trò)" value={draftUserId}
               onChange={(value) => {
                 setDraftUserId(value);
                 setUserIdError(null);
-                set({ userId: value ? Number(value) : undefined });
               }}
               options={selectOptions} />
             {actors.state.phase === "ready" && actors.state.data.truncated && (
@@ -229,14 +231,14 @@ function AuditLogView({ actorKey, onUnauthorized }: { actorKey: string; onUnauth
               </p>
             )}
           </div>
-          <Select label="Hành động" className="xl:col-span-2" value={query.action ?? ""}
-            onChange={(value) => set({ action: (value || undefined) as AuditAction | undefined })}
+          <Select label="Hành động" className="xl:col-span-2" value={draft.action ?? ""}
+            onChange={(value) => setDraft({ ...draft, action: (value || undefined) as AuditAction | undefined })}
             options={[{ value: "", label: "Tất cả hành động" }, ...AUDIT_ACTIONS.map((item) => ({ value: item, label: auditActionLabel(item) }))]} />
-          <Select label="Đối tượng" className="xl:col-span-2" value={query.table ?? ""}
-            onChange={(value) => set({ table: (value || undefined) as AuditTable | undefined })}
+          <Select label="Đối tượng" className="xl:col-span-2" value={draft.table ?? ""}
+            onChange={(value) => setDraft({ ...draft, table: (value || undefined) as AuditTable | undefined })}
             options={[{ value: "", label: "Tất cả" }, ...AUDIT_TABLE_FILTERS.map((table) => ({ value: table, label: AUDIT_TABLE_LABELS[table] }))]} />
-          <Select label="Khoảng thời gian" className="xl:col-span-1" value={query.range}
-            onChange={(value) => set({ range: value as AuditRange })}
+          <Select label="Khoảng thời gian" className="xl:col-span-1" value={draft.range}
+            onChange={(value) => setDraft({ ...draft, range: value as AuditRange })}
             options={AUDIT_RANGES.map((item) => ({ value: item.value, label: item.label }))} />
         </div>
         {actorsFailure && (
@@ -252,10 +254,7 @@ function AuditLogView({ actorKey, onUnauthorized }: { actorKey: string; onUnauth
             <span className="text-[#3D4E66]">Bộ lọc đang bật:</span>
             {activeFilters.map((item) => <span key={item} className="rounded-[5px] border border-[#D8E2EF] bg-[#E8EEF8]/65 px-2 py-1 text-[#263449]">{item}</span>)}
           </div>
-          <div className="flex gap-2">
-            <button type="submit" className={cn(buttonOutline, smallButton)}>Tìm</button>
-            {filtered && <button type="button" onClick={reset} className={cn(buttonOutline, smallButton, "text-[#2458A6]")}>Xóa bộ lọc</button>}
-          </div>
+          <FilterActions onReset={reset} />
         </div>
       </form>
 
@@ -276,7 +275,7 @@ function AuditLogView({ actorKey, onUnauthorized }: { actorKey: string; onUnauth
           </EmptyBlock>
         ) : state.data.items.length === 0 ? (
           <EmptyBlock icon={<History className="size-8" />} title="Không có bản ghi phù hợp"
-            action={filtered ? <button type="button" onClick={reset} className={buttonOutline}>Xóa bộ lọc</button> : undefined}>
+            action={filtered ? <button type="button" onClick={reset} className={buttonOutline}>Xem toàn bộ</button> : undefined}>
             Thử khoảng thời gian dài hơn hoặc bỏ bớt bộ lọc.
           </EmptyBlock>
         ) : (
@@ -301,6 +300,7 @@ function AuditLogView({ actorKey, onUnauthorized }: { actorKey: string; onUnauth
                       <td className="px-4 py-3 text-[#263449]"><ChangeText item={item} /></td>
                       <td className="px-4 py-3 text-right">
                         <button type="button" data-record onClick={() => setSelected(item)} className={cn(buttonOutline, smallButton, "text-[#2458A6]")}
+                          aria-current={selected?.log_id === item.log_id ? "true" : undefined}
                           aria-label={`Xem chi tiết bản ghi #${item.log_id}`}>Xem</button>
                       </td>
                     </tr>

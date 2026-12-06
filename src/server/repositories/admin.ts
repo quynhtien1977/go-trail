@@ -15,8 +15,7 @@ export async function listUsers(tx: Transaction, query: z.infer<typeof userQuery
   const { page, pageSize, q, role, status } = query;
 
   const search = q ? literal(q) : undefined;
-  const where: Prisma.UserWhereInput = { ...(role ? { role } : {}),
-    ...(status === "Deleted" ? { deleted_at: { not: null } } : { deleted_at: null, ...(status ? { status } : {}) }),
+  const where: Prisma.UserWhereInput = { deleted_at: null, ...(role ? { role } : {}), ...(status ? { status } : {}),
     ...(search ? { OR: [{ email: { contains: search, mode: "insensitive" } }, { full_name: { contains: search, mode: "insensitive" } },
       { phone: { contains: search } }] } : {}) };
   const rows = await tx.user.findMany({ where, select: userSelect, orderBy: { user_id: "asc" }, skip: (page - 1) * pageSize, take: pageSize });

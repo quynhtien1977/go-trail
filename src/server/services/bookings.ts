@@ -8,8 +8,18 @@ import * as bookings from "@/server/repositories/bookings";
 import { bindDb } from "./bind-db";
 import { consumeBookingRateLimit } from "./booking-rate-limit";
 import { fareBreakdownSchema, fareQuoteInputSchema } from "@/schemas/fare";
-import { fareQuote, readTripFarePolicy, type VoucherTerms } from "./fare-pricing";
+import { activeGroupTiers, fareQuote, type VoucherTerms } from "./fare-pricing";
+import { tripCampaignPricing } from "./campaign-pricing";
 import * as vouchers from "@/server/repositories/vouchers";
+import { campaignStorageAvailable, insertInvoiceCampaigns } from "@/server/repositories/promotion-campaigns";
+import type { FareBreakdown } from "@/schemas/fare";
+
+async function recordAppliedCampaigns(tx: Transaction, invoiceId: number, ids: Partial<Record<"sale" | "group", number>>, fare: FareBreakdown) {
+  if (fare.departure_discount === "0" && fare.group_discount === "0") return;
+  if (!await campaignStorageAvailable(tx)) return;
+  const applied = Object.entries(ids).filter(([kind]) => (kind === "sale" ? fare.departure_discount : fare.group_discount) !== "0");
+  if (applied.length) await insertInvoiceCampaigns(tx, invoiceId, applied.map(([, id]) => id));
+}
 
 function dto(row: bookings.HoldRow): HoldDto {
   const fare = fareBreakdownSchema.safeParse(row.fare_breakdown).data;
@@ -72,8 +82,8 @@ export async function quoteSeats(db: Database, identity: Actor, departureId: num
     assertOnSale(departure, trip.is_active, at);
     if (seat_count > limit) throw new AppError("INVALID_INPUT", 422);
     const voucher = voucher_code ? await voucherTerms(tx, await vouchers.findVoucher(tx, voucher_code), departure.trip_id, at) : undefined;
-    const policy = readTripFarePolicy(trip.fare_policy, trip.base_price.toFixed(0));
-    const available = policy?.tiers.some(tier => tier.min_seats > seat_count && tier.min_seats <= limit)
+    const policy = (await tripCampaignPricing(tx, [{ ...trip, trip_id: departure.trip_id }], at)).get(departure.trip_id)?.policy ?? null;
+    const available = activeGroupTiers(policy, at).some(tier => tier.min_seats > seat_count && tier.min_seats <= limit)
       ? await bookings.countAvailableBookingSeats(tx, departureId, at) : limit;
     return fareQuote(departureId, { original: (departure.price_override ?? trip.base_price).toFixed(0),
       policy, seats: seat_count, voucher, at }, Math.min(limit, available));
@@ -132,8 +142,10 @@ export async function holdSeats(db: Database, identity: Actor, departureId: numb
     if (expired.length) await bookings.expireHolds(tx, expired);
     const expiresAt = new Date(at.getTime() + ttlMinutes * 60_000);
     const voucher = voucher_code ? await voucherTerms(tx, voucherRow, departure.trip_id, at) : undefined;
+    const pricing = (await tripCampaignPricing(tx, [{ ...trip, trip_id: departure.trip_id }], at)).get(departure.trip_id)!;
     const quote = fareQuote(departureId, { original: (departure.price_override ?? trip.base_price).toFixed(0),
-      policy: readTripFarePolicy(trip.fare_policy, trip.base_price.toFixed(0)), seats: requested.length, voucher, at }, limit);
+      policy: pricing.policy,
+      seats: requested.length, voucher, at }, limit);
     if (quote_key ? quote_key !== quote.quote_key : (quote.fare.savings_amount !== "0" || !!voucher)) {
       throw new AppError("FARE_CHANGED", 409, undefined, quote);
     }
@@ -148,6 +160,7 @@ export async function holdSeats(db: Database, identity: Actor, departureId: numb
       }
     }
     await bookings.insertHoldDetails(tx, requested.map(seat => ({ ...seat, invoice_id: invoice.invoice_id, unit_price: quote.fare.sale_unit_price })));
+    await recordAppliedCampaigns(tx, invoice.invoice_id, pricing.campaignIds, quote.fare);
     return dto(await bookings.findHold(tx, invoice.invoice_id));
   });
 }

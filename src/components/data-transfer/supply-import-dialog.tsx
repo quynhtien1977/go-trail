@@ -42,9 +42,10 @@ export function SupplyImportDialog({ onClose, onDone }: { onClose: () => void; o
     setBusy(true);
     setError("");
     try {
-      const { created, skipped } = await supplyApi.import(check.rows);
+      const { created, restored = 0, skipped } = await supplyApi.import(check.rows);
       const names = `${skipped.slice(0, 5).join(", ")}${skipped.length > 5 ? "…" : ""}`;
-      onDone(`Đã thêm ${created} vật tư.${skipped.length ? ` Bỏ qua ${skipped.length} vật tư đã có: ${names}` : ""}`);
+      const imported = restored ? `Đã nhập ${created + restored} vật tư, trong đó ${restored} vật tư được đưa lại vào danh mục.` : `Đã thêm ${created} vật tư.`;
+      onDone(`${imported}${skipped.length ? ` Bỏ qua ${skipped.length} vật tư đã có (${names}).` : ""}`);
     } catch (cause) {
       setError(cause instanceof Error && cause.message ? cause.message : "Không nhập được dữ liệu. Vui lòng thử lại.");
       setBusy(false);
@@ -72,9 +73,8 @@ export function SupplyImportDialog({ onClose, onDone }: { onClose: () => void; o
       <li>Giữ nguyên dòng tiêu đề của file mẫu. Chỉ trang tính đầu tiên được đọc.</li>
       <li>Nhóm là một trong: {Object.values(SUPPLY_CATEGORY_LABELS).join(", ")}.</li>
       <li>Đơn giá (VND, số nguyên), Ngưỡng cảnh báo tồn và Link hình ảnh có thể để trống.</li>
-      <li>Link hình ảnh là link công khai của ảnh .webp, .jpg hoặc .png trong thư mục <code>gotrail-media/supplies/</code> trên Supabase Storage
-        của dự án, giống ảnh khi thêm vật tư.</li>
-      <li>Vật tư trùng tên với danh mục được bỏ qua.</li>
+      <li>Link hình ảnh là URL HTTPS trực tiếp tới ảnh công khai trên Supabase Storage hoặc website khác, không phải link trang sản phẩm.</li>
+      <li>Vật tư đang có trong danh mục được bỏ qua. Nhập lại vật tư đã xóa sẽ đưa vật tư đó trở lại danh mục và phải giữ nguyên đơn vị tính.</li>
       <li>Vật tư mới có tồn bằng 0. Số lượng nhập kho ghi qua phiếu nhập kho.</li>
     </ul>}
     <div aria-live="polite" className="space-y-3 empty:hidden">

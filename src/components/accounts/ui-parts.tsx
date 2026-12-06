@@ -172,7 +172,7 @@ export function Dialog({ title, onClose, children, actions, busy, labelledBy }: 
   useOverlay(panelRef, onClose, busy);
   useEffect(() => { panelRef.current?.querySelector<HTMLElement>("button, input")?.focus(); }, []);
   return (
-    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/50 duration-150 animate-in fade-in motion-reduce:animate-none sm:items-center sm:p-4"
+    <div className="fixed inset-0 z-[100001] flex items-end justify-center bg-black/50 duration-150 animate-in fade-in motion-reduce:animate-none sm:items-center sm:p-4"
       onClick={(event) => { if (event.target === event.currentTarget && !busy) onClose(); }}>
       <div ref={panelRef} role="dialog" aria-modal="true" aria-labelledby={labelledBy} tabIndex={-1}
         className="max-h-[90dvh] w-full overflow-y-auto rounded-t-[8px] border border-[#D8E2EF] bg-white text-[#263449] duration-200 ease-out animate-in slide-in-from-bottom motion-reduce:animate-none sm:max-w-[480px] sm:rounded-[8px] sm:slide-in-from-bottom-0 sm:zoom-in-95">

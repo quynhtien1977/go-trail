@@ -36,8 +36,11 @@ export function useInvoiceManagement(
     invoiceStatus,
     ticketStatus,
     checkInStatus,
+    tripId,
     departureId,
     responsibleUserId,
+    fromDate,
+    toDate,
   } = normalized;
 
   const [revision, setRevision] = useState(0);
@@ -54,8 +57,11 @@ export function useInvoiceManagement(
     invoiceStatus,
     ticketStatus,
     checkInStatus,
+    tripId,
     departureId,
     responsibleUserId,
+    fromDate,
+    toDate,
     revision,
     context.epoch,
   ]);
@@ -80,8 +86,11 @@ export function useInvoiceManagement(
             invoiceStatus,
             ticketStatus,
             checkInStatus,
+            tripId,
             departureId,
             responsibleUserId,
+            fromDate,
+            toDate,
           },
           controller.signal,
         );
@@ -123,8 +132,11 @@ export function useInvoiceManagement(
     invoiceStatus,
     ticketStatus,
     checkInStatus,
+    tripId,
     departureId,
     responsibleUserId,
+    fromDate,
+    toDate,
     requestKey,
   ]);
 

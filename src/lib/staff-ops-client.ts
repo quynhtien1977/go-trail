@@ -3,10 +3,10 @@ import type { MaintenanceDto, SeatDto, VehicleDto, VehicleSummaryDto, vehicleSta
 import type { StaffDto, staffStatuses, staffTypes } from "@/schemas/staff";
 import type { DepartureOptionDto, ManagedDepartureDto, departureStatuses } from "@/schemas/departure";
 import type { AssignmentDto } from "@/schemas/assignment";
-import type { BulkTripPromotionInput, TripPromotionDto, TripPromotionPatch } from "@/schemas/promotions";
+import type { BulkTripPromotionInput, PromotionDetail, PromotionDetailQuery, TripPromotionDto, TripPromotionPatch } from "@/schemas/promotions";
 import type {
   CreateSupplyItemInput, DepartureSupplySummaryDto, MovementInput, SupplyCategory,
-  SupplyExportInput, SupplyImportResult, SupplyImportRow, SupplyItemDto, SupplyTransactionDto, UpdateSupplyItemInput,
+  SupplyExportInput, SupplyImportResult, SupplyImportRow, SupplyItemDto, SupplyItemPage, SupplyTransactionDto, UpdateSupplyItemInput,
 } from "@/schemas/inventory";
 
 // Client for the Staff operations portal (O01-O05). Every rule is enforced on the server;
@@ -146,10 +146,11 @@ export const assignmentApi = {
 };
 
 export const supplyApi = {
-  list: (query: { page?: number; pageSize?: number; category?: SupplyCategory; is_active?: "true" | "false" }) =>
-    get<Page<SupplyItemDto>>("/api/staff/supplies", query),
+  list: (query: { page?: number; pageSize?: number; category?: SupplyCategory; is_active?: "true" | "false"; include_summary?: "true" }) =>
+    get<SupplyItemPage>("/api/staff/supplies", query),
   save: (itemId: number | null, input: CreateSupplyItemInput | UpdateSupplyItemInput) => itemId !== null
     ? patch<SupplyItemDto>(`/api/staff/supplies/${itemId}`, input) : post<SupplyItemDto>("/api/staff/supplies", input),
+  remove: (itemId: number) => del<{ item_id: number; deleted_at: string }>(`/api/staff/supplies/${itemId}`),
   export: (input: SupplyExportInput) => post<SupplyItemDto[]>("/api/staff/supplies/export", input),
   import: (rows: SupplyImportRow[]) => post<SupplyImportResult>("/api/staff/supplies/import", { rows }),
   forDeparture: (id: number) => get<DepartureSupplySummaryDto>(`/api/staff/departures/${id}/supplies`),
@@ -159,6 +160,8 @@ export const supplyApi = {
 
 export const farePromotionApi = {
   apply: (input: BulkTripPromotionInput) => post<{ applied: number }>("/api/admin/promotions/trips", input),
+  detail: (query: Omit<PromotionDetailQuery, "page"> & { page?: number }) => get<PromotionDetail>("/api/admin/promotions/detail", query),
+  editCampaign: (id: number, input: BulkTripPromotionInput) => patch<{ applied: number }>(`/api/admin/promotions/campaigns/${id}`, input),
   read: (tripId: number) => get<TripPromotionDto>(`/api/admin/promotions/trips/${tripId}`),
   update: (tripId: number, input: TripPromotionPatch) => patch<TripPromotionDto>(`/api/admin/promotions/trips/${tripId}`, input),
 };

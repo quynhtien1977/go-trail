@@ -7,6 +7,7 @@ export type InvoiceFilters = {
   at: Date;
   responsibleUserId?: number;
   status?: InvoiceStatus;
+  tripId?: number;
   departureId?: number;
   search?: string;
   fromDate?: Date;
@@ -20,6 +21,7 @@ export type TicketFilters = {
   responsibleUserId?: number;
   ownedDepartureUserId?: number;
   ticketCode?: string;
+  tripId?: number;
   departureId?: number;
   passengerPhone?: string;
   passengerName?: string;
@@ -44,7 +46,10 @@ function ticketStatusFilter(status: TicketStatus, at: Date): Prisma.InvoiceDetai
 
 export async function pageStaffInvoices(db: DataClient, filters: InvoiceFilters) {
   const where: Prisma.InvoiceWhereInput = {
-    departure: { is_demo: false },
+    departure: {
+      is_demo: false,
+      ...(filters.tripId ? { trip_id: filters.tripId } : {}),
+    },
     ...(filters.responsibleUserId !== undefined ? { responsible_user_id: filters.responsibleUserId } : {}),
     ...(filters.status ? { AND: [invoiceStatusFilter(filters.status, filters.at)] } : {}),
     ...(filters.departureId ? { departure_id: filters.departureId } : {}),
@@ -116,7 +121,7 @@ export function findStaffInvoiceDetail(db: DataClient, invoiceId: number, respon
       responsible_user_id: true,
       responsible_name_snapshot: true,
       responsible_role_snapshot: true,
-      customer: { select: { user_id: true, full_name: true, phone: true } },
+      customer: { select: { user_id: true, full_name: true, phone: true, role: true, deleted_at: true } },
       departure: {
         select: {
           departure_id: true,
@@ -171,7 +176,13 @@ export async function pageStaffTickets(db: DataClient, filters: TicketFilters) {
   const where: Prisma.InvoiceDetailWhereInput = {
     ...scopeCondition,
     ...(filters.ticketCode ? { ticket_code: filters.ticketCode } : {}),
-    invoice: { departure: { is_demo: false }, ...(filters.departureId ? { departure_id: filters.departureId } : {}) },
+    invoice: {
+      departure: {
+        is_demo: false,
+        ...(filters.tripId ? { trip_id: filters.tripId } : {}),
+      },
+      ...(filters.departureId ? { departure_id: filters.departureId } : {}),
+    },
     ...(filters.passengerPhone ? { passenger_phone: { contains: filters.passengerPhone } } : {}),
     ...(filters.passengerName ? { passenger_name: { contains: filters.passengerName, mode: "insensitive" } } : {}),
     ...(filters.checkInStatus ? { check_in_status: filters.checkInStatus } : {}),

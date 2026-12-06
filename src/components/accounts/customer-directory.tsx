@@ -5,14 +5,14 @@ import { Pagination } from "@/components/ui/pagination";
 import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
 
 import Link from "next/link";
-import { useRef, useState, type FormEvent } from "react";
+import { useState } from "react";
 import { useSession } from "next-auth/react";
-import { ChevronRight, Lock, LockOpen, ReceiptText, RefreshCw, Search, UserRound, Users } from "lucide-react";
+import { ChevronRight, Lock, LockOpen, ReceiptText, RefreshCw, Trash2, UserRound, Users } from "lucide-react";
 import type { CustomerSummaryDto } from "@/schemas/customer";
 import { cn } from "@/lib/utils";
 import {
   PAGE_SIZES,
-  AccountClientError, INVOICE_STATUS_LABELS, INVOICE_STATUS_TONE, customerClient, describeFailure, describeResponsible,
+  INVOICE_STATUS_LABELS, INVOICE_STATUS_TONE, customerClient, describeFailure, describeResponsible,
   describeTicket, directoryCapabilities, formatCount, formatDate, formatDateTime, formatVnd, updateAccountAccess,
   type AccountStatus, type CustomerQuery, type Failure,
 } from "@/lib/customer-account-ui";
@@ -21,7 +21,10 @@ import {
   buttonDanger, buttonGreen, buttonOutline, buttonOutlineDanger, buttonOutlineGreen,
 } from "./ui-parts";
 import { useLoad } from "./use-load";
-import { filterControlClass as input, filterToolbarClass } from "@/components/ui/filter-toolbar";
+import { useAccountSubmit } from "./use-account-submit";
+import { RemoveAccountDialog } from "./remove-account-dialog";
+import { FilterBar, FilterSelect } from "@/components/ui/filter-actions";
+import { filterControlClass as input, filterFieldClass } from "@/components/ui/filter-toolbar";
 
 
 export function CustomerDirectory() {
@@ -29,6 +32,7 @@ export function CustomerDirectory() {
   const caps = directoryCapabilities(session?.user?.role);
   const [query, setQuery] = useState<CustomerQuery>({ page: 1, pageSize: 20 });
   const [search, setSearch] = useState("");
+  const [draftStatus, setDraftStatus] = useState<CustomerQuery["status"]>(query.status);
   const [selected, setSelected] = useState<number | null>(null);
   const [notice, setNotice] = useState<{ tone: "info" | "danger"; title: string; detail?: string } | null>(null);
   const enabled = sessionStatus === "authenticated" && caps.canReadCustomers;
@@ -48,9 +52,13 @@ export function CustomerDirectory() {
     return <Notice tone="danger" title="Bạn không có quyền xem danh sách khách hàng">Trang này dành cho quản trị viên và quản lý tuyến.</Notice>;
   }
 
-  function onSearch(event: FormEvent) {
-    event.preventDefault();
-    setQuery((current) => ({ ...current, page: 1, q: search.trim() || undefined }));
+  function onSearch() {
+    setQuery((current) => ({ ...current, page: 1, q: search.trim() || undefined, status: draftStatus }));
+  }
+  function resetFilters() {
+    setSearch("");
+    setDraftStatus(undefined);
+    setQuery(current => ({ page: 1, pageSize: current.pageSize }));
   }
   function refreshAll() { list.reload(); stats.reload(); }
 
@@ -58,6 +66,13 @@ export function CustomerDirectory() {
   const failure = list.state.phase === "error" ? describeFailure(list.state.code, list.state.status) : null;
   const statsFailure = statsEnabled && stats.state.phase === "error" ? describeFailure(stats.state.code, stats.state.status) : null;
   const statsLoading = list.state.phase === "loading" || (statsEnabled && stats.state.phase === "loading");
+
+  function afterRemove() {
+    setSelected(null);
+    if (data?.items.length === 1 && query.page > 1) setQuery(current => ({ ...current, page: current.page - 1 }));
+    setNotice({ tone: "info", title: "Đã xóa tài khoản khách hàng" });
+    refreshAll();
+  }
 
   return (
     <div className="space-y-5">
@@ -82,24 +97,17 @@ export function CustomerDirectory() {
 
       {notice && <Notice tone={notice.tone} title={notice.title}>{notice.detail}</Notice>}
 
-      <form onSubmit={onSearch} className={cn(filterToolbarClass, "flex flex-col gap-3 sm:flex-row")}>
-        <label className="relative flex-1">
-          <span className="sr-only">Tìm khách hàng</span>
-          <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[#5C636A]" />
+      <FilterBar label="Lọc khách hàng" onApply={onSearch} onReset={resetFilters}>
+        <label className={filterFieldClass}>
+          Tìm khách hàng
           <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} maxLength={100}
-            placeholder="Tìm theo tên, email hoặc số điện thoại" className={cn(input, "w-full pl-9")} />
+            placeholder="Tên, email hoặc số điện thoại" className={input} />
         </label>
-        <label className="sm:w-52">
-          <span className="sr-only">Trạng thái</span>
-          <select value={query.status ?? ""} className={cn(input, "w-full")}
-            onChange={(event) => setQuery((current) => ({ ...current, page: 1, status: (event.target.value || undefined) as AccountStatus | undefined }))}>
-            <option value="">Tất cả trạng thái</option>
-            <option value="Active">Đang hoạt động</option>
-            <option value="Locked">Đã khóa</option>
-          </select>
-        </label>
-        <button type="submit" className={buttonOutline}>Tìm</button>
-      </form>
+        <FilterSelect label="Trạng thái" value={draftStatus ?? ""}
+          onChange={event => setDraftStatus((event.target.value || undefined) as CustomerQuery["status"])}
+          options={[{ value: "", label: "Tất cả trạng thái" }, { value: "Active", label: "Đang hoạt động" },
+            { value: "Locked", label: "Đã khóa" }]} />
+      </FilterBar>
 
       <section aria-label="Danh sách khách hàng" className="overflow-hidden rounded-[8px] border border-[#D8E2EF] bg-white">
         {failure && !data ? (
@@ -109,7 +117,7 @@ export function CustomerDirectory() {
         ) : data.items.length === 0 ? (
           <EmptyBlock icon={<Users aria-hidden="true" className="size-10" />} title="Không có khách hàng phù hợp"
             action={(query.q || query.status) ? <button type="button" className={buttonOutline}
-              onClick={() => { setSearch(""); setQuery((current) => ({ page: 1, pageSize: current.pageSize })); }}>Xóa bộ lọc</button> : undefined}>
+              onClick={resetFilters}>Xem toàn bộ</button> : undefined}>
             {(query.q || query.status) ? "Thử đổi từ khóa hoặc bộ lọc trạng thái." : "Chưa có khách hàng nào trong phạm vi của bạn."}
           </EmptyBlock>
         ) : (
@@ -127,7 +135,7 @@ export function CustomerDirectory() {
 
       {selected !== null && (
         <CustomerDetailDrawer key={`${session?.user?.user_id}-${session?.user?.auth_version}-${selected}`} customerId={selected} canManage={caps.canManageAccounts} onClose={() => setSelected(null)}
-          onChanged={(message) => { setNotice({ tone: "info", title: message }); refreshAll(); }} />
+          onChanged={(message) => { setNotice({ tone: "info", title: message }); refreshAll(); }} onRemoved={afterRemove} />
       )}
     </div>
   );
@@ -212,11 +220,11 @@ function CustomerCards({ items, onOpen }: { items: CustomerSummaryDto[]; onOpen:
   );
 }
 
-function CustomerDetailDrawer({ customerId, canManage, onClose, onChanged }: {
-  customerId: number; canManage: boolean; onClose: () => void; onChanged: (message: string) => void;
+function CustomerDetailDrawer({ customerId, canManage, onClose, onChanged, onRemoved }: {
+  customerId: number; canManage: boolean; onClose: () => void; onChanged: (message: string) => void; onRemoved: () => void;
 }) {
   const detail = useLoad(`customer-${customerId}`, (signal) => customerClient.detail(customerId, signal));
-  const [confirm, setConfirm] = useState<AccountStatus | null>(null);
+  const [confirm, setConfirm] = useState<AccountStatus | "delete" | null>(null);
   const data = detail.state.data;
   const customer = data?.customer;
 
@@ -260,15 +268,22 @@ function CustomerDetailDrawer({ customerId, canManage, onClose, onChanged }: {
               ))}
             </dl>
 
-            {canManage && (customer.status === "Active" ? (
-              <button type="button" onClick={() => setConfirm("Locked")} className={cn(buttonOutlineDanger, "w-full")}>
-                <Lock aria-hidden="true" className="size-4" /> Khóa tài khoản
-              </button>
-            ) : (
-              <button type="button" onClick={() => setConfirm("Active")} className={cn(buttonOutlineGreen, "w-full")}>
-                <LockOpen aria-hidden="true" className="size-4" /> Mở khóa tài khoản
-              </button>
-            ))}
+            {canManage && (
+              <div className="flex flex-wrap gap-2">
+                {customer.status === "Active" ? (
+                  <button type="button" onClick={() => setConfirm("Locked")} className={buttonOutlineDanger}>
+                    <Lock aria-hidden="true" className="size-4" /> Khóa tài khoản
+                  </button>
+                ) : (
+                  <button type="button" onClick={() => setConfirm("Active")} className={buttonOutlineGreen}>
+                    <LockOpen aria-hidden="true" className="size-4" /> Mở khóa tài khoản
+                  </button>
+                )}
+                <button type="button" onClick={() => setConfirm("delete")} className={buttonOutlineDanger}>
+                  <Trash2 aria-hidden="true" className="size-4" /> Xóa
+                </button>
+              </div>
+            )}
 
             <section aria-labelledby="booking-history-title" className="space-y-3">
               <h3 id="booking-history-title" className="font-bold">Lịch sử đặt vé</h3>
@@ -305,7 +320,10 @@ function CustomerDetailDrawer({ customerId, canManage, onClose, onChanged }: {
         )}
       </Drawer>
 
-      {confirm && customer && (
+      {canManage && confirm === "delete" && customer && (
+        <RemoveAccountDialog account={customer} onClose={() => setConfirm(null)} onDone={onRemoved} />
+      )}
+      {canManage && confirm && confirm !== "delete" && customer && (
         <LockDialog name={customer.full_name} email={customer.email} target={confirm} userId={customer.user_id}
           onClose={() => setConfirm(null)}
           onDone={() => { setConfirm(null); detail.reload(); onChanged(confirm === "Locked" ? "Đã khóa tài khoản khách hàng" : "Đã mở khóa tài khoản khách hàng"); }} />
@@ -318,27 +336,8 @@ function CustomerDetailDrawer({ customerId, canManage, onClose, onChanged }: {
 function LockDialog({ name, email, target, userId, onClose, onDone }: {
   name: string; email: string; target: AccountStatus; userId: number; onClose: () => void; onDone: () => void;
 }) {
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<Failure | null>(null);
-  const inFlight = useRef(false);
   const locking = target === "Locked";
-
-  async function submit() {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    setBusy(true);
-    setFailure(null);
-    try {
-      await updateAccountAccess(userId, { status: target });
-      onDone();
-    } catch (cause) {
-      const error = cause instanceof AccountClientError ? cause : new AccountClientError(0, "NETWORK_ERROR", "");
-      setFailure(describeFailure(error.code, error.status, locking ? "lock" : "unlock"));
-    } finally {
-      inFlight.current = false;
-      setBusy(false);
-    }
-  }
+  const { busy, failure, run } = useAccountSubmit(locking ? "lock" : "unlock");
 
   return (
     <Dialog labelledBy="customer-lock-title" busy={busy} onClose={onClose}
@@ -346,7 +345,10 @@ function LockDialog({ name, email, target, userId, onClose, onDone }: {
         {locking ? "Khóa tài khoản" : "Mở khóa tài khoản"}</>}
       actions={<>
         <button type="button" onClick={onClose} disabled={busy} className={buttonOutline}>Hủy</button>
-        <button type="button" onClick={submit} disabled={busy} className={locking ? buttonDanger : buttonGreen}>
+        <button type="button" onClick={() => run(async () => {
+          await updateAccountAccess(userId, { status: target });
+          onDone();
+        })} disabled={busy} className={locking ? buttonDanger : buttonGreen}>
           {busy ? <Spinner /> : locking ? <Lock aria-hidden="true" className="size-4" /> : <LockOpen aria-hidden="true" className="size-4" />}
           {locking ? "Khóa tài khoản" : "Mở khóa"}
         </button>

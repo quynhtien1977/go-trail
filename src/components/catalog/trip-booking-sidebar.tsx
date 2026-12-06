@@ -9,6 +9,7 @@ import { DepartureCalendar } from "@/components/catalog/departure-calendar";
 import { DepartureVehicles } from "@/components/catalog/departure-equipment";
 import type { DeparturePickupSource } from "@/lib/booking-checkout";
 import { departurePriceAt, formatVnd, formatVietnamDateTime } from "@/lib/catalog-client";
+import { inFareWindow } from "@/lib/group-fare";
 import type { TripDto, DepartureDto, Page } from "@/schemas/catalog";
 import {
   Calendar as CalendarIcon,
@@ -72,8 +73,9 @@ export function TripBookingSidebar({
     departures.find((d) => String(d.departure_id) === selectedDepId) ||
     (departures.length > 0 ? departures[0] : null);
 
-  const nextPriceChange = Math.min(...departures.flatMap(({ sale }) =>
-    sale ? [Date.parse(sale.starts_at), Date.parse(sale.ends_at)].filter(time => time > now) : []));
+  const nextPriceChange = Math.min(...departures.flatMap(({ sale, group_offer }) =>
+    [sale?.starts_at, sale?.ends_at, group_offer?.starts_at, group_offer?.ends_at]
+      .flatMap(instant => instant ? [Date.parse(instant)] : []).filter(time => time > now)));
   useEffect(() => {
     if (!Number.isFinite(nextPriceChange)) return;
     const refreshPrice = () => setNow(Date.now());
@@ -87,6 +89,9 @@ export function TripBookingSidebar({
 
   const { price: effectivePriceStr, original: originalPrice } = selectedDeparture
     ? departurePriceAt(selectedDeparture, now) : { price: trip.base_price };
+  const groupOffer = selectedDeparture?.group_offer;
+  const configuredTiers = groupOffer?.tiers ?? selectedDeparture?.group_tiers ?? [];
+  const groupTiers = inFareWindow(groupOffer, now) ? configuredTiers : [];
 
   const hasMoreDepartures =
     departuresPageMeta &&
@@ -112,10 +117,10 @@ export function TripBookingSidebar({
       </div>
 
       <div className="p-5 space-y-6">
-        {!!selectedDeparture?.group_tiers?.length && <section className="rounded-[5px] border border-emerald-200 bg-emerald-50 p-3 text-sm text-forest-dark">
+        {groupTiers.length > 0 && <section className="rounded-[5px] border border-emerald-200 bg-emerald-50 p-3 text-sm text-forest-dark">
           <h4 className="font-bold">Ưu đãi khi đặt nhiều ghế</h4>
           <ul className="mt-2 flex flex-wrap gap-2">
-            {selectedDeparture.group_tiers.map(tier => <li key={tier.min_seats} className="rounded border border-emerald-200 bg-white px-2 py-1">
+            {groupTiers.map(tier => <li key={tier.min_seats} className="rounded border border-emerald-200 bg-white px-2 py-1">
               Từ {tier.min_seats} ghế giảm {tier.percent}%
             </li>)}
           </ul>
@@ -283,7 +288,7 @@ export function TripBookingSidebar({
           {selectedDeparture && !departuresLoading && !departuresError ? (
             <DepartureSeatPicker key={selectedDeparture.departure_id} tripId={trip.trip_id} tripName={trip.name}
               departureId={selectedDeparture.departure_id} departureDate={selectedDeparture.departure_date} price={effectivePriceStr}
-              originalPrice={originalPrice} tiers={selectedDeparture.group_tiers ?? []} departurePickups={departurePickups}
+              originalPrice={originalPrice} tiers={groupTiers} departurePickups={departurePickups}
               onBookingLockChange={setBookingLocked} />
           ) : (
             <p className="text-sm text-[#5C636A]">Vui lòng chọn chuyến để xem sơ đồ ghế.</p>

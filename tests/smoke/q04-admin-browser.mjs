@@ -326,6 +326,15 @@ try {
   assert.ok(bodyMonth.includes("hóa đơn tạo trong kỳ hiện đã thanh toán"));
   assert.ok(bodyMonth.includes("tính theo ngày ghi nhận thanh toán"));
   assert.ok(bodyMonth.includes("1 thanh toán cần rà soát"));
+  const revenueTrend = page.getByRole("region", { name: "Biểu đồ xu hướng thu vé theo ngày" });
+  const trendTicks = await revenueTrend.locator("[data-money-axis-value]").evaluateAll(ticks =>
+    ticks.map(tick => tick.getAttribute("data-money-axis-value")));
+  const tickValues = trendTicks.map(BigInt);
+  assert.equal(tickValues[0], BigInt(0));
+  assert.ok(tickValues.length >= 5);
+  const tickStep = tickValues[1] - tickValues[0];
+  assert.ok(tickStep > BigInt(0) && tickValues.every((value, index) => value === tickStep * BigInt(index)),
+    "The daily revenue chart must use evenly spaced VND gridlines");
   await checkResponsive("admin");
 
   await page.getByRole("button", { name: "Hôm nay" }).click();
@@ -340,7 +349,8 @@ try {
   assert.ok(optionTexts.some((t) => t.includes("Cựu nhân viên Hạ Quyền") && t.includes("Khách hàng")));
 
   await page.getByLabel("Mã người dùng (#ID)").fill(String(admin52.user_id));
-  await page.getByRole("button", { name: "Tìm", exact: true }).click();
+  await page.getByRole("search", { name: "Lọc nhật ký hoạt động" })
+    .getByRole("button", { name: "Áp dụng bộ lọc", exact: true }).click();
   await page.locator("table").getByText("Admin phụ 52").first().waitFor({ timeout: 10000 });
   await page.getByRole("button", { name: "Xóa bộ lọc" }).click();
   await page.locator("table").getByText("Hệ thống").first().waitFor({ timeout: 10000 });

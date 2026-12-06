@@ -136,6 +136,7 @@ async function main() {
         ["Áo mưa", SupplyCategory.Gear, "cái", 40, 0],
       ] as const).entries()) {
         const item = await tx.supplyItem.upsert({ where: { name }, update: {}, create: { name, category, unit } });
+        if (item.deleted_at) continue;
         const ledger: Omit<Prisma.SupplyTransactionUncheckedCreateInput, "item_id" | "created_by_user_id">[] = [
           { idempotency_key: `demo-supply-receive-${index}`, txn_type: SupplyTransactionType.Receive, quantity: received }];
         if (issued && closedDemo) ledger.push({ idempotency_key: `demo-supply-issue-${index}`, txn_type: SupplyTransactionType.Issue,

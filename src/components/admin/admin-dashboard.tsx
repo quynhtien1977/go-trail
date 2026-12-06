@@ -10,12 +10,13 @@ import { cn } from "@/lib/utils";
 import { describeFailure, formatCount } from "@/lib/customer-account-ui";
 import {
   DASHBOARD_PERIODS, barHeightPercent, buildChartScale, dailySeries, dashboardClient, formatIsoDate, formatMoney,
-  formatShortDate, formatVndCompact, growth, isUnauthorizedError, isUnauthorizedLoad, parseVnd, percent, periodRange,
+  formatShortDate, growth, isUnauthorizedError, isUnauthorizedLoad, parseVnd, percent, periodRange,
   previousRange, ratioPercent, routeBreakdown, watchUnauthorized, type DashboardPeriod, type RevenueReport,
   type StaffDashboard,
 } from "@/lib/admin-insights-ui";
 import type { Page, TripSummaryDto } from "@/schemas/catalog";
 import { FinanceReportView } from "./finance-report";
+import { MoneyChartGrid } from "./money-chart-grid";
 
 const ZERO = BigInt(0);
 const focusBlue = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2458A6]";
@@ -125,11 +126,8 @@ function AdminDashboardView({ actorKey, reportUnauthorized }: { actorKey: string
               return (
                 <button key={item.value} type="button" onClick={() => setPeriod(item.value)} aria-pressed={active}
                   className={cn(
-                    "inline-flex min-h-10 cursor-pointer items-center justify-center rounded-[5px] px-2.5 text-sm font-semibold whitespace-nowrap transition-colors",
+                    "backoffice-selection inline-flex min-h-10 cursor-pointer items-center justify-center rounded-[5px] px-2.5 text-sm font-semibold whitespace-nowrap",
                     focusBlue,
-                    active
-                      ? "bg-[#2458A6] text-white hover:bg-[#1D498C]"
-                      : "text-[#3D4E66] hover:bg-[#E8EEF8] hover:text-[#263449]",
                   )}>
                   {item.label}
                 </button>
@@ -469,7 +467,7 @@ function ActionQueuePanel({ data, isError, onRetry }: { data?: Loaded; isError: 
                           "inline-flex min-h-10 items-center gap-1.5 rounded-[6px] px-3 text-xs font-semibold whitespace-nowrap transition-colors",
                           focusBlue,
                           isPrimaryUrgent
-                            ? "bg-[#2458A6] text-white hover:bg-[#1D498C]"
+                            ? "backoffice-primary"
                             : "border border-[#D8E2EF] bg-white text-[#2458A6] hover:border-[#2458A6] hover:bg-[#E8EEF8]",
                         )}
                       >
@@ -548,21 +546,13 @@ function RevenueTrendChart({ data, range, isError, onRetry }: {
         </div>
       ) : (
         <div>
-          <div role="region" aria-label="Biểu đồ xu hướng thu vé theo ngày" className="overflow-x-auto pb-1">
+          <div role="region" aria-label="Biểu đồ xu hướng thu vé theo ngày" className="@container overflow-x-auto pb-1">
             <div className="pt-3" style={{ minWidth: days.length > 8 ? days.length * 18 : undefined }}>
               <div className={cn(
-                "relative flex h-48 items-end gap-1 border-b border-[#D8E2EF] pl-16 sm:pl-20",
+                "relative flex h-48 items-end gap-1 pl-16 sm:pl-20",
                 days.length === 1 && "justify-center",
               )}>
-                {scale.ticks.map((tick) => (
-                  <div key={tick.key} aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-0 border-t border-dashed border-[#D8E2EF]/90"
-                    style={{ bottom: `${tick.bottomPercent}%` }}>
-                    <span className="absolute -top-2.5 left-0 bg-white pr-2 text-xs tabular-nums text-[#3D4E66]">
-                      {formatVndCompact(tick.value)}
-                    </span>
-                  </div>
-                ))}
+                <MoneyChartGrid ticks={scale.ticks} />
 
                 {days.map((day) => {
                   const amount = parseVnd(day.amount);
@@ -589,7 +579,7 @@ function RevenueTrendChart({ data, range, isError, onRetry }: {
                       aria-label={`${formatIsoDate(day.date)}: ${formatMoney(day.amount)}`}
                       title={`${formatIsoDate(day.date)}: ${formatMoney(day.amount)}`}
                       className={cn(
-                        "group relative z-10 flex h-full items-end justify-center rounded-t-[4px] px-0.5 pt-2 transition-colors",
+                        "group relative z-10 flex h-full items-end justify-center rounded-t-[4px] px-0.5 transition-colors",
                         days.length === 1 ? "w-20" : "flex-1",
                         focusBlue,
                         isSelected ? "bg-[#E8EEF8]" : isActive ? "bg-[#E8EEF8]/65" : "hover:bg-[#F3F6FB]",
@@ -598,7 +588,7 @@ function RevenueTrendChart({ data, range, isError, onRetry }: {
                       <span
                         aria-hidden="true"
                         className={cn(
-                          "w-full rounded-t-[3px] transition-all",
+                          "min-h-px w-full rounded-t-[3px] transition-all",
                           days.length === 1 ? "max-w-[44px]" : "max-w-[24px]",
                           amount > ZERO
                             ? isSelected

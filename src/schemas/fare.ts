@@ -14,6 +14,10 @@ const fareSaleSchema = z.union([
 ]).refine(sale => Date.parse(sale.starts_at) < Date.parse(sale.ends_at));
 export type FareSale = z.infer<typeof fareSaleSchema>;
 
+const tierWindowSchema = z.strictObject({ starts_at: instant.nullable(), ends_at: instant.nullable() })
+  .refine(({ starts_at, ends_at }) => !starts_at || !ends_at || Date.parse(starts_at) < Date.parse(ends_at));
+export type FareWindow = z.infer<typeof tierWindowSchema>;
+
 export const farePolicySchema = z.strictObject({
   sale: fareSaleSchema.nullable(),
   tiers: z.array(z.strictObject({
@@ -21,7 +25,8 @@ export const farePolicySchema = z.strictObject({
     percent: z.number().int().min(1).max(99),
   })).max(10).refine(tiers => tiers.every((tier, index) => !index ||
     tier.min_seats > tiers[index - 1].min_seats && tier.percent > tiers[index - 1].percent)),
-});
+  tier_window: tierWindowSchema.optional(),
+}).refine(policy => policy.tier_window === undefined || policy.tiers.length > 0);
 export type FarePolicy = z.infer<typeof farePolicySchema>;
 export type FareTier = FarePolicy["tiers"][number];
 export const farePolicyWriteSchema = farePolicySchema.refine(policy => !policy.tiers.length || policy.tiers[0].min_seats === 2);

@@ -25,15 +25,24 @@ export function PassengerFields({ seat, draft, errors, pickups, loading, confirm
         Dùng họ tên và số điện thoại tài khoản
       </button>}
       <div className="grid gap-4 sm:grid-cols-2">
-        {textFields.map(([field, label, type, maxLength, autoComplete]) => (
-          <div key={field} className={field === "emergency_contact" ? "sm:col-span-2" : ""}>
-            <label htmlFor={`${prefix}-${field}`} className="text-sm font-semibold">{label} <span aria-hidden="true">*</span></label>
-            <input id={`${prefix}-${field}`} name={`${prefix}-${field}`} type={type} autoComplete={autoComplete} required maxLength={maxLength}
-              value={draft[field]} onChange={event => onChange({ [field]: event.target.value })}
-              aria-invalid={!!errors[field]} aria-describedby={errors[field] ? `${prefix}-${field}-error` : undefined} className={inputStyle} />
-            {errors[field] && <p id={`${prefix}-${field}-error`} className="mt-1 text-sm text-[#C62828]">{errors[field]}</p>}
-          </div>
-        ))}
+        {textFields.map(([field, label, type, maxLength, autoComplete]) => {
+          const id = `${prefix}-${field}`;
+          const helpId = field === "emergency_contact" ? `${id}-help` : undefined;
+          const error = errors[field];
+          const errorId = error ? `${id}-error` : undefined;
+          const description = [helpId, errorId].filter(Boolean).join(" ");
+
+          return (
+            <div key={field} className={helpId ? "sm:col-span-2" : ""}>
+              <label htmlFor={id} className="text-sm font-semibold">{label} <span aria-hidden="true">*</span></label>
+              <input id={id} name={id} type={type} autoComplete={autoComplete} required maxLength={maxLength}
+                value={draft[field]} onChange={event => onChange({ [field]: event.target.value })}
+                aria-invalid={!!error} aria-describedby={description || undefined} className={inputStyle} />
+              {helpId && <p id={helpId} className="mt-1 text-sm text-[#5C636A]">Ví dụ như Nguyễn Thị Lan – 09xx xxx xxx</p>}
+              {error && <p id={errorId} className="mt-1 text-sm text-[#C62828]">{error}</p>}
+            </div>
+          );
+        })}
         <div className="sm:col-span-2">
           <label htmlFor={`${prefix}-pickup_key`} className="text-sm font-semibold">{confirmed ? "Điểm đón" : "Điểm đón dự kiến"} <span aria-hidden="true">*</span></label>
           <select id={`${prefix}-pickup_key`} name={`${prefix}-pickup_key`} required disabled={loading || pickups.length === 0}

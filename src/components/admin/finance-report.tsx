@@ -7,7 +7,7 @@ import { Notice, buttonOutline } from "@/components/accounts/ui-parts";
 import { useLoad } from "@/components/accounts/use-load";
 import { filterControlClass, filterGridClass } from "@/components/ui/filter-toolbar";
 import {
-  FINANCE_TOP_OPTIONS, dashboardClient, financeGroupNames, financeWindowLabel, formatMoney, formatStatisticsTripName,
+  FINANCE_TOP_OPTIONS, dashboardClient, financeWindowLabel, formatMoney, formatStatisticsTripName,
   isUnauthorizedLoad, nextFinanceLimit, parseVnd, sumVnd, vietnamDate, watchUnauthorized,
 } from "@/lib/admin-insights-ui";
 import { formatVietnamTimestamp } from "@/lib/vietnam-time";
@@ -24,6 +24,7 @@ const headingRow = "border-b border-[#163669] bg-[#1A4280] text-xs font-semibold
 const focusBlue = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2458A6]";
 
 const moneyCell = "whitespace-nowrap px-3 py-2.5 text-right tabular-nums";
+const quarterAmount = new Intl.NumberFormat("vi-VN");
 
 function tableHeading(group: FinanceGroup, limit: number): string {
   if (group === "trip") return `Top ${limit} tuyến`;
@@ -37,7 +38,6 @@ export function FinanceReportView({ onUnauthorized }: { onUnauthorized: () => vo
     year: latestYear as number | "all", group: "trip" as FinanceGroup, period: "quarter" as FinancePeriod,
     startMonth: 1, months: 3, page: 1, limit: 10,
   });
-  const [selectedPeriodIndex, setSelectedPeriodIndex] = useState<number | null>(null);
   const [showMoreUsed, setShowMoreUsed] = useState(false);
   const load = useLoad<FinanceReport>(JSON.stringify(query), signal =>
     watchUnauthorized(dashboardClient.finance(query, signal), signal, onUnauthorized));
@@ -56,9 +56,6 @@ export function FinanceReportView({ onUnauthorized }: { onUnauthorized: () => vo
       : null;
   const isInitialLoading = state.phase === "loading" && report === null;
   const isRefreshing = state.phase === "loading" && report !== null;
-  const activePeriodIndex = report && selectedPeriodIndex !== null && selectedPeriodIndex < report.period_rankings.length
-    ? selectedPeriodIndex
-    : null;
   const limitOptions = FINANCE_TOP_OPTIONS.includes(query.limit as (typeof FINANCE_TOP_OPTIONS)[number])
     ? [...FINANCE_TOP_OPTIONS]
     : [...FINANCE_TOP_OPTIONS, query.limit];
@@ -66,9 +63,6 @@ export function FinanceReportView({ onUnauthorized }: { onUnauthorized: () => vo
 
   function apply(change: Partial<typeof query>) {
     if (!("page" in change)) setShowMoreUsed(false);
-    if ("year" in change || "period" in change || "startMonth" in change || "months" in change) {
-      setSelectedPeriodIndex(null);
-    }
     setQuery(previous => ({ ...previous, page: 1, ...change }));
   }
 
@@ -117,17 +111,8 @@ export function FinanceReportView({ onUnauthorized }: { onUnauthorized: () => vo
           action={<button type="button" className={buttonOutline} onClick={load.reload}>Thử lại</button>} />}
         {report && (
           <div className="grid min-w-0 grid-cols-1 gap-5 border-t border-[#D8E2EF] pt-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:items-start xl:grid-cols-[minmax(0,1.18fr)_minmax(0,1fr)]">
-            <FareTable report={report} onPage={page => apply({ page })} />
-            <div className="min-w-0 border-t border-[#D8E2EF] pt-5 lg:border-l lg:border-t-0 lg:pl-5 lg:pt-0">
-              <FinancePeriodCharts
-                rankings={report.period_rankings}
-                group={report.group_by}
-                limit={report.limit}
-                selectedIndex={activePeriodIndex}
-                isRefreshing={isRefreshing}
-                isSingleYearAnnual={report.year !== null && report.period === "year"}
-                onSelectIndex={setSelectedPeriodIndex}
-              />
+            <div className="min-w-0">
+              <FareTable report={report} onPage={page => apply({ page })} />
               {(report.can_load_more || showMoreUsed) && (
                 <button
                   type="button"
@@ -142,6 +127,14 @@ export function FinanceReportView({ onUnauthorized }: { onUnauthorized: () => vo
                   {report.can_load_more && nextLimit !== null ? `Xem thêm · Top ${nextLimit}` : `Đang xem Top ${report.limit}`}
                 </button>
               )}
+            </div>
+            <div className="min-w-0 border-t border-[#D8E2EF] pt-5 lg:border-l lg:border-t-0 lg:pl-5 lg:pt-0">
+              <FinancePeriodCharts
+                rankings={report.period_rankings}
+                group={report.group_by}
+                isRefreshing={isRefreshing}
+                isSingleYearAnnual={report.year !== null && report.period === "year"}
+              />
             </div>
           </div>
         )}
@@ -192,7 +185,7 @@ function FinanceComparison({ rows, monthly }: { rows: FinanceYear[]; monthly: Fi
   );
 }
 
-const comparisonGrid = "grid min-w-0 grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,320px)] lg:items-start xl:grid-cols-[minmax(0,1fr)_minmax(0,400px)] 2xl:grid-cols-[minmax(0,1fr)_minmax(0,440px)]";
+const comparisonGrid = "grid min-w-0 grid-cols-1 gap-5 lg:grid-cols-2 lg:items-start";
 const comparisonChartPanel = "min-w-0 border-t border-[#D8E2EF] pt-4 lg:border-l lg:border-t-0 lg:pl-5 lg:pt-0";
 
 function AnnualFinance({ orderedYears }: { orderedYears: FinanceYear[] }) {
@@ -313,38 +306,85 @@ function PeriodFinance({ period, months, year }: { period: "quarter" | "month"; 
         expenses: total(group, "expenses"), balance: total(group, "balance") };
     })
     : months.map(row => ({ ...row, label: `T${row.month}`, title: `Tháng ${row.month}` }));
+  const grid = quarter
+    ? "grid min-w-0 grid-cols-1 gap-5 xl:grid-cols-2 xl:items-start"
+    : comparisonGrid;
+  const chartPanel = quarter
+    ? "min-w-0 border-t border-[#D8E2EF] pt-4 xl:border-l xl:border-t-0 xl:pl-5 xl:pt-0"
+    : comparisonChartPanel;
 
   return (
-    <div className={cn(comparisonGrid, !quarter && "xl:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] 2xl:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]")}>
+    <div className={grid}>
       <div role="region" aria-label={`Bảng thu chi theo ${periodName}`} tabIndex={0}
         className={cn("min-w-0 overflow-x-auto rounded-[8px] border border-[#D8E2EF]", focusBlue)}>
-        <table className="block w-full border-collapse text-sm sm:table" role="table">
-          <thead className={cn(headingRow, "hidden sm:table-header-group")}><tr>
-            <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-left">Kỳ</th>
-            <th scope="col" className={moneyCell}>Thu vé</th>
-            <th scope="col" className={moneyCell}>Chi ghi nhận</th>
-            <th scope="col" className={moneyCell}>Thu − chi</th>
-          </tr></thead>
-          <tbody className="block divide-y divide-[#E8EEF8] sm:table-row-group" role="rowgroup">
-            {rows.map(row => <tr key={row.title} role="row" className="block px-3 py-2 text-[#263449] even:bg-[#F7FAFE] sm:table-row sm:p-0">
-              <th scope="row" role="rowheader" className="block whitespace-nowrap pb-1 text-left font-semibold sm:table-cell sm:px-3 sm:py-2.5">{row.title}</th>
-              <ComparisonMoneyCells row={row} />
-            </tr>)}
-          </tbody>
-          <tfoot className="block border-t-2 border-[#2458A6]/30 bg-[#E8EEF8] font-bold text-[#1A4280] sm:table-footer-group" role="rowgroup"><tr role="row" className="block px-3 py-2 sm:table-row sm:p-0">
-            <th scope="row" role="rowheader" className="block whitespace-nowrap pb-1 text-left sm:table-cell sm:px-3 sm:py-2.5">Cả năm</th>
-            <ComparisonMoneyCells row={yearly} />
-          </tr></tfoot>
-        </table>
+        {quarter ? <QuarterlyFinanceTable rows={rows} yearly={yearly} /> : (
+          <table className="block w-full border-collapse text-sm sm:table" role="table">
+            <thead className={cn(headingRow, "hidden sm:table-header-group")}><tr>
+              <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-left">Kỳ</th>
+              <th scope="col" className={moneyCell}>Thu vé</th>
+              <th scope="col" className={moneyCell}>Chi ghi nhận</th>
+              <th scope="col" className={moneyCell}>Thu − chi</th>
+            </tr></thead>
+            <tbody className="block divide-y divide-[#E8EEF8] sm:table-row-group" role="rowgroup">
+              {rows.map(row => <tr key={row.title} role="row" className="block px-3 py-2 text-[#263449] even:bg-[#F7FAFE] sm:table-row sm:p-0">
+                <th scope="row" role="rowheader" className="block whitespace-nowrap pb-1 text-left font-semibold sm:table-cell sm:px-3 sm:py-2.5">{row.title}</th>
+                <ComparisonMoneyCells row={row} />
+              </tr>)}
+            </tbody>
+            <tfoot className="block border-t-2 border-[#2458A6]/30 bg-[#E8EEF8] font-bold text-[#1A4280] sm:table-footer-group" role="rowgroup"><tr role="row" className="block px-3 py-2 sm:table-row sm:p-0">
+              <th scope="row" role="rowheader" className="block whitespace-nowrap pb-1 text-left sm:table-cell sm:px-3 sm:py-2.5">Cả năm</th>
+              <ComparisonMoneyCells row={yearly} />
+            </tr></tfoot>
+          </table>
+        )}
       </div>
-      <div className={comparisonChartPanel}>
+      <div className={chartPanel}>
         <FinanceComparisonChart key={`${year}:${period}`} period={periodName} rows={rows} />
       </div>
     </div>
   );
 }
 
-function ComparisonMoneyCells({ row }: { row: Pick<FinanceYear, "revenue" | "expenses" | "balance"> }) {
+type FinanceTotals = Pick<FinanceYear, "revenue" | "expenses" | "balance">;
+
+function QuarterlyFinanceTable({ rows, yearly }: { rows: FinanceComparisonRow[]; yearly: FinanceTotals }) {
+  const columns = [...rows, { ...yearly, title: "Cả năm" }];
+  const quarterMoneyCell = cn(moneyCell, "xl:px-1.5");
+  const metrics = [
+    ["revenue", "Thu vé", "bg-white text-[#263449]"],
+    ["expenses", "Chi ghi nhận", "bg-[#F7FAFE] text-[#735782]"],
+    ["balance", "Thu − chi", "bg-[#E8EEF8] font-bold text-[#1A4280]"],
+  ] as const;
+
+  return (
+    <table className="w-full border-separate border-spacing-0 text-xs sm:text-sm xl:text-xs 2xl:text-sm">
+      <caption className="bg-[#F3F6FB] px-2 py-1.5 text-left text-xs text-[#3D4E66]">Đơn vị VND</caption>
+      <thead className={headingRow}>
+        <tr>
+          <th scope="col" className="sticky left-0 z-10 bg-[#1A4280] px-3 py-2.5 text-left xl:px-1.5">Chỉ tiêu</th>
+          {columns.map(column => (
+            <th key={column.title} scope="col" className={cn(quarterMoneyCell, "last:bg-[#163669]")}>{column.title}</th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {metrics.map(([key, label, tone]) => (
+          <tr key={key} className={tone}>
+            <th scope="row" className="sticky left-0 z-10 whitespace-nowrap border-t border-[#D8E2EF] bg-inherit px-3 py-2.5 text-left font-semibold xl:px-1.5">{label}</th>
+            {columns.map(column => (
+              <td key={column.title} className={cn(quarterMoneyCell, "border-t border-[#D8E2EF] last:border-l last:font-semibold",
+                key === "balance" && parseVnd(column.balance) < ZERO && "text-[#C62828]")}>
+                {quarterAmount.format(parseVnd(column[key]))}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function ComparisonMoneyCells({ row }: { row: FinanceTotals }) {
   return ([
     ["Thu vé", row.revenue, ""],
     ["Chi ghi nhận", row.expenses, "text-[#735782]"],
@@ -453,7 +493,7 @@ function FareTable({ report, onPage }: {
             </p>
           ) : (
             <p className="text-xs text-[#3D4E66]">
-              Biểu đồ hiển thị Top {report.limit} {financeGroupNames[report.group_by]}. Bảng hiển thị tối đa 20 dòng mỗi trang.
+              Bảng hiển thị tối đa 20 dòng mỗi trang.
             </p>
           )}
         </>

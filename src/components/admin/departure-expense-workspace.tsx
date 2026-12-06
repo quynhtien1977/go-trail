@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { useSession } from "next-auth/react";
 import { useId, useRef, useState, type FormEvent } from "react";
-import { ChevronRight, Plus, Search } from "lucide-react";
+import { ChevronRight, Plus } from "lucide-react";
 import { buttonOutline, Notice, SkeletonRows } from "@/components/accounts/ui-parts";
 import { DepartureStatusPill, departureStatusOptions, SelectField } from "@/components/staff-ops/shared";
 import { Pagination } from "@/components/ui/pagination";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { filterControlClass, filterToolbarClass } from "@/components/ui/filter-toolbar";
+import { FilterBar, FilterSelect } from "@/components/ui/filter-actions";
+import { filterControlClass, filterFieldClass } from "@/components/ui/filter-toolbar";
 import { DetailPaneShell, MasterDetailSplit } from "@/components/ui/master-detail-split";
 import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
 import { VietnamTimeCell } from "@/components/ui/vietnam-time-cell";
@@ -125,35 +126,24 @@ function ExpenseView() {
           Báo cáo thù lao theo kỳ
         </Link>
       </div>
-      <MasterDetailSplit detail={detail} onClose={closeDeparture} closeDisabled={writing}>
-        <form role="search" aria-label="Tìm chuyến để xem chi phí"
-          onSubmit={event => { event.preventDefault(); applyFilters(draft); }}
-          className={cn(filterToolbarClass, "grid items-end gap-3 sm:grid-cols-2",
-            !departure && "xl:grid-cols-[minmax(0,1fr)_8.5rem_minmax(11rem,0.55fr)_auto]")}>
-          <label className={cn("grid min-w-0 gap-1.5 text-sm font-semibold text-[#263449] sm:col-span-2", !departure && "xl:col-span-1")}>
+      <MasterDetailSplit detail={detail} onClose={closeDeparture} closeDisabled={writing} toolbar={(
+        <FilterBar label="Tìm chuyến để xem chi phí" disabled={writing} onApply={() => applyFilters(draft)}
+          onReset={() => { setDraft(emptyFilters); applyFilters(emptyFilters); searchRef.current?.focus(); }}>
+          <label className={filterFieldClass}>
             Tên tuyến hoặc mã chuyến
             <Input ref={searchRef} type="search" maxLength={100} value={draft.q} disabled={writing}
               onChange={event => setDraft({ ...draft, q: event.target.value })}
               placeholder="Ví dụ Chư Bluk hoặc #189" className={filterControlClass} />
           </label>
-          <SelectField id="expense-year" label="Năm khởi hành" value={draft.year} disabled={writing}
-            onChange={next => setDraft({ ...draft, year: next })}
+          <FilterSelect id="expense-year" label="Năm khởi hành" value={draft.year}
+            onChange={event => setDraft({ ...draft, year: event.target.value })}
             options={[{ value: "", label: "Tất cả năm" }, ...[year + 1, year, year - 1, year - 2].map(value => ({
               value: String(value), label: String(value),
             }))]} />
-          <SelectField id="expense-status" label="Trạng thái chuyến" value={draft.status} disabled={writing}
-            onChange={status => setDraft({ ...draft, status })} options={departureStatusOptions} />
-          <div className={cn("flex flex-wrap gap-2 sm:col-span-2", !departure && "xl:col-span-1")}>
-            <Button type="submit" variant="brand" className="min-h-11" disabled={writing}>
-              <Search aria-hidden="true" className="size-4" /> Tìm chuyến
-            </Button>
-            <Button type="button" variant="outline" className="min-h-11"
-              disabled={writing || ![...Object.values(draft), ...Object.values(filters)].some(Boolean)}
-              onClick={() => { setDraft(emptyFilters); applyFilters(emptyFilters); searchRef.current?.focus(); }}>
-              Xóa bộ lọc
-            </Button>
-          </div>
-        </form>
+          <FilterSelect id="expense-status" label="Trạng thái chuyến" value={draft.status}
+            onChange={event => setDraft({ ...draft, status: event.target.value })} options={departureStatusOptions} />
+        </FilterBar>
+      )}>
 
         <section aria-label="Danh sách chuyến" className="min-w-0 rounded-[8px] border border-[#D8E2EF] bg-white"
           aria-busy={trips.state.phase === "loading"}>

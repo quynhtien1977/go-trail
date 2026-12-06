@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { before, beforeEach, after, test } from "node:test";
 import { createTestDatabase } from "./helpers/test-database.mjs";
 import { holdSeats, quoteSeats } from "../src/server/services/bookings.ts";
+import { applyTripPromotions, editPromotionCampaign, getPromotionDetail, listPromotions, patchTripPromotion } from "../src/server/services/promotions.ts";
 
 let database, db, buyer, buyer2, owner, staffActors, departure, seatIds, pickupId;
 const now = new Date("2026-10-18T00:00:00Z");
@@ -28,7 +29,7 @@ async function makeDeparture(data = {}) {
 
 before(async () => { database = await createTestDatabase(); db = database.client; });
 beforeEach(async () => {
-  await database.sql.exec("TRUNCATE users, trips, vehicles, system_settings RESTART IDENTITY CASCADE");
+  await database.sql.exec("TRUNCATE users, trips, vehicles, system_settings, promotion_campaigns RESTART IDENTITY CASCADE");
   const actors = {};
   for (const role of ["Customer", "Customer2", "RouteMgr", "HRMgr", "Leader", "Admin"]) {
     const user = await db.user.create({ data: { email: `${role}@hold.example.test`, password_hash: "x", full_name: `${role} Name`,
@@ -85,6 +86,59 @@ test("a departure priced at or below the route sale uses its own price for the r
     assert.equal(quoted.fare.departure_discount, "0");
     assert.deepEqual(quoted.next_tier, { ...tiers[0], total_amount: total });
   }
+});
+
+test("a booking retains the exact sale, group and voucher after programs and scopes change", async () => {
+  const user = await db.user.findFirstOrThrow({ where: { role: "Admin" } });
+  const admin = { user_id: user.user_id, role: "Admin", auth_version: 0 };
+  const first = departure.trip_id;
+  const other = await db.trip.create({ data: { ...tripInput, name: "Tuyến thứ hai" } });
+  const trip_ids = [first, other.trip_id];
+  const sale = { price: "450000", starts_at: now.toISOString(), ends_at: later(40).toISOString() };
+  const saleInput = { kind: "sale", name: "Ưu đãi cuối tuần", trip_ids, fare_sale: sale };
+  const groupInput = { kind: "group", name: "Đi cùng bạn", trip_ids, fare_tiers: [{ min_seats: 2, percent: 10 }] };
+  await applyTripPromotions(db, admin, saleInput);
+  await applyTripPromotions(db, admin, groupInput);
+  const list = (type) => listPromotions(db, admin, { type, status: "active" }, now);
+  const [saleProgram] = (await list("sale")).items;
+  const [groupProgram] = (await list("group")).items;
+  assert.equal((await list("group")).items.length, 1);
+  const voucher = await db.voucher.create({ data: { code: "ONE-TRAIL", kind: "fixed", value: "20000", minimum: "0", usage_limit: 10,
+    trips: { create: { trip_id: first } } } });
+  const detail = (program, tab, page = 1, at = now) => getPromotionDetail(db, admin, program.source === "campaign" ? {
+    source: "campaign", type: program.type, id: program.id, tab, page,
+  } : { source: "voucher", type: "voucher", id: voucher.voucher_id, tab, page }, at);
+  const allTrips = await detail(saleProgram, "trips");
+  assert.deepEqual(new Set(allTrips.items.items.map(trip => trip.trip_id)), new Set(trip_ids));
+  assert.deepEqual((await detail({}, "trips")).items.items.map(trip => trip.trip_id), [first]);
+  await assert.rejects(editPromotionCampaign(db, buyer, saleProgram.id, saleInput), { code: "FORBIDDEN" });
+  await assert.rejects(getPromotionDetail(db, buyer, { source: "campaign", type: "sale", id: saleProgram.id, tab: "invoices" }), { code: "FORBIDDEN" });
+  await assert.rejects(patchTripPromotion(db, admin, first, { fare_sale: null }), { code: "PROMOTION_MANAGED" });
+
+  const quoted = await quoteSeats(db, buyer, departure.departure_id, { seat_count: 2, voucher_code: voucher.code }, now);
+  const booking = { ...request(seatIds.slice(0, 2)), quote_key: quoted.quote_key, voucher_code: voucher.code };
+  const held = await holdSeats(db, buyer, departure.departure_id, booking, now);
+  for (const [program, amount] of [[saleProgram, "100000"], [groupProgram, "90000"], [{}, "20000"]]) {
+    const used = await detail(program, "invoices");
+    assert.deepEqual(used.items.items.map(invoice => [invoice.invoice_id, invoice.status, invoice.discount_amount, invoice.total_amount]),
+      [[held.invoice_id, "Pending", amount, "790000"]]);
+  }
+
+  await editPromotionCampaign(db, admin, saleProgram.id, { ...saleInput, name: "Ưu đãi tuần mới", trip_ids: [other.trip_id] });
+  const configuration = await detail(saleProgram, "configuration");
+  assert.equal(configuration.campaign.name, "Ưu đãi tuần mới");
+  assert.deepEqual(configuration.campaign.trips.map(trip => trip.trip_id), [other.trip_id]);
+  const newQuote = await quoteSeats(db, buyer, departure.departure_id, { seat_count: 2 }, now);
+  assert.equal(newQuote.fare.departure_discount, "0");
+  assert.equal(newQuote.fare.group_discount, "100000");
+  await applyTripPromotions(db, admin, { ...saleInput, name: "Đợt tiếp theo", trip_ids: [first] });
+  const next = (await list("sale")).items.find(program => program.title === "Đợt tiếp theo");
+  assert.equal((await detail(next, "invoices")).items.pagination.totalItems, 0);
+  const expired = await detail(saleProgram, "invoices", 1, later(16));
+  assert.equal(expired.items.items[0].status, "Expired");
+  assert.equal(expired.items.items[0].discount_amount, "100000");
+  assert.deepEqual(await holdSeats(db, buyer, departure.departure_id, booking, now), held);
+  assert.equal(await db.invoicePromotionCampaign.count({ where: { invoice_id: held.invoice_id } }), 2);
 });
 
 test("holding seats creates one Pending invoice with owner snapshot, locks seats and replays on retry", async () => {

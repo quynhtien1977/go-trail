@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { FareTier } from "./fare";
+import type { FareTier, FareWindow } from "./fare";
 
 export const singleLine = (max: number) => z.string().trim().min(1).max(max).regex(/^[^\u0000-\u001f\u007f<>]+$/u);
 const content = z.string().trim().min(1).max(10000).regex(/^[^\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f<>]+$/u);
@@ -54,5 +54,5 @@ export type DepartureEquipmentDto = {
 };
 export type DepartureDto = { departure_id: number; trip_id: number; departure_date: string; booking_deadline: string;
   min_passengers: number; status: "Open"; price: string; original_price?: string; sale?: { price: string; starts_at: string; ends_at: string };
-  group_tiers?: FareTier[]; equipment: DepartureEquipmentDto };
+  group_tiers?: FareTier[]; group_offer?: FareWindow & { tiers: FareTier[] }; equipment: DepartureEquipmentDto };
 export type Page<T> = { items: T[]; pagination: { page: number; pageSize: number; totalItems: number; totalPages: number } };

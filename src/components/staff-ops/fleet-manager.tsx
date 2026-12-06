@@ -4,7 +4,7 @@ import { Pagination } from "@/components/ui/pagination";
 
 import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
 
-import { filterGridClass } from "@/components/ui/filter-toolbar";
+import { FilterBar, FilterSelect } from "@/components/ui/filter-actions";
 import { useState, type FormEvent } from "react";
 import Image from "next/image";
 import { Bus, Plus, Wrench } from "lucide-react";
@@ -30,6 +30,7 @@ const statusFilters: { value: "" | VehicleStatus; label: string }[] = [
 
 export function FleetManager() {
   const [status, setStatus] = useState<"" | VehicleStatus>("Ready");
+  const [draftStatus, setDraftStatus] = useState(status);
   const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -48,10 +49,11 @@ export function FleetManager() {
         </>}
       />
       <Notice notice={notice} onClose={() => setNotice(null)} />
-      <div className={filterGridClass}>
-        <SelectField id="vehicle-status-filter" label="Lọc theo trạng thái" value={status}
-          onChange={(value) => { setStatus(value as "" | VehicleStatus); setPage(1); }} options={statusFilters} />
-      </div>
+      <FilterBar label="Lọc đội xe" onApply={() => { setStatus(draftStatus); setPage(1); }}
+        onReset={() => { setDraftStatus(""); setStatus(""); setPage(1); }}>
+        <FilterSelect id="vehicle-status-filter" label="Trạng thái" value={draftStatus}
+          onChange={event => setDraftStatus(event.target.value as "" | VehicleStatus)} options={statusFilters} />
+      </FilterBar>
 
       <ResourceView resource={vehicles} loadingLabel="Đang tải danh sách xe..." errorTitle="Không thể tải danh sách xe"
         isEmpty={(data) => data.items.length === 0}

@@ -51,6 +51,7 @@ export async function listStaffInvoices(
       page: query.page,
       pageSize: query.pageSize,
       status: query.status,
+      tripId: query.trip_id,
       departureId: query.departure_id,
       responsibleUserId,
       search: query.search,
@@ -117,6 +118,7 @@ export async function readStaffInvoice(
     expires_at: row.expires_at.toISOString(),
     created_at: row.created_at.toISOString(),
     paid_at: status === "Paid" ? (row.payments.findLast(p => p.status === "Success")?.created_at.toISOString() ?? null) : null,
+    customer_profile_available: row.customer.role === "Customer" && row.customer.deleted_at === null,
     responsible_name_snapshot: row.responsible_name_snapshot,
     responsible_role_snapshot: row.responsible_role_snapshot,
     customer: {
@@ -179,6 +181,7 @@ export async function searchStaffTickets(
       page: query.page,
       pageSize: query.pageSize,
       ticketCode: query.ticket_code,
+      tripId: query.trip_id,
       departureId: query.departure_id,
       passengerPhone: query.passenger_phone,
       passengerName: query.passenger_name,

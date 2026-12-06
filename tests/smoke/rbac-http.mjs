@@ -241,9 +241,16 @@ try {
     GET: undefined, PATCH: () => ({ fare_tiers: [{ min_seats: 2, percent: 5 }] }),
   });
   route("admin/promotions/trips", "/api/admin/promotions/trips", ["Admin"], {
-    POST: () => ({ kind: "group", trip_ids: [trip.trip_id, otherTrip.trip_id], fare_tiers: [{ min_seats: 2, percent: 8 }] }),
+    POST: () => ({ kind: "group", trip_ids: [trip.trip_id, otherTrip.trip_id], fare_tiers: [{ min_seats: 2, percent: 8 }],
+      fare_tier_window: { starts_at: "2030-01-01T00:00:00Z", ends_at: "2030-02-01T00:00:00Z" } }),
   });
   endpoints.at(-1).success = 200;
+  const campaign = await db.promotionCampaign.create({ data: { kind: "group", name: "RBAC promotion", policy: { sale: null, tiers: [{ min_seats: 2, percent: 5 }] } } });
+  route("admin/promotions/detail", `/api/admin/promotions/detail?source=voucher&type=voucher&tab=trips&id=${voucher.voucher_id}`, ["Admin"], { GET: undefined });
+  route("admin/promotions/campaigns/[id]", `/api/admin/promotions/campaigns/${campaign.campaign_id}`, ["Admin"], {
+    PATCH: () => ({ kind: "group", name: "Edited RBAC promotion", trip_ids: [otherTrip.trip_id], fare_tiers: [{ min_seats: 2, percent: 6 }],
+      fare_tier_window: { starts_at: "2030-02-01T00:00:00Z", ends_at: "2030-03-01T00:00:00Z" } }),
+  });
   route("departures/[id]/quote", `/api/departures/${departures[1].departure_id}/quote`, ["Customer", "Admin"], {
     POST: () => ({ seat_count: 1 }),
   });
@@ -366,8 +373,12 @@ try {
   endpoints.at(-1).success = 200;
   route("staff/supplies/[id]", `/api/staff/supplies/${fixtureItem.item_id}`, ["HRMgr", "Admin"], { GET: undefined });
   route("staff/supplies/[id]", `/api/staff/supplies/${fixtureItem.item_id}`, ["HRMgr", "Admin"], { PATCH: () => ({ low_stock_threshold: 3 }) });
+  const unusedItem = await db.supplyItem.create({ data: { name: "Vật tư chưa dùng RBAC", category: "Gear", unit: "bộ", is_active: false } });
+  route("staff/supplies/[id]", `/api/staff/supplies/${unusedItem.item_id}`, ["HRMgr", "Admin"], { DELETE: undefined });
   route("staff/supplies/suppliers", "/api/staff/supplies/suppliers", ["HRMgr", "Admin"], { GET: undefined,
     POST: () => ({ name: `Nhà cung cấp ${next()}` }) });
+  const unusedSupplier = await db.supplier.create({ data: { name: "Nhà cung cấp chưa dùng RBAC" } });
+  route("staff/supplies/suppliers/[id]", `/api/staff/supplies/suppliers/${unusedSupplier.supplier_id}`, ["HRMgr", "Admin"], { DELETE: undefined });
   await db.supplyTransaction.create({ data: { item_id: fixtureItem.item_id, quantity: 20, txn_type: "Receive",
     created_by_user_id: actors.get("HRMgr").user_id, idempotency_key: "receipt-stock-legacy-rbac" } });
   const receiptPath = "/api/staff/supplies/receipts";
@@ -384,6 +395,7 @@ try {
   const pendingReceipt = await receiptFixture(2, "Pending");
   const returnReceipt = await receiptFixture(3, "Pending");
   const editReceipt = await receiptFixture(4, "Draft");
+  const deleteReceipt = await receiptFixture(5, "Draft");
   route("staff/supplies/receipts", receiptPath, ["HRMgr", "Admin"], { GET: undefined });
   route("staff/supplies/receipts", receiptPath, ["HRMgr"], {
     POST: () => ({ ...receiptFields(`new-${next()}`), idempotency_key: `receipt-created-rbac-${next()}` }),
@@ -392,6 +404,7 @@ try {
   route("staff/supplies/receipts/[id]", `${receiptPath}/${editReceipt.receipt_id}`, ["HRMgr"], {
     PATCH: () => ({ ...receiptFields(4), note: "Đã rà hóa đơn", version: 0 }),
   });
+  route("staff/supplies/receipts/[id]", `${receiptPath}/${deleteReceipt.receipt_id}`, ["HRMgr"], { DELETE: undefined });
   route("staff/supplies/receipts/[id]", `${receiptPath}/${draftReceipt.receipt_id}`, ["HRMgr"], { POST: () => ({ action: "submit", version: 0 }) });
   endpoints.at(-1).success = 200;
   route("staff/supplies/receipts/[id]", `${receiptPath}/${pendingReceipt.receipt_id}`, ["Admin"], { POST: () => ({ action: "approve", version: 0 }) });
@@ -441,6 +454,7 @@ try {
       db.departure.findMany({ orderBy: { departure_id: "asc" } }), db.departurePickup.findMany({ orderBy: { dep_pickup_id: "asc" } }),
       db.departureCost.findMany({ orderBy: { cost_id: "asc" } }), db.supplyTransaction.findMany({ orderBy: { txn_id: "asc" } }),
       db.stockReceipt.findMany({ orderBy: { receipt_id: "asc" } }), db.stockReceiptLine.findMany({ orderBy: { line_id: "asc" } }),
+      db.supplyItem.findMany({ orderBy: { item_id: "asc" } }), db.supplier.findMany({ orderBy: { supplier_id: "asc" } }),
       db.departureVehicle.findMany({ orderBy: { dep_vehicle_id: "asc" } }), db.departureStaff.findMany({ orderBy: { dep_staff_id: "asc" } }),
       db.departureSeat.findMany({ orderBy: { dep_seat_id: "asc" } }),
       db.auditLog.findMany({ orderBy: { log_id: "asc" } }), db.invoice.findMany({ orderBy: { invoice_id: "asc" } }),

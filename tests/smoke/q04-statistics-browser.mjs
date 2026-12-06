@@ -435,17 +435,57 @@ page.on("response", (res) => {
 });
 
 try {
+  await page.goto(`${BASE}/staff/supplies`, { waitUntil: "networkidle" });
+  const warehouseTabs = page.getByRole("tablist", { name: "Nghiệp vụ vật tư" });
+  for (const name of ["Danh mục và tồn kho", "Theo chuyến"]) {
+    const tab = warehouseTabs.getByRole("tab", { name });
+    await tab.hover();
+    const [colors] = await Promise.all([
+      tab.evaluate(element => new Promise(resolve => {
+        element.addEventListener("click", async () => {
+          const colors = [];
+          for (let frame = 0; frame < 8; frame++) {
+            await new Promise(requestAnimationFrame);
+            if (element.getAttribute("aria-selected") === "true") colors.push(getComputedStyle(element).color);
+          }
+          resolve(colors);
+        }, { once: true });
+      })),
+      tab.click(),
+    ]);
+    assert.ok(colors.length > 0 && colors.every(color => color === "rgb(255, 255, 255)"),
+      `Hovered warehouse tab ${name} must become white as soon as it is selected: ${colors.join(", ")}`);
+    await page.waitForFunction(label => {
+      const tab = Array.from(document.querySelectorAll('[role="tab"][aria-selected="true"]'))
+        .find(element => element.textContent.trim() === label);
+      return tab?.matches(':hover') && getComputedStyle(tab).backgroundColor === "rgb(26, 66, 128)";
+    }, name);
+    assert.equal(await tab.evaluate(element => getComputedStyle(element).color), "rgb(255, 255, 255)",
+      `Hovered active warehouse tab ${name} must be white on navy`);
+    if (name === "Danh mục và tồn kho") {
+      await warehouseTabs.screenshot({ path: path.join(SHOTS, "warehouse-active-tab-hover.png") });
+    }
+  }
+
   await page.goto(`${BASE}/admin/statistics`, { waitUntil: "networkidle" });
   await page.getByText("Thu vé và chi ghi nhận").waitFor({ timeout: 20000 });
   const annualTable = page.getByRole("region", { name: "Bảng thu chi theo năm" });
-  const annualChartHeading = page.getByRole("heading", { name: "Thu vé và chi ghi nhận" });
+  const annualChart = page.getByRole("region", { name: "Biểu đồ thu chi theo năm", exact: true });
+  assert.equal(await annualChart.locator('[data-money-axis-value="0"]').count(), 1);
+  assert.ok(await annualChart.locator("[data-money-axis-value]").count() >= 5,
+    "The income and expense comparison also uses the rounded money scale");
+  async function assertEqualComparisonColumns(table, chart, label) {
+    const [tableBox, chartBox] = await Promise.all([table.boundingBox(), chart.boundingBox()]);
+    assert.ok(tableBox && chartBox && tableBox.x < chartBox.x, `${label}: keep the table and chart side by side`);
+    assert.ok(Math.abs(tableBox.width - chartBox.width) <= 24, `${label}: table and chart should have equal columns`);
+  }
   assert.deepEqual(await annualTable.getByRole("columnheader").allTextContents(), ["Chỉ tiêu", "2024", "2025", "2026"]);
   for (const width of [1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    const tableRect = await annualTable.boundingBox();
-    const chartRect = await annualChartHeading.boundingBox();
-    assert.ok(tableRect && chartRect && tableRect.x < chartRect.x, `Annual table must be left of the chart at ${width}px`);
+    await assertEqualComparisonColumns(annualTable, annualChart, `Annual comparison at ${width}px`);
   }
+  await page.getByRole("region", { name: "Thu, chi trong 3 năm", exact: true })
+    .screenshot({ path: path.join(SHOTS, "stats-income-expense-year-1440.png") });
 
   const comparisonPeriod = page.getByLabel("Kỳ thu chi", { exact: true });
   await comparisonPeriod.selectOption("quarter");
@@ -453,17 +493,42 @@ try {
   const quarterlyComparison = page.getByRole("region", { name: "Bảng thu chi theo quý", exact: true });
   const quarterlyChart = page.getByRole("region", { name: "Biểu đồ thu chi theo quý", exact: true });
   assert.equal(await comparisonYear.inputValue(), "2026");
-  assert.equal(await quarterlyComparison.locator("tbody tr").count(), 4);
+  assert.deepEqual(await quarterlyComparison.getByRole("columnheader").allTextContents(),
+    ["Chỉ tiêu", "Quý 1", "Quý 2", "Quý 3", "Quý 4", "Cả năm"]);
+  assert.deepEqual(await quarterlyComparison.getByRole("rowheader").allTextContents(),
+    ["Thu vé", "Chi ghi nhận", "Thu − chi"]);
+  assert.match(await quarterlyComparison.locator("tbody tr").first().getByRole("cell").nth(1).innerText(), /15\.000\.000/);
   assert.equal(await quarterlyChart.getByRole("button").count(), 4);
-  const yearlyTotals = await quarterlyComparison.locator("tfoot td").allTextContents();
+  await assertEqualComparisonColumns(quarterlyComparison, quarterlyChart, "Quarterly comparison at 1440px");
+  await quarterlyComparison.getByText("Đơn vị VND", { exact: true }).waitFor();
+  const yearlyTotals = await quarterlyComparison.locator("tbody tr > td:last-child").allTextContents();
   await quarterlyChart.getByRole("button", { name: /^Quý 4:/ }).focus();
   assert.equal(await quarterlyChart.getByRole("button", { name: /^Quý 4:/ }).getAttribute("aria-pressed"), "true");
-  await page.getByRole("region", { name: "Thu, chi năm 2026", exact: true }).screenshot({ path: path.join(SHOTS, "stats-income-expense-quarter-1440.png") });
+  for (const width of [320, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+      `Quarterly comparison must fit the page at ${width}px`);
+    const indicator = quarterlyComparison.getByRole("rowheader", { name: "Thu vé", exact: true });
+    const labelBefore = await indicator.boundingBox();
+    const scrolled = await quarterlyComparison.evaluate(region => { region.scrollLeft = region.scrollWidth; return region.scrollLeft; });
+    if (width >= 1024) assert.equal(scrolled, 0, `All quarterly columns must fit at ${width}px`);
+    if (scrolled) {
+      const labelAfter = await indicator.boundingBox();
+      assert.ok(labelBefore && labelAfter && Math.abs(labelAfter.x - labelBefore.x) <= 1,
+        `Indicator column must stay visible when scrolling the quarters at ${width}px`);
+    }
+    await quarterlyComparison.evaluate(region => { region.scrollLeft = 0; });
+    await page.getByRole("region", { name: "Thu, chi năm 2026", exact: true })
+      .screenshot({ path: path.join(SHOTS, `stats-income-expense-quarter-${width}.png`) });
+  }
 
   await comparisonPeriod.selectOption("month");
   const monthlyComparison = page.getByRole("region", { name: "Bảng thu chi theo tháng", exact: true });
+  await assertEqualComparisonColumns(monthlyComparison,
+    page.getByRole("region", { name: "Biểu đồ thu chi theo tháng", exact: true }), "Monthly comparison at 1440px");
   assert.equal(await monthlyComparison.locator("tbody tr").count(), 12);
-  assert.deepEqual(await monthlyComparison.locator("tfoot td").allTextContents(), yearlyTotals);
+  const monthlyTotals = await monthlyComparison.locator("tfoot td").allInnerTexts();
+  assert.deepEqual(monthlyTotals.map(value => value.replace(/\s*₫$/, "")), yearlyTotals);
   await comparisonYear.selectOption("2025");
   await page.getByRole("heading", { name: "Thu, chi năm 2025", exact: true }).waitFor();
   await page.setViewportSize({ width: 320, height: 900 });
@@ -473,144 +538,135 @@ try {
   await comparisonPeriod.selectOption("year");
   await page.setViewportSize({ width: 1440, height: 900 });
 
-  // 1. Verify annual comparison + unselected 2-column Tiền vé theo kỳ (Table left, Period chart right; Sub closed until clicked) @ 1440px
-  const unselectedGuidance = page.getByText(/Bấm hoặc nhấn Enter\/Space trên một cột kỳ để mở chi tiết Top/);
-  await unselectedGuidance.waitFor({ timeout: 10000 });
-  assert.equal(await page.getByRole("button", { name: "Bỏ chọn kỳ" }).count(), 0, "Sub panel must stay closed until a period is selected");
-  const quarterButtons = page.locator('[aria-label="Biểu đồ tổng tiền vé theo kỳ"] button[aria-pressed]');
-  assert.equal(await quarterButtons.count(), 4, "Theo quý must render 4 period bar buttons");
-  const initialTableRect = await page.getByRole("region", { name: "Bảng tiền vé theo kỳ" }).boundingBox();
-  const fullMainRect = await page.getByRole("region", { name: "Biểu đồ tổng tiền vé theo kỳ" }).boundingBox();
-  await page.getByRole("region", { name: "Bảng tiền vé theo kỳ" }).getByRole("rowheader", { name: "Cát Tiên", exact: true }).waitFor();
-  assert.ok(
-    initialTableRect && fullMainRect && initialTableRect.x < fullMainRect.x,
-    `Desktop 1440px must place FareTable left of PeriodTotalsChart (table.x=${initialTableRect?.x}, chart.x=${fullMainRect?.x})`,
-  );
-  await page.screenshot({ path: path.join(SHOTS, "stats-unselected-1440.png"), fullPage: true });
+  // 1. The review opens with ranked bars for all quarters to the right of the table.
+  const fareSection = page.locator('[aria-labelledby="fare-heading"]');
+  const overview = fareSection.getByRole("region", { name: "Biểu đồ Top 5 theo kỳ" });
+  const overviewTable = fareSection.getByRole("region", { name: "Bảng tiền vé theo kỳ" });
+  const periodGroups = overview.locator("[data-period-slot]");
+  const waitFareSettled = () => page.waitForFunction(() =>
+    document.querySelector('[aria-labelledby="fare-heading"]')?.getAttribute("aria-busy") === "false");
+  await overview.waitFor({ timeout: 10000 });
+  const axisLabels = overview.locator("[data-money-axis-value]:visible");
+  assert.deepEqual(await axisLabels.allTextContents(), ["0 ₫", "20 tr", "40 tr", "60 tr", "80 tr"]);
+  assert.deepEqual(await periodGroups.evaluateAll(groups => groups.map(group => group.getAttribute("data-period-slot"))),
+    ["Quý 1", "Quý 2", "Quý 3", "Quý 4"], "All quarters should be rendered without interaction");
+  assert.equal(await overview.getByRole("button").count(), 0, "There must be no period or total-bar buttons");
+  const initialTableRect = await overviewTable.boundingBox();
+  const fullMainRect = await overview.boundingBox();
+  assert.ok(fullMainRect?.height >= 340, "The desktop chart should use the height next to the table");
+  assert.ok(initialTableRect && fullMainRect && initialTableRect.x < fullMainRect.x,
+    "The desktop ranking chart must remain to the right of the table");
 
-  // 2. Keyboard Enter opens the ranking columns beneath the period chart.
-  const q4Button = page.getByRole("button", { name: /Quý 4: 333\.331\.982/ });
-  await q4Button.focus();
-  await page.keyboard.press("Enter");
-  assert.equal(await q4Button.getAttribute("aria-pressed"), "true", "Enter must select Q4");
-  const subHeading10 = page.getByRole("heading", { name: /Top 10 tuyến · Quý 4/ });
-  await subHeading10.waitFor({ timeout: 5000 });
-  const tableRect = await page.getByRole("region", { name: "Bảng tiền vé theo kỳ" }).boundingBox();
-  const mainRect = await page.getByRole("region", { name: "Biểu đồ tổng tiền vé theo kỳ" }).boundingBox();
-  const subList = page.getByRole("list", { name: /Biểu đồ Top tuyến Quý 4/ });
-  const subRect = await subList.boundingBox();
-  await subList.getByRole("button", { name: /^Hạng 1 · Cát Tiên:/ }).waitFor();
-  assert.ok(
-    tableRect && mainRect && subRect && tableRect.x < mainRect.x && tableRect.x < subRect.x && subRect.y > mainRect.y,
-    `Desktop 1440px must keep FareTable left and stack RouteRankingChart beneath PeriodTotalsChart (table.x=${tableRect?.x}, main=${mainRect?.x}/${mainRect?.y}, sub=${subRect?.x}/${subRect?.y})`,
-  );
+  async function assertReadableAmountOnHover(bar) {
+    await bar.hover();
+    const value = bar.locator("[data-chart-amount]");
+    await value.waitFor();
+    assert.equal(await bar.getAttribute("title"), null, "A native tooltip must not cover the amount");
+    const ratio = await value.evaluate(element => {
+      const style = getComputedStyle(element);
+      const colors = [style.color, style.backgroundColor].map(color => color.match(/[\d.]+/g).map(Number));
+      const luminance = (rgb) => rgb.slice(0, 3).reduce((sum, component, index) => {
+        const v = component / 255;
+        return sum + (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4) * [0.2126, 0.7152, 0.0722][index];
+      }, 0);
+      if (colors[1][3] === 0) throw new Error("Expected a solid background for the hovered value");
+      const brightness = colors.map(luminance);
+      return (Math.max(...brightness) + 0.05) / (Math.min(...brightness) + 0.05);
+    });
+    assert.ok(ratio >= 4.5, `Hovered amount must stay readable, got contrast ${ratio.toFixed(2)}:1`);
+  }
+
+  const rankingPlot = overview.getByRole("group", { name: "Quý 4", exact: true });
+  const quarter2 = overview.getByRole("group", { name: "Quý 2", exact: true });
+  const rankBars = rankingPlot.getByRole("img");
+  const fills = rankingPlot.locator("[data-chart-bar]");
+  assert.equal(await rankBars.count(), 5, "Top five of Q4 are present from the first render");
+  assert.equal(await quarter2.getByRole("img").count(), 1, "Q2 renders its only ranked route at the same time");
+  for (const label of ["Quý 1", "Quý 3"]) {
+    const emptyQuarter = overview.getByRole("group", { name: label, exact: true });
+    assert.equal(await emptyQuarter.getByRole("img").count(), 0);
+    await emptyQuarter.getByText("0 ₫", { exact: true }).waitFor();
+  }
+  const widthAndMotion = await fills.evaluateAll(bars =>
+    bars.map(bar => ({ width: bar.getBoundingClientRect().width, animation: getComputedStyle(bar).animationName })));
+  assert.ok(widthAndMotion.every(bar => bar.width > 0 && bar.width <= 20 && bar.animation === "none"),
+    "Ranking bars stay slim and appear without animation");
+  const gaps = await fills.evaluateAll(bars => bars.slice(1).map((bar, index) =>
+    bar.getBoundingClientRect().left - bars[index].getBoundingClientRect().right));
+  assert.ok(gaps.every(gap => gap >= 0 && gap <= 2), `Related bars have at most a 2px gutter (${gaps})`);
+  const largest = await fills.first().boundingBox();
+  const q2Height = (await quarter2.locator("[data-chart-bar]").boundingBox())?.height;
+  assert.ok(largest && q2Height && Math.abs(q2Height - largest.height * (15_000_000 / 75_542_000)) <= 1,
+    "Bar heights in different quarters must share one scale");
+  const colors = await fills.evaluateAll(bars => bars.map(bar => getComputedStyle(bar).backgroundColor));
+  const legend = fareSection.getByRole("list", { name: "Chú giải tuyến Quý 4" });
+  const legendColors = await legend.locator("[data-chart-key]").evaluateAll(keys => keys.map(key => getComputedStyle(key).backgroundColor));
+  assert.equal(new Set(colors).size, 5);
+  assert.deepEqual(legendColors, colors, "Each period's legend must match its bar colors");
+  const rankedNames = await rankBars.evaluateAll(bars => bars.map(bar =>
+    bar.getAttribute("aria-label").replace(/: [\d.]+ ₫$/, "")));
+  assert.deepEqual(await legend.getByRole("listitem").allInnerTexts(), rankedNames);
+  await legend.getByText(longRouteName, { exact: true }).waitFor();
+  const catTien = rankingPlot.getByRole("img", { name: "Cát Tiên: 75.542.000 ₫" });
+  await assertReadableAmountOnHover(catTien);
+  assert.equal(await catTien.locator("[data-chart-amount]").innerText(), "75.542.000 ₫");
+  await fareSection.screenshot({ path: path.join(SHOTS, "fare-ranked-periods-1440.png") });
   await page.screenshot({ path: path.join(SHOTS, "stats-quarter-1440.png"), fullPage: true });
 
-  await page.getByText("Các tuyến còn lại (ngoài Top 10):").waitFor({ timeout: 5000 });
-  const q4Text = await page.locator("body").innerText();
-  assert.ok(q4Text.includes("327.805.982 ₫"), "Top 10 subtotal expected");
-  assert.ok(q4Text.includes("5.526.000 ₫"), "other_amount expected");
-  assert.ok(q4Text.includes("75.542.000 ₫"), "Top route Cát Tiên expected");
-
-  // One Top selector and one progressive expansion action share the same limit.
-  assert.equal(await page.getByRole("group", { name: "Số tuyến hiển thị trong biểu đồ" }).count(), 0,
-    "Duplicate Top button group inside chart must be removed");
+  // The Top filter and progressive expansion control the table while the chart shows up to five items.
   const showMore = page.getByRole("button", { name: /^Xem thêm/ });
   assert.equal(await showMore.count(), 1);
-
-  // Switch Top 5 / Top 10 / Top 20 using the single filter-bar Top selector while keeping Q4 selected!
   const topSelect = page.getByLabel("Hiển thị", { exact: true });
   await topSelect.selectOption("5");
-  await page.getByRole("heading", { name: /Top 5 tuyến · Quý 4/ }).waitFor({ timeout: 10000 });
-  assert.equal(await q4Button.getAttribute("aria-pressed"), "true", "Changing Top limit must keep Q4 selected");
-  assert.equal(await subList.locator("button[aria-pressed]").count(), 5);
-  await page.getByText("92.789.982 ₫").first().waitFor({ timeout: 5000 });
   await page.getByText("Đang hiển thị 5 tuyến dẫn đầu theo bộ lọc Top 5.").waitFor({ timeout: 5000 });
-
   await showMore.click();
-  await subHeading10.waitFor({ timeout: 10000 });
+  await page.getByText("Đang hiển thị 10 tuyến dẫn đầu theo bộ lọc Top 10.").waitFor({ timeout: 5000 });
   assert.equal(await topSelect.inputValue(), "10");
   await showMore.click();
-  await page.getByRole("heading", { name: /Top 20 tuyến · Quý 4/ }).waitFor({ timeout: 10000 });
-  assert.equal(await subList.locator("button[aria-pressed]").count(), 20);
-  assert.equal(await q4Button.getAttribute("aria-pressed"), "true");
-  assert.equal(await topSelect.inputValue(), "20");
-  await page.getByText("226.000 ₫").first().waitFor({ timeout: 5000 });
   await page.getByText("Đang hiển thị 20 tuyến dẫn đầu theo bộ lọc Top 20.").waitFor({ timeout: 5000 });
-
+  assert.equal(await topSelect.inputValue(), "20");
+  assert.equal(await rankBars.count(), 5);
+  assert.equal(await periodGroups.count(), 4);
   await topSelect.selectOption("10");
-  await page.getByRole("heading", { name: /Top 10 tuyến · Quý 4/ }).waitFor({ timeout: 10000 });
+  await waitFareSettled();
 
-  const clearPeriodBtn = page.getByRole("button", { name: "Bỏ chọn kỳ" });
-  await clearPeriodBtn.focus();
-  await page.keyboard.press("Enter");
-  await unselectedGuidance.waitFor({ timeout: 5000 });
-  assert.equal(await page.getByRole("button", { name: "Bỏ chọn kỳ" }).count(), 0);
-  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label")?.includes("Quý 4:"), { timeout: 5000 });
-
-  // Re-open Q4 and focus long-named route #2 -> full name & exact amount appear in interactive readout
-  await q4Button.click();
-  await page.getByText("Các tuyến còn lại (ngoài Top 10):").waitFor({ timeout: 5000 });
-  const longRouteBtn = subList.getByRole("button", { name: new RegExp(`Hạng 2 .*${longRouteName.slice(0, 20)}`) });
-  await longRouteBtn.focus();
-  const routeReadout = page.locator("p").filter({ hasText: "Hạng #2:" });
-  await routeReadout.waitFor({ timeout: 5000 });
-  const readoutText = await routeReadout.innerText();
-  assert.ok(readoutText.includes(longRouteName), "Interactive readout must display full route name");
-  assert.ok(readoutText.includes("60.000.000 ₫"), "Interactive readout must display exact VND amount");
-
-  // Keyboard Space selects 0đ Quý 1 -> clean empty state
-  const q1Button = page.getByRole("button", { name: /Quý 1: 0 ₫/ });
-  await q1Button.focus();
-  await page.keyboard.press(" ");
-  assert.equal(await q1Button.getAttribute("aria-pressed"), "true", "Space must select Quý 1");
-  await page.getByText("Chưa có doanh thu vé phát sinh trong quý 1.").waitFor({ timeout: 5000 });
-
-  // Reselect Q4 and check 320 / 768 / 1024 / 1280 / 1440px viewports + zero overflow + single-column collapse on <= 1024px
-  await q4Button.click();
-  await page.getByText("5.526.000 ₫").first().waitFor({ timeout: 5000 });
+  // All four groups fit the chart, which stacks below the table on narrow screens.
   for (const width of [1440, 1280, 1024, 768, 320]) {
     await page.setViewportSize({ width, height: 900 });
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.waitForTimeout(150);
-    const metrics = await page.evaluate(() => {
-      const periodRegion = document.querySelector('[aria-label="Biểu đồ tổng tiền vé theo kỳ"]');
-      return {
-        scrollWidth: document.documentElement.scrollWidth,
-        innerWidth: window.innerWidth,
-        periodScrollWidth: periodRegion ? periodRegion.scrollWidth : 0,
-        periodClientWidth: periodRegion ? periodRegion.clientWidth : 0,
-      };
-    });
+    const metrics = await overview.evaluate(plot => ({
+      scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth,
+      periodScrollWidth: plot.scrollWidth, periodClientWidth: plot.clientWidth,
+    }));
     assert.ok(metrics.scrollWidth <= metrics.innerWidth, `Overflow @ ${width}px: ${metrics.scrollWidth} > ${metrics.innerWidth}`);
     assert.ok(
       metrics.periodScrollWidth <= metrics.periodClientWidth,
-      `4-quarter Main chart must fit without internal scroll @ ${width}px (${metrics.periodScrollWidth} > ${metrics.periodClientWidth})`,
+      `All quarter groups must fit @ ${width}px (${metrics.periodScrollWidth} > ${metrics.periodClientWidth})`,
     );
-    if (width <= 1024) {
-      const lBox = await page.getByRole("region", { name: "Biểu đồ tổng tiền vé theo kỳ" }).boundingBox();
-      const rBox = await page.getByText("Các tuyến còn lại (ngoài Top 10):").boundingBox();
+    if (width < 1024) {
+      const lBox = await overviewTable.boundingBox();
+      const rBox = await overview.boundingBox();
       assert.ok(lBox && rBox && lBox.y < rBox.y, `Narrow viewport @ ${width}px must stack into 1 column`);
     }
     if (width === 320) {
       const yearHeadings = page.getByRole("region", { name: "Thu, chi trong 3 năm" })
         .getByRole("heading", { name: /^20\d{2}$/ });
       assert.deepEqual(await yearHeadings.allTextContents(), ["2024", "2025", "2026"]);
+      await fareSection.screenshot({ path: path.join(SHOTS, "fare-ranked-periods-320.png") });
     }
     await page.screenshot({ path: path.join(SHOTS, `stats-${width}.png`), fullPage: true });
   }
   await page.setViewportSize({ width: 1440, height: 900 });
 
   // 3. Cả năm shows the active Top limit, grouped remainder, and 0/1 item cases.
-  const waitFareSettled = () =>
-    page.waitForFunction(() => document.querySelector('[aria-labelledby="fare-heading"]')?.getAttribute("aria-busy") === "false", { timeout: 10000 });
-
   await page.getByLabel("Kỳ báo cáo").selectOption("year");
   await waitFareSettled();
   const annualDonut = page.getByRole("region", { name: new RegExp(`Biểu đồ tỷ trọng tiền vé theo tuyến năm ${currentYear}`) });
   await annualDonut.waitFor({ timeout: 10000 });
   const legendItems10 = annualDonut.locator("ul button[aria-pressed]");
   assert.equal(await legendItems10.count(), 11, "Donut must show the current Top 10 and the remainder");
+  assert.ok((await legendItems10.allInnerTexts()).every(label => !/[₫%]/.test(label)), "Donut legend shows swatches and names only");
   await annualDonut.getByRole("button", { name: /Các tuyến khác/ }).waitFor();
   await annualDonut.getByText("348.331.982 ₫").first().waitFor({ timeout: 5000 });
   await page.screenshot({ path: path.join(SHOTS, "stats-annual-donut-1440.png"), fullPage: true });
@@ -641,22 +697,22 @@ try {
   await page.getByLabel("Năm", { exact: true }).selectOption(String(currentYear));
   await waitFareSettled();
 
-  // Switch back to Theo tháng (3 -> 12 bars)
+  // Switch back to Theo tháng (3 -> 12 visible period groups).
   await page.getByLabel("Kỳ báo cáo").selectOption("month");
   await waitFareSettled();
-  await unselectedGuidance.waitFor({ timeout: 10000 });
-  assert.equal(await page.locator('[aria-label="Biểu đồ tổng tiền vé theo kỳ"] button[aria-pressed]').count(), 3);
+  await overview.waitFor({ timeout: 10000 });
+  assert.equal(await periodGroups.count(), 3);
   await page.getByLabel("Số tháng").selectOption("12");
   await waitFareSettled();
-  await page.waitForFunction(() => document.querySelectorAll('[aria-label="Biểu đồ tổng tiền vé theo kỳ"] button[aria-pressed]').length === 12, { timeout: 10000 });
-  await page.getByRole("button", { name: /Tháng 10:/ }).click();
-  await page.getByRole("heading", { name: /Top 10 tuyến · Tháng 10/ }).waitFor({ timeout: 5000 });
+  assert.equal(await periodGroups.count(), 12);
+  const october = overview.getByRole("group", { name: "Tháng 10", exact: true });
+  assert.equal(await october.getByRole("img").count(), 5);
 
   await page.getByLabel("Số tháng").selectOption("3");
   await waitFareSettled();
   await page.getByLabel("Từ tháng").selectOption("10");
   await waitFareSettled();
-  await unselectedGuidance.waitFor({ timeout: 10000 });
+  await overview.waitFor({ timeout: 10000 });
   await page.getByText(new RegExp(`Năm ${currentYear} · Tháng 10 – Tháng 12`)).waitFor({ timeout: 10000 });
 
   // Verify StaffFeeSummary lives on Statistics ("Theo tháng/năm khởi hành")
@@ -681,8 +737,7 @@ try {
   assert.ok(!actText.includes("Đã hủy giữ ghế"), "Legacy invoice filter wording must be absent");
   assert.ok(actText.includes("Tiền đã nhận: 333.431.982 ₫"), "Received amount must reflect overpayment separately from ticket revenue");
 
-  // Every grouping updates both charts and keeps the selected period.
-  await page.getByRole("button", { name: /Tháng 10:/ }).click();
+  // Every grouping refreshes the already visible rankings.
   const selections = [
     { group: "departure", unit: "chuyến", entity: /#\d+ · Cát Tiên/, amount: "75.542.000 ₫" },
     { group: "staff", unit: "nhân viên", entity: /Quản lý tuyến Stats/, amount: "333.331.982 ₫" },
@@ -690,11 +745,11 @@ try {
   ];
   for (const { group, unit, entity, amount } of selections) {
     await page.getByLabel("Xem theo").selectOption(group);
-    const ranking = page.getByRole("list", { name: `Biểu đồ Top ${unit} Tháng 10` });
-    const column = ranking.getByRole("button", { name: entity }).first();
+    const column = october.getByRole("img", { name: entity }).first();
     await column.waitFor({ timeout: 10000 });
     assert.ok((await column.getAttribute("aria-label")).includes(amount));
-    assert.equal(await page.getByRole("button", { name: /Tháng 10:/ }).getAttribute("aria-pressed"), "true");
+    assert.equal(await periodGroups.count(), 3);
+    await fareSection.getByRole("list", { name: `Chú giải ${unit} Tháng 10` }).waitFor();
   }
   await page.getByLabel("Kỳ báo cáo").selectOption("year");
   for (const { group, unit, entity } of selections) {
@@ -707,7 +762,7 @@ try {
       await donut.getByRole("button", { name: /Chưa có nhân viên phụ trách.*15\.000\.000/ }).waitFor();
     } else if (group === "customer") {
       assert.equal(await donut.locator("ul button[aria-pressed]").count(), 1);
-      await donut.getByText("100%", { exact: true }).first().waitFor();
+      assert.match(await donut.locator("p[aria-live]").last().innerText(), /100% doanh thu/);
     }
   }
   await page.setViewportSize({ width: 320, height: 900 });
@@ -715,11 +770,11 @@ try {
   await page.screenshot({ path: path.join(SHOTS, "stats-annual-customer-320.png"), fullPage: true });
   await page.setViewportSize({ width: 1440, height: 900 });
 
-  // Switch Năm -> Tất cả 3 năm clears old selection & renders 3 column bars (NOT donut)
+  // Switch Năm -> Tất cả 3 năm shows three period groups.
   await page.getByLabel("Năm", { exact: true }).selectOption("all");
   await waitFareSettled();
-  await unselectedGuidance.waitFor({ timeout: 10000 });
-  assert.equal(await page.locator('[aria-label="Biểu đồ tổng tiền vé theo kỳ"] button[aria-pressed]').count(), 3, "Tất cả 3 năm must render 3 year bars");
+  await overview.waitFor({ timeout: 10000 });
+  assert.equal(await periodGroups.count(), 3, "Tất cả 3 năm must render three year groups");
 
   // 4. Error & retry state
   allowErrors = true;

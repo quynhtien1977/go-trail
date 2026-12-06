@@ -113,6 +113,9 @@ body {
   --bo-surface: #FFFFFF;
   --bo-surface-tint: #E8EEF8;
   --bo-row-alt: #F7FAFE;
+  --bo-row-hover: #DBEAFB;
+  --bo-row-selected: #C4D9F6;
+  --bo-row-selection-outline: #5E84BB;
   --bo-border: #D8E2EF;
   --bo-accent: #2458A6;
   --bo-accent-hover: #1A4280;
@@ -124,4 +127,39 @@ body {
 [data-surface="backoffice"] ::selection {
   background-color: #D6E4FA;
   color: #263449;
+}
+
+.backoffice-selection {
+  --control-bg: transparent;
+  --control-hover: var(--bo-surface-tint, #E8EEF8);
+  --control-ink: var(--bo-muted, #3D4E66);
+}
+
+.backoffice-primary,
+.backoffice-selection:is([data-active], [aria-selected="true"], [aria-pressed="true"]) {
+  --control-bg: var(--bo-accent, #2458A6);
+  --control-hover: var(--bo-accent-hover, #1A4280);
+  --control-ink: #fff;
+}
+
+:is(.backoffice-primary, .backoffice-selection) {
+  background-color: var(--control-bg);
+  color: var(--control-ink);
+
+  @media (hover: hover) {
+    &:hover {
+      background-color: var(--control-hover);
+      color: var(--control-ink);
+    }
+  }
+}
+
+[data-surface="backoffice"] .record-interactive:is(:hover, :focus-within) {
+  background-color: var(--bo-row-hover);
+}
+
+[data-surface="backoffice"] .record-interactive:has([data-record]:is([aria-current="true"], [aria-expanded="true"], [aria-pressed="true"])) {
+  background-color: var(--bo-row-selected);
+  outline: 2px solid var(--bo-row-selection-outline);
+  outline-offset: -2px;
 }

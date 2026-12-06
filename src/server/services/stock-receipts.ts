@@ -7,11 +7,11 @@ import {
 import { requireActor, requireRole, type Actor } from "@/server/auth/authorization";
 import { writeAudit } from "@/server/audit";
 import { AppError } from "@/server/errors";
-import { inTransaction, type Database, type DataClient } from "@/server/repositories/database";
+import { inTransaction, type Database, type Transaction } from "@/server/repositories/database";
 import { insertSupplyTransaction, isUniqueConflict, lockSupplyItem, updateSupplyItem } from "@/server/repositories/inventory";
 import { lockUser } from "@/server/repositories/departures";
 import * as receipts from "@/server/repositories/stock-receipts";
-import { findSupplier } from "@/server/repositories/suppliers";
+import { lockSupplierForReceipt } from "@/server/repositories/suppliers";
 import { bindDb } from "./bind-db";
 
 const maxAmount = BigInt("99999999999999");
@@ -42,8 +42,10 @@ function toDetail(row: StockReceipt): StockReceiptDetail {
     })) };
 }
 
-function scopedReceipt(row: StockReceipt | null, actor: Actor) {
-  if (!row || (actor.role !== "Admin" && row.author_id !== actor.user_id)) throw new AppError("NOT_FOUND", 404);
+function scopedReceipt(row: StockReceipt | null, actor: Actor, includeDeleted = false) {
+  if (!row || (row.deleted_at && !includeDeleted) || (actor.role !== "Admin" && row.author_id !== actor.user_id)) {
+    throw new AppError("NOT_FOUND", 404);
+  }
   return row;
 }
 
@@ -62,9 +64,9 @@ function normalizedDraft(input: StockReceiptFields) {
     lines: [...input.lines].sort((left, right) => left.item_id - right.item_id) };
 }
 
-async function prepareDraft(db: DataClient, data: StockReceiptFields): Promise<receipts.ReceiptDraft> {
-  const supplier = data.supplier_id ? await findSupplier(db, data.supplier_id) : null;
-  if (data.supplier_id && !supplier?.is_active) throw new AppError("RESOURCE_CONFLICT", 409);
+async function prepareDraft(tx: Transaction, data: StockReceiptFields): Promise<receipts.ReceiptDraft> {
+  const supplier = data.supplier_id ? await lockSupplierForReceipt(tx, data.supplier_id) : null;
+  if (data.supplier_id && !supplier) throw new AppError("RESOURCE_CONFLICT", 409);
   const supplierName = supplier?.name ?? data.supplier_name ?? null;
   const itemIds = data.lines.map(line => line.item_id);
   if (new Set(itemIds).size !== itemIds.length) throw new AppError("INVALID_INPUT", 422);
@@ -75,7 +77,7 @@ async function prepareDraft(db: DataClient, data: StockReceiptFields): Promise<r
     subtotal += lineTotal;
   }
   if (subtotal + BigInt(data.adjustment) !== BigInt(data.invoice_total)) throw new AppError("INVALID_INPUT", 422);
-  const items = new Map((await receipts.selectReceiptItems(db, itemIds)).map(item => [item.item_id, item]));
+  const items = new Map((await receipts.lockReceiptItems(tx, itemIds)).map(item => [item.item_id, item]));
   const lines = data.lines.map(line => {
     const item = items.get(line.item_id);
     if (!item) throw new AppError("INVALID_INPUT", 422);
@@ -116,8 +118,8 @@ export async function listStockReceipts(db: Database, identity: Actor, input: un
         quantity: row.quantity, unit_cost: row.unit_cost?.toFixed(0) ?? null, note: row.note, created_at: row.created_at.toISOString() })),
         pagination: pagination(query.page, total) } };
     }
-    const { rows, total } = await receipts.pageStockReceipts(tx, { ...scope, status: query.status, supplierId: query.supplier_id });
-    return { source: "current", page: { items: rows.map(toSummary), pagination: pagination(query.page, total) } };
+    const { rows, total, summary } = await receipts.pageStockReceipts(tx, { ...scope, status: query.status, supplierId: query.supplier_id });
+    return { source: "current", summary, page: { items: rows.map(toSummary), pagination: pagination(query.page, total) } };
   }, { isolationLevel: "RepeatableRead" });
 }
 
@@ -137,7 +139,7 @@ export async function createReceiptDraft(db: Database, identity: Actor, input: u
       const actor = await requireActor(tx, identity);
       onlyWarehouse(actor);
       if (previous) {
-        if (previous.author_id !== actor.user_id || !draftMatches(previous, draft)) throw new AppError("RESOURCE_CONFLICT", 409);
+        if (previous.deleted_at || previous.author_id !== actor.user_id || !draftMatches(previous, draft)) throw new AppError("RESOURCE_CONFLICT", 409);
         return toDetail(previous);
       }
       const row = await receipts.createStockReceipt(tx, await prepareDraft(tx, draft), actor.user_id, idempotency_key);
@@ -234,4 +236,20 @@ export async function changeStockReceipt(db: Database, identity: Actor, id: numb
   });
 }
 
-export const stockReceiptService = bindDb({ listStockReceipts, readStockReceipt, createReceiptDraft, editReceiptDraft, changeStockReceipt });
+export async function removeStockReceiptDraft(db: Database, identity: Actor, id: number, now = new Date()) {
+  if (!Number.isSafeInteger(id) || id < 1 || id > 2147483647) throw new AppError("INVALID_INPUT", 422);
+  onlyWarehouse(await requireActor(db, identity));
+  return inTransaction(db, async tx => {
+    const locked = await receipts.lockStockReceipt(tx, id);
+    const actor = await requireActor(tx, identity);
+    onlyWarehouse(actor);
+    const row = scopedReceipt(locked, actor, true);
+    if (row.deleted_at) return { receipt_id: id, deleted_at: row.deleted_at.toISOString() };
+    if (row.status !== "Draft") throw new AppError("RESOURCE_CONFLICT", 409);
+    await receipts.markReceiptDraftDeleted(tx, id, now);
+    await writeAudit(tx, actor.user_id, { action: "StockReceiptChanged", record_id: id, change: "deleted" });
+    return { receipt_id: id, deleted_at: now.toISOString() };
+  });
+}
+
+export const stockReceiptService = bindDb({ listStockReceipts, readStockReceipt, createReceiptDraft, editReceiptDraft, changeStockReceipt, removeStockReceiptDraft });

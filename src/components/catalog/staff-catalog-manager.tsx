@@ -592,7 +592,7 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
                       <button
                         type="button"
                         onClick={() => loadTrips(tripPage)}
-                        className="mt-2 px-4 py-1.5 rounded-[6px] bg-[#2458A6] text-white text-xs font-bold hover:bg-[#1A4280] transition-colors"
+                        className="backoffice-primary mt-2 px-4 py-1.5 rounded-[6px] text-xs font-bold transition-colors"
                       >
                         Thử lại
                       </button>
@@ -895,7 +895,7 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
                                 type="button"
                                 onClick={() => handleSaveEditPickup(p.pickup_id)}
                                 disabled={submittingPickup || !editPickupName.trim() || !editPickupAddress.trim()}
-                                className="inline-flex items-center gap-1 px-3 py-1 rounded-[6px] bg-[#2458A6] text-white hover:bg-[#1A4280] text-xs font-bold disabled:opacity-50"
+                                className="backoffice-primary inline-flex items-center gap-1 px-3 py-1 rounded-[6px] text-xs font-bold disabled:opacity-50"
                               >
                                 <Check className="w-3.5 h-3.5" /> Lưu
                               </button>
@@ -992,7 +992,7 @@ export function StaffCatalogManager({ actorRole }: StaffCatalogManagerProps) {
                 <button
                   type="submit"
                   disabled={submittingPickup || !newPickupName.trim() || !newPickupAddress.trim()}
-                  className="px-4 py-2 rounded-[6px] bg-[#2458A6] text-white hover:bg-[#1A4280] text-xs font-bold disabled:opacity-50 transition-colors"
+                  className="backoffice-primary px-4 py-2 rounded-[6px] text-xs font-bold disabled:opacity-50 transition-colors"
                 >
                   {submittingPickup ? "Đang lưu..." : "Thêm điểm đón"}
                 </button>
@@ -1621,7 +1621,7 @@ function EditTripModal({
             <button
               type="submit"
               disabled={submitting}
-              className="px-5 py-2.5 rounded-[6px] bg-[#2458A6] text-white hover:bg-[#1A4280] font-bold disabled:opacity-50"
+              className="backoffice-primary px-5 py-2.5 rounded-[6px] font-bold disabled:opacity-50"
             >
               {submitting ? "Đang lưu..." : "Lưu thay đổi"}
             </button>

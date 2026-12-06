@@ -109,19 +109,18 @@ describe("Admin console", () => {
 
   test("soft deletion is permanent for sign-in, hidden from current lists, and preserves account history", async () => {
     const target = others.find(actor => actor.role === "RouteMgr");
-    await assert.rejects(accounts.removeInternalAccount(db, others[3], target.user_id), { code: "FORBIDDEN" });
-    await assert.rejects(accounts.removeInternalAccount(db, admin, others[0].user_id), { code: "NOT_FOUND" });
-    await assert.rejects(accounts.removeInternalAccount(db, admin, admin.user_id), { code: "ACCESS_CONFLICT" });
+    await assert.rejects(accounts.removeAccount(db, others[3], target.user_id), { code: "FORBIDDEN" });
+    await assert.rejects(accounts.removeAccount(db, admin, admin.user_id), { code: "ACCESS_CONFLICT" });
     await updateAccountAccess(db, admin, target.user_id, { status: "Locked" });
     assert.equal((await listUsers(db, admin, { status: "Locked" })).items[0].user_id, target.user_id);
     await updateAccountAccess(db, admin, target.user_id, { status: "Active" });
-    const removed = await accounts.removeInternalAccount(db, admin, target.user_id, new Date("2026-11-30T05:00:00Z"));
+    const removed = await accounts.removeAccount(db, admin, target.user_id, new Date("2026-11-30T05:00:00Z"));
     assert.deepEqual(removed, { user_id: target.user_id, deleted_at: "2026-11-30T05:00:00.000Z" });
-    assert.deepEqual(await accounts.removeInternalAccount(db, admin, target.user_id), removed);
+    assert.deepEqual(await accounts.removeAccount(db, admin, target.user_id), removed);
     assert.equal(await db.user.count(), 6);
     assert.equal((await listUsers(db, admin, { status: "Locked" })).items.length, 0);
     assert.equal((await listUsers(db, admin)).items.some(item => item.user_id === target.user_id), false);
-    assert.deepEqual((await listUsers(db, admin, { status: "Deleted" })).items.map(row => row.deleted_at), [removed.deleted_at]);
+    await assert.rejects(listUsers(db, admin, { status: "Deleted" }), { code: "INVALID_INPUT" });
     await assert.rejects(updateAccountAccess(db, admin, target.user_id, { status: "Active" }), { code: "NOT_FOUND" });
     await assert.rejects(db.user.update({ where: { user_id: target.user_id }, data: { status: "Active" } }));
     await assert.rejects(requireActor(db, { ...target, auth_version: 3 }), { code: "UNAUTHENTICATED" });

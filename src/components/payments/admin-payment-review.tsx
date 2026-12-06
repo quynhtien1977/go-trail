@@ -4,20 +4,19 @@ import { Pagination } from "@/components/ui/pagination";
 
 import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
 
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
-import { ClipboardCheck, Search } from "lucide-react";
+import { ClipboardCheck } from "lucide-react";
 import { formatVnd } from "@/lib/catalog-client";
 import { formatVietnamTimestamp } from "@/lib/vietnam-time";
 import { VietnamTimeCell } from "@/components/ui/vietnam-time-cell";
 import { adminPaymentSource, privateReadScope, type PaymentReviewView, type PrivatePageSource } from "@/lib/payment-ui";
 import { usePrivatePage } from "./use-private-page";
 import { PrivateReadNotice } from "./private-read-notice";
-import { Drawer, buttonOutline, buttonYellow } from "@/components/accounts/ui-parts";
-import { filterControlClass, filterToolbarClass } from "@/components/ui/filter-toolbar";
-
-const control = filterControlClass;
+import { Drawer, buttonOutline } from "@/components/accounts/ui-parts";
+import { FilterBar, FilterSelect } from "@/components/ui/filter-actions";
+import { filterControlClass, filterFieldClass } from "@/components/ui/filter-toolbar";
 
 function PaymentStatus({ status }: { status: PaymentReviewView["status"] }) {
   return <span className={`inline-block whitespace-nowrap rounded-[5px] px-2 py-1 text-xs font-semibold ${status === "NeedsReview" ? "bg-[#FFF8E1] text-[#8A5A00]" : "bg-[#E8F5E9] text-[#186734]"}`}>{status === "NeedsReview" ? "Chờ đối soát" : "Đã ghi nhận"}</span>;
@@ -42,20 +41,25 @@ function AdminPaymentWorkspace({ source }: { source?: PrivatePageSource<PaymentR
   }
   const selected = read.data?.items.find(item => item.id === selectedId);
   const canFilter = !!source && (read.phase === "ready" || read.phase === "error");
-  function filter(event: FormEvent) {
-    event.preventDefault();
-    if (!canFilter) return;
+  function filter() {
     setSelectedId(null);
     setParams({ page: 1, filter: filterDraft, query: queryDraft.trim() });
   }
   return <div className="space-y-6">
     <div className="flex flex-wrap items-start justify-between gap-4"><h1 className="text-2xl font-bold text-[#263449]">Đối soát thanh toán</h1><button type="button" disabled={!source || read.phase !== "ready"} onClick={read.refresh} className={buttonOutline}>Cập nhật giao dịch</button></div>
     <p className="rounded-[8px] border border-[#D8E2EF] bg-[#E8EEF8]/55 px-4 py-3 text-sm leading-6 text-[#263449]">Màn hình này dùng để xem thông tin. Không xác nhận thanh toán, sửa tiền hoặc hoàn tiền tại đây; các giao dịch chưa được xử lý hợp lệ tiếp tục chờ đối soát.</p>
-    <form onSubmit={filter} className={`${filterToolbarClass} grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,12rem)_auto]`}>
-      <div className="min-w-0"><label htmlFor="payment-query" className="text-sm font-semibold text-[#263449]">Tìm giao dịch hoặc mã thanh toán</label><input id="payment-query" value={queryDraft} maxLength={100} disabled={!canFilter} onChange={event => setQueryDraft(event.target.value)} className={`${control} mt-1 w-full`} /></div>
-      <div><label htmlFor="payment-filter" className="text-sm font-semibold text-[#263449]">Trạng thái</label><select id="payment-filter" value={filterDraft} disabled={!canFilter} onChange={event => setFilterDraft(event.target.value)} className={`${control} mt-1 w-full`}><option value="NeedsReview">Chờ đối soát</option><option value="Success">Đã ghi nhận</option><option value="all">Tất cả</option></select></div>
-      <button type="submit" disabled={!canFilter} className={`${buttonYellow} self-end`}><Search aria-hidden="true" className="size-4" />Áp dụng bộ lọc</button>
-    </form>
+    <FilterBar label="Lọc giao dịch thanh toán" onApply={filter} disabled={!canFilter} onReset={() => {
+      setSelectedId(null); setQueryDraft(""); setFilterDraft("all"); setParams({ page: 1, filter: "all", query: "" });
+    }}>
+      <label htmlFor="payment-query" className={filterFieldClass}>
+        Tìm giao dịch hoặc mã thanh toán
+        <input id="payment-query" type="search" value={queryDraft} maxLength={100}
+          onChange={event => setQueryDraft(event.target.value)} className={filterControlClass} />
+      </label>
+      <FilterSelect id="payment-filter" label="Trạng thái" value={filterDraft} onChange={event => setFilterDraft(event.target.value)}
+        options={[{ value: "all", label: "Tất cả trạng thái" }, { value: "NeedsReview", label: "Chờ đối soát" },
+          { value: "Success", label: "Đã ghi nhận" }]} />
+    </FilterBar>
     <PrivateReadNotice phase={read.phase} kind="payments" onRetry={read.refresh} />
     {read.data && <>
       <p role="status" className="text-sm text-[#3D4E66]">{read.data.totalItems} giao dịch theo bộ lọc · không tự tính doanh thu từ danh sách này</p>

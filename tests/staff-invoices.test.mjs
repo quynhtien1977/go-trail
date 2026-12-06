@@ -304,3 +304,117 @@ describe("M01 staff invoices and ticket lookup (SCRUM-72)", () => {
     }
   });
 });
+
+test("M01 trip_id filter scopes listStaffInvoices and searchStaffTickets across routes for Admin and RouteMgr", async () => {
+  const assertModule = await import("node:assert/strict");
+  const assert = assertModule.default;
+  const { createTestDatabase } = await import("./helpers/test-database.mjs");
+  const { listStaffInvoices, searchStaffTickets } = await import("../src/server/services/staff-invoices.ts");
+
+  const fixture = await createTestDatabase();
+  const db = fixture.client;
+  try {
+    const adminUser = await db.user.create({
+      data: { email: "m01-trip-admin@example.test", password_hash: "x", full_name: "Admin", phone: "0900000100", role: "Admin" },
+    });
+    const rmAUser = await db.user.create({
+      data: { email: "m01-trip-rma@example.test", password_hash: "x", full_name: "RM A", phone: "0900000101", role: "RouteMgr" },
+    });
+    const rmBUser = await db.user.create({
+      data: { email: "m01-trip-rmb@example.test", password_hash: "x", full_name: "RM B", phone: "0900000102", role: "RouteMgr" },
+    });
+    const custUser = await db.user.create({
+      data: { email: "m01-trip-cust@example.test", password_hash: "x", full_name: "Khách", phone: "0900000103", role: "Customer" },
+    });
+
+    const adminActor = { user_id: adminUser.user_id, role: "Admin", auth_version: 0 };
+    const rmAActor = { user_id: rmAUser.user_id, role: "RouteMgr", auth_version: 0 };
+
+    const tripBase = { city: "Lâm Đồng", location_name: "Test", length_km: "10", base_price: "500000", description: "D", schedule_content: "S" };
+    const trip1 = await db.trip.create({ data: { ...tripBase, name: "Tuyến Một" } });
+    const trip2 = await db.trip.create({ data: { ...tripBase, name: "Tuyến Hai" } });
+
+    async function seedBooking(tripRow, ownerUser, plate, paymentCode, passengerName) {
+      const dep = await db.departure.create({
+        data: {
+          trip_id: tripRow.trip_id,
+          status: "Open",
+          min_passengers: 1,
+          departure_date: new Date("2035-03-02T00:00:00Z"),
+          booking_deadline: new Date("2035-03-01T00:00:00Z"),
+          invoice_owner_user_id: ownerUser.user_id,
+        },
+      });
+      const pickup = await db.pickupPoint.create({ data: { trip_id: tripRow.trip_id, name: "Điểm đón", address: "TP.HCM" } });
+      const depPickup = await db.departurePickup.create({
+        data: { departure_id: dep.departure_id, pickup_id: pickup.pickup_id, pickup_time: new Date("2035-03-01T22:00:00Z") },
+      });
+      const vehicle = await db.vehicle.create({ data: { plate_number: plate, vehicle_type: "29", seat_count: 1 } });
+      const vehicleSeat = await db.vehicleSeat.create({
+        data: { vehicle_id: vehicle.vehicle_id, seat_name: "A01", floor_level: 1, x_position: 1, y_position: 1 },
+      });
+      const depVehicle = await db.departureVehicle.create({ data: { departure_id: dep.departure_id, vehicle_id: vehicle.vehicle_id } });
+      const inv = await db.invoice.create({
+        data: {
+          customer_id: custUser.user_id,
+          departure_id: dep.departure_id,
+          payment_code: paymentCode,
+          total_amount: "500000",
+          status: "Paid",
+          expires_at: new Date("2035-03-01T00:00:00Z"),
+          responsible_user_id: ownerUser.user_id,
+          responsible_name_snapshot: ownerUser.full_name,
+          responsible_role_snapshot: "RouteMgr",
+          payments: {
+            create: {
+              amount: "500000",
+              status: "Success",
+              transaction_id: `TX-${paymentCode}`,
+              reference_code: paymentCode,
+              raw_payload: "{}",
+            },
+          },
+        },
+      });
+      const seat = await db.departureSeat.create({
+        data: { dep_vehicle_id: depVehicle.dep_vehicle_id, seat_id: vehicleSeat.seat_id, status: "Sold", invoice_id: inv.invoice_id },
+      });
+      await db.invoiceDetail.create({
+        data: {
+          invoice_id: inv.invoice_id,
+          dep_seat_id: seat.dep_seat_id,
+          dep_pickup_id: depPickup.dep_pickup_id,
+          passenger_name: passengerName,
+          passenger_phone: "0900000103",
+          emergency_contact: "0900000104",
+          health_declaration: true,
+          unit_price: "500000",
+          status: "Valid",
+          ticket_code: `TK00000000000000000${inv.invoice_id}`.slice(-22).toUpperCase().replace(/[^A-F0-9]/g, "A").replace(/^AA/, "TK"),
+        },
+      });
+      return inv;
+    }
+
+    const inv1 = await seedBooking(trip1, rmAUser, "51B-90001", "GTT1000001", "Khách Tuyến 1");
+    const inv2 = await seedBooking(trip2, rmAUser, "51B-90002", "GTT2000001", "Khách Tuyến 2A");
+    const inv3 = await seedBooking(trip2, rmBUser, "51B-90003", "GTT2000002", "Khách Tuyến 2B");
+
+    const adminTrip1Invoices = await listStaffInvoices(db, adminActor, { page: 1, pageSize: 10, trip_id: trip1.trip_id });
+    assert.deepEqual(adminTrip1Invoices.items.map(i => i.invoice_id), [inv1.invoice_id]);
+
+    const adminTrip2Invoices = await listStaffInvoices(db, adminActor, { page: 1, pageSize: 10, trip_id: trip2.trip_id });
+    assert.deepEqual(adminTrip2Invoices.items.map(i => i.invoice_id).sort(), [inv2.invoice_id, inv3.invoice_id].sort());
+
+    const rmATrip2Invoices = await listStaffInvoices(db, rmAActor, { page: 1, pageSize: 10, trip_id: trip2.trip_id });
+    assert.deepEqual(rmATrip2Invoices.items.map(i => i.invoice_id), [inv2.invoice_id]);
+
+    const adminTrip1Tickets = await searchStaffTickets(db, adminActor, { page: 1, pageSize: 10, trip_id: trip1.trip_id });
+    assert.deepEqual(adminTrip1Tickets.items.map(t => t.invoice_id), [inv1.invoice_id]);
+
+    const rmATrip2Tickets = await searchStaffTickets(db, rmAActor, { page: 1, pageSize: 10, trip_id: trip2.trip_id });
+    assert.deepEqual(rmATrip2Tickets.items.map(t => t.invoice_id), [inv2.invoice_id]);
+  } finally {
+    await fixture.close();
+  }
+});

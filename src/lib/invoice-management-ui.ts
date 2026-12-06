@@ -1,4 +1,4 @@
-import type { Page } from "@/schemas/catalog";
+import type { Page, TripSummaryDto } from "@/schemas/catalog";
 import type { CustomerDetailDto, CustomerSummaryDto } from "@/schemas/customer";
 import type { InvoiceDto } from "@/schemas/invoice";
 import type {
@@ -82,6 +82,12 @@ export type ResponsibleStaffOption = {
   fullName: string;
 };
 
+export type TripFilterOption = {
+  tripId: number;
+  tripName: string;
+  isActive: boolean;
+};
+
 export type DepartureFilterOption = {
   departureId: number;
   tripName: string;
@@ -94,8 +100,11 @@ export type InvoiceManagementQuery = {
   invoiceStatus: "all" | ManagedInvoiceStatus;
   ticketStatus: "all" | ManagedTicketStatus;
   checkInStatus: "all" | ManagedCheckInStatus;
+  tripId?: number | null;
   departureId: number | null;
   responsibleUserId: number | null;
+  fromDate?: string | null;
+  toDate?: string | null;
 };
 
 export type InvoiceManagementPageResult = {
@@ -177,6 +186,14 @@ export function clampPageNumber(requestedPage: number, totalPages: number): numb
   return Math.min(requestedPage, maxPage);
 }
 
+function normalizeIsoCalendarDate(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return null;
+  const parsed = new Date(`${trimmed}T00:00:00.000Z`);
+  return Number.isNaN(parsed.getTime()) || !parsed.toISOString().startsWith(trimmed) ? null : trimmed;
+}
+
 export function normalizeInvoiceManagementQuery(
   raw: Partial<InvoiceManagementQuery>,
   role?: string | null,
@@ -195,6 +212,13 @@ export function normalizeInvoiceManagementQuery(
     raw.checkInStatus && ["Pending", "CheckedIn", "Absent"].includes(raw.checkInStatus)
       ? raw.checkInStatus
       : "all";
+  const tripId =
+    typeof raw.tripId === "number" &&
+    Number.isSafeInteger(raw.tripId) &&
+    raw.tripId >= 1
+      ? raw.tripId
+      : null;
+
   const departureId =
     typeof raw.departureId === "number" &&
     Number.isSafeInteger(raw.departureId) &&
@@ -211,14 +235,23 @@ export function normalizeInvoiceManagementQuery(
       ? raw.responsibleUserId
       : null;
 
+  const fromDate = normalizeIsoCalendarDate(raw.fromDate);
+  let toDate = normalizeIsoCalendarDate(raw.toDate);
+  if (fromDate && toDate && fromDate > toDate) {
+    toDate = fromDate;
+  }
+
   return {
     page,
     q,
     invoiceStatus,
     ticketStatus,
     checkInStatus,
+    tripId,
     departureId,
     responsibleUserId,
+    fromDate,
+    toDate,
   };
 }
 
@@ -389,7 +422,7 @@ export function mapCustomerDetailToManagedInvoices(
   }));
 }
 
-async function readStaffJson<T>(url: string, signal: AbortSignal): Promise<T> {
+async function readStaffJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   const response = await fetch(url, {
     headers: { Accept: "application/json" },
     cache: "no-store",
@@ -432,6 +465,28 @@ export function fetchStaffCustomerDetail(
   return readStaffJson<CustomerDetailDto>(`/api/staff/customers/${customerId}`, signal);
 }
 
+export async function fetchStaffTripOptions(signal?: AbortSignal): Promise<TripFilterOption[]> {
+  const options = new Map<number, TripFilterOption>();
+  for (let page = 1; ; page++) {
+    const params = new URLSearchParams({
+      view: "options",
+      page: String(page),
+      pageSize: "50",
+    });
+    const result = await readStaffJson<Page<TripSummaryDto>>(`/api/staff/trips?${params}`, signal);
+    for (const trip of result.items) {
+      options.set(trip.trip_id, {
+        tripId: trip.trip_id,
+        tripName: trip.name,
+        isActive: trip.is_active,
+      });
+    }
+    if (page >= result.pagination.totalPages || !result.items.length) {
+      return [...options.values()].sort((a, b) => a.tripName.localeCompare(b.tripName, "vi"));
+    }
+  }
+}
+
 const STAFF_MANAGEMENT_PAGE_SIZE = 10;
 const FULL_TICKET_CODE_PATTERN = /^TK[0-9A-Fa-f]{20}$/i;
 
@@ -445,10 +500,15 @@ export function buildStaffInvoiceSearchParams(query: InvoiceManagementQuery): UR
     pageSize: String(STAFF_MANAGEMENT_PAGE_SIZE),
   });
   if (query.invoiceStatus !== "all") params.set("status", query.invoiceStatus);
+  if (query.tripId != null) params.set("trip_id", String(query.tripId));
   if (query.departureId !== null) params.set("departure_id", String(query.departureId));
   if (query.responsibleUserId !== null) {
     params.set("responsible_user_id", String(query.responsibleUserId));
   }
+  const fromDate = normalizeIsoCalendarDate(query.fromDate);
+  const toDate = normalizeIsoCalendarDate(query.toDate);
+  if (fromDate) params.set("from_date", `${fromDate}T00:00:00+07:00`);
+  if (toDate) params.set("to_date", `${toDate}T23:59:59.999+07:00`);
   const term = query.q.trim();
   if (term) params.set("search", term);
   return params;
@@ -465,6 +525,7 @@ export function buildStaffTicketSearchParams(query: InvoiceManagementQuery): URL
   });
   if (query.ticketStatus !== "all") params.set("status", query.ticketStatus);
   if (query.checkInStatus !== "all") params.set("check_in_status", query.checkInStatus);
+  if (query.tripId != null) params.set("trip_id", String(query.tripId));
   if (query.departureId !== null) params.set("departure_id", String(query.departureId));
   const term = query.q.trim();
   if (term) {
@@ -513,6 +574,7 @@ export function mapStaffInvoiceDetailToView(dto: StaffInvoiceDetailDto): Managed
     .sort((a, b) => a.created_at.localeCompare(b.created_at))[0]?.created_at ?? null;
   return {
     ...base,
+    customerId: dto.customer_profile_available === false ? null : base.customerId,
     paidAt: dto.status === "Paid" ? (base.paidAt ?? earliestSuccess) : null,
     ...(dto.fare_breakdown ? { fareBreakdown: dto.fare_breakdown } : {}),
     ticketCount: dto.tickets.length,

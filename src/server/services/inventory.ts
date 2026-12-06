@@ -10,11 +10,10 @@ import {
   supplyImportSchema,
   supplyItemQuerySchema,
   supplyNameKey,
-  type SupplyImportResult,
+  type SupplyImportResult, type SupplyImportRow, type SupplyItemPage,
   type SupplyItemDto,
   type SupplyTransactionDto,
 } from "@/schemas/inventory";
-import type { Page } from "@/schemas/catalog";
 import { exportRowLimit } from "@/schemas/data-transfer";
 import { requireActor, requireRole, type Actor, type AuthDatabase } from "@/server/auth/authorization";
 import { writeAudit, writeAudits } from "@/server/audit";
@@ -29,6 +28,10 @@ function parse<T>(schema: z.ZodType<T>, input: unknown): T {
 
 function assertId(id: number) {
   if (!Number.isInteger(id) || id < 1 || id > 2147483647) throw new AppError("INVALID_INPUT", 422);
+}
+
+function assertSupplyUnit(current: string, requested: string | undefined) {
+  if (requested !== undefined && requested !== current) throw new AppError("SUPPLY_UNIT_IMMUTABLE", 409);
 }
 
 function itemDto(item: { item_id: number; name: string; category: string; unit: string; unit_price: { toFixed(digits: number): string } | null; image_url: string | null; is_active: boolean; low_stock_threshold: number | null; created_at: Date }, onHand: number): SupplyItemDto {
@@ -79,18 +82,23 @@ export async function createSupplyItem(db: Database, identity: Actor, input: unk
   const data = parse(createSupplyItemSchema, input);
   return inTransaction(db, async (tx) => {
     const actor = await hrOrAdmin(tx, identity);
+    await inventory.lockSupplyImport(tx);
     const existing = await inventory.findSupplyItemByName(tx, data.name);
-    if (existing) throw new AppError("RESOURCE_CONFLICT", 409);
+    if (existing && !existing.deleted_at) throw new AppError("RESOURCE_CONFLICT", 409);
+    if (existing) assertSupplyUnit(existing.unit, data.unit);
 
     let created;
     try {
-      created = await inventory.createSupplyItem(tx, data);
+      created = existing ? await inventory.updateSupplyItem(tx, existing.item_id, {
+        ...data, unit_price: data.unit_price ?? null, low_stock_threshold: data.low_stock_threshold ?? null,
+        image_url: data.image_url ?? null, is_active: true, deleted_at: null,
+      }) : await inventory.createSupplyItem(tx, data);
     } catch (error) {
       if (inventory.isUniqueConflict(error)) throw new AppError("RESOURCE_CONFLICT", 409);
       throw error;
     }
     await writeAudit(tx, actor.user_id, {
-      action: "SupplyItemCreated",
+      action: existing ? "SupplyItemRestored" : "SupplyItemCreated",
       record_id: created.item_id,
     });
     return itemDto(created, 0);
@@ -102,8 +110,10 @@ export async function updateSupplyItem(db: Database, identity: Actor, itemId: nu
   const data = parse(updateSupplyItemSchema, input);
   return inTransaction(db, async (tx) => {
     const actor = await hrOrAdmin(tx, identity);
+    await inventory.lockSupplyImport(tx);
     const current = await inventory.lockSupplyItem(tx, itemId);
-    if (!current) throw new AppError("NOT_FOUND", 404);
+    if (!current || current.deleted_at) throw new AppError("NOT_FOUND", 404);
+    assertSupplyUnit(current.unit, data.unit);
 
     if (data.name && data.name !== current.name) {
       const existing = await inventory.findSupplyItemByName(tx, data.name);
@@ -126,28 +136,42 @@ export async function updateSupplyItem(db: Database, identity: Actor, itemId: nu
   });
 }
 
+export async function removeSupplyItem(db: Database, identity: Actor, itemId: number, now = new Date()) {
+  assertId(itemId);
+  await hrOrAdmin(db, identity);
+  return inTransaction(db, async tx => {
+    await inventory.lockSupplyImport(tx);
+    const item = await inventory.lockSupplyItem(tx, itemId);
+    const actor = await hrOrAdmin(tx, identity);
+    if (!item) throw new AppError("NOT_FOUND", 404);
+    if (item.deleted_at) return { item_id: itemId, deleted_at: item.deleted_at.toISOString() };
+    if (await inventory.hasCurrentItemReferences(tx, itemId)) throw new AppError("RESOURCE_CONFLICT", 409);
+    await inventory.updateSupplyItem(tx, itemId, { deleted_at: now, is_active: false });
+    await writeAudit(tx, actor.user_id, { action: "SupplyItemDeleted", record_id: itemId });
+    return { item_id: itemId, deleted_at: now.toISOString() };
+  });
+}
+
 export async function readSupplyItem(db: Database, identity: Actor, itemId: number): Promise<SupplyItemDto> {
   assertId(itemId);
   await staffReader(db, identity);
   const item = await inventory.findSupplyItem(db, itemId);
-  if (!item) throw new AppError("NOT_FOUND", 404);
+  if (!item || item.deleted_at) throw new AppError("NOT_FOUND", 404);
   const onHand = await inventory.getItemStock(db, itemId);
   return itemDto(item, onHand);
 }
 
-export async function listSupplyItems(db: Database, identity: Actor, input: unknown = {}): Promise<Page<SupplyItemDto>> {
+export async function listSupplyItems(db: Database, identity: Actor, input: unknown = {}): Promise<SupplyItemPage> {
   const query = parse(supplyItemQuerySchema, input);
-  await staffReader(db, identity);
-  const { items, totalItems } = await inventory.pageSupplyItems(db, query);
-  return {
-    items: items.map((i) => itemDto(i, i.on_hand)),
-    pagination: {
-      page: query.page,
-      pageSize: query.pageSize,
-      totalItems,
-      totalPages: Math.ceil(totalItems / query.pageSize),
-    },
-  };
+  return inTransaction(db, async tx => {
+    await staffReader(tx, identity);
+    const { items, totalItems } = await inventory.pageSupplyItems(tx, query);
+    return {
+      items: items.map(i => itemDto(i, i.on_hand)),
+      pagination: { page: query.page, pageSize: query.pageSize, totalItems, totalPages: Math.ceil(totalItems / query.pageSize) },
+      ...(query.include_summary && { summary: await inventory.supplyStockSummary(tx, query.category) }),
+    };
+  }, { isolationLevel: "RepeatableRead" });
 }
 
 export async function exportSupplyItems(db: Database, identity: Actor, input: unknown): Promise<SupplyItemDto[]> {
@@ -160,20 +184,41 @@ export async function exportSupplyItems(db: Database, identity: Actor, input: un
   }, { isolationLevel: "RepeatableRead" });
 }
 
-// All-or-nothing: one invalid row rejects the file. Names already in the catalog are skipped and reported, so a repeated
-// import changes nothing. New items start at zero stock; quantities enter through an approved stock receipt.
+// A deleted item without stock history can return to the catalog under its original ID. A repeated import skips those rows.
 export async function importSupplyItems(db: Database, identity: Actor, input: unknown): Promise<SupplyImportResult> {
   const { rows } = parse(supplyImportSchema, input);
   if (new Set(rows.map((row) => supplyNameKey(row.name))).size !== rows.length) throw new AppError("INVALID_INPUT", 422);
   return inTransaction(db, async (tx) => {
     await inventory.lockSupplyImport(tx);
     const actor = await hrOrAdmin(tx, identity);
-    const taken = new Set((await inventory.listSupplyNames(tx)).map(supplyNameKey));
-    const fresh = rows.filter((row) => !taken.has(supplyNameKey(row.name)));
+    const taken = new Set<string>();
+    const deleted = new Map<string, { item_id: number; unit: string }>();
+    for (const item of await inventory.listSupplyIdentity(tx)) {
+      const key = supplyNameKey(item.name);
+      if (item.deleted_at) deleted.set(key, { item_id: item.item_id, unit: item.unit });
+      else taken.add(key);
+    }
+    const fresh: SupplyImportRow[] = [];
+    const toRestore: (SupplyImportRow & { item_id: number })[] = [];
+    for (const row of rows) {
+      const key = supplyNameKey(row.name);
+      if (taken.has(key)) continue;
+      const existing = deleted.get(key);
+      if (existing) {
+        assertSupplyUnit(existing.unit, row.unit);
+        toRestore.push({ ...row, item_id: existing.item_id });
+      }
+      else fresh.push(row);
+    }
     const created = fresh.length ? await inventory.insertSupplyItems(tx, fresh) : [];
-    await writeAudits(tx, actor.user_id, created.map((item) => ({ action: "SupplyItemCreated", record_id: item.item_id })));
-    const names = new Set(created.map((item) => item.name));
-    return { created: created.length, skipped: rows.filter((row) => !names.has(row.name)).map((row) => row.name) };
+    const restored = toRestore.length ? await inventory.restoreSupplyItems(tx, toRestore) : [];
+    await writeAudits(tx, actor.user_id, [
+      ...created.map(item => ({ action: "SupplyItemCreated" as const, record_id: item.item_id })),
+      ...restored.map(item => ({ action: "SupplyItemRestored" as const, record_id: item.item_id })),
+    ]);
+    const names = new Set([...created, ...restored].map(item => supplyNameKey(item.name)));
+    return { created: created.length, ...(restored.length && { restored: restored.length }),
+      skipped: rows.filter(row => !names.has(supplyNameKey(row.name))).map(row => row.name) };
   });
 }
 
@@ -235,6 +280,7 @@ export async function receiveSupply(db: Database, identity: Actor, input: unknow
 export const inventoryService = bindDb({
   createSupplyItem,
   updateSupplyItem,
+  removeSupplyItem,
   readSupplyItem,
   listSupplyItems,
   exportSupplyItems,

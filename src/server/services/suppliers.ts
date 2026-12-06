@@ -20,10 +20,11 @@ export async function createSupplier(db: Database, identity: Actor, input: unkno
     return await inTransaction(db, async tx => {
       const actor = await requireActor(tx, identity);
       requireRole(actor, ["HRMgr"]);
-      const supplier = await suppliers.createSupplier(tx, {
-        name: parsed.data.name.replace(/\s+/g, " "), website_url: parsed.data.website_url ?? null,
-      });
-      await writeAudit(tx, actor.user_id, { action: "SupplierCreated", record_id: supplier.supplier_id });
+      const name = parsed.data.name.replace(/\s+/g, " ");
+      const websiteUrl = parsed.data.website_url ?? null;
+      const restored = await suppliers.restoreSupplier(tx, name, websiteUrl);
+      const supplier = restored ?? await suppliers.createSupplier(tx, { name, website_url: websiteUrl });
+      await writeAudit(tx, actor.user_id, { action: restored ? "SupplierRestored" : "SupplierCreated", record_id: supplier.supplier_id });
       return supplier;
     });
   } catch (error) {
@@ -32,4 +33,20 @@ export async function createSupplier(db: Database, identity: Actor, input: unkno
   }
 }
 
-export const supplierService = bindDb({ listSuppliers, createSupplier });
+export async function removeSupplier(db: Database, identity: Actor, supplierId: number, now = new Date()) {
+  if (!Number.isSafeInteger(supplierId) || supplierId < 1 || supplierId > 2147483647) throw new AppError("INVALID_INPUT", 422);
+  requireRole(await requireActor(db, identity), ["HRMgr"]);
+  return inTransaction(db, async tx => {
+    const row = await suppliers.lockSupplierForRemoval(tx, supplierId);
+    const actor = await requireActor(tx, identity);
+    requireRole(actor, ["HRMgr"]);
+    if (!row) throw new AppError("NOT_FOUND", 404);
+    if (row.deleted_at) return { supplier_id: supplierId, deleted_at: row.deleted_at.toISOString() };
+    if (await suppliers.supplierHasOpenReceipts(tx, supplierId)) throw new AppError("RESOURCE_CONFLICT", 409);
+    await suppliers.markSupplierDeleted(tx, supplierId, now);
+    await writeAudit(tx, actor.user_id, { action: "SupplierDeleted", record_id: supplierId });
+    return { supplier_id: supplierId, deleted_at: now.toISOString() };
+  });
+}
+
+export const supplierService = bindDb({ listSuppliers, createSupplier, removeSupplier });
