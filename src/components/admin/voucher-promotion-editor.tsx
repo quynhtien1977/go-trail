@@ -5,9 +5,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useResource } from "@/components/staff-ops/shared";
 import { filterControlClass } from "@/components/ui/filter-toolbar";
-import { fetchStaffTrips, formatVnd, formatVietnamDateTime } from "@/lib/catalog-client";
+import { formatVnd, formatVietnamDateTime } from "@/lib/catalog-client";
 import { fromVietnamLocalInput, toVietnamLocalInput } from "@/lib/staff-ops-client";
 import { voucherWriteSchema, type VoucherDto, type VoucherWrite } from "@/schemas/fare";
+import { loadPromotionTrips, PromotionTripPicker } from "./promotion-trip-picker";
 
 const empty: VoucherWrite = { code: "", kind: "percent", value: "", minimum: "0", starts_at: null,
   ends_at: null, usage_limit: 50, trip_ids: [], paused: false };
@@ -21,15 +22,6 @@ async function voucherRequest(id: number | undefined, changes?: Partial<VoucherW
   const body = await response.json();
   if (!response.ok || !body.data) throw new Error(body.error?.message ?? "Không xử lý được voucher.");
   return body.data;
-}
-
-async function loadTripOptions() {
-  const first = await fetchStaffTrips({ pageSize: 50, view: "options" });
-  const trips = [...first.items];
-  for (let page = 2; page <= first.pagination.totalPages; page++) {
-    trips.push(...(await fetchStaffTrips({ page, pageSize: 50, view: "options" })).items);
-  }
-  return trips;
 }
 
 export function VoucherPromotionEditor({ id, busy, setBusy, onClose, onSaved }: {
@@ -49,11 +41,9 @@ function VoucherForm({ voucher, busy, setBusy, onClose, onSaved }: {
   const [limit, setLimit] = useState(String(draft.usage_limit));
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<keyof VoucherWrite, string>>>({});
   const [error, setError] = useState("");
-  const [scoped, setScoped] = useState(!!draft.trip_ids.length);
-  const [query, setQuery] = useState("");
-  const trips = useResource(scoped ? "voucher-scope-trips" : null, loadTripOptions);
+  const [scoped, setScoped] = useState(!voucher || !!draft.trip_ids.length);
+  const trips = useResource(scoped ? "promotion-trips" : null, loadPromotionTrips);
   const totalUsed = (voucher?.held_count ?? 0) + (voucher?.paid_count ?? 0);
-  const shownTrips = trips.data?.filter(trip => draft.trip_ids.includes(trip.trip_id) || trip.name.toLocaleLowerCase("vi").includes(query.trim().toLocaleLowerCase("vi")));
   function change<K extends keyof VoucherWrite>(field: K, value: VoucherWrite[K]) {
     setDraft(current => ({ ...current, [field]: value }));
     setFieldErrors(current => ({ ...current, [field]: undefined }));
@@ -71,7 +61,7 @@ function VoucherForm({ voucher, busy, setBusy, onClose, onSaved }: {
     const errors: typeof fieldErrors = {};
     if (draft.starts_at && draft.ends_at && Date.parse(draft.ends_at) <= Date.parse(draft.starts_at)) errors.ends_at = "Giờ kết thúc phải sau giờ bắt đầu.";
     if (scoped && !draft.trip_ids.length) errors.trip_ids = "Chọn ít nhất một tuyến.";
-    if (draft.trip_ids.length > 100) errors.trip_ids = "Chọn tối đa 100 tuyến.";
+    if (candidate.trip_ids.length > 100) errors.trip_ids = "Chọn tối đa 100 tuyến.";
     if (candidate.usage_limit < totalUsed) errors.usage_limit = "Giới hạn phải đủ cho lượt đã dùng và đang giữ.";
     if (!/^[A-Z0-9-]{3,24}$/.test(draft.code.trim().toUpperCase())) errors.code = "Dùng 3–24 chữ cái, chữ số hoặc dấu gạch ngang.";
     const checked = voucherWriteSchema.safeParse(candidate);
@@ -93,29 +83,39 @@ function VoucherForm({ voucher, busy, setBusy, onClose, onSaved }: {
           <Input id="promotion-voucher-start" label="Bắt đầu (giờ Việt Nam)" type="datetime-local" value={draft.starts_at ? toVietnamLocalInput(draft.starts_at) : ""} onChange={event => change("starts_at", event.target.value ? fromVietnamLocalInput(event.target.value) : null)} />
           <Input id="promotion-voucher-end" label="Kết thúc (giờ Việt Nam)" type="datetime-local" value={draft.ends_at ? toVietnamLocalInput(draft.ends_at) : ""} error={fieldErrors.ends_at} onChange={event => change("ends_at", event.target.value ? fromVietnamLocalInput(event.target.value) : null)} />
         </div>
-        <label className="grid gap-1 text-sm font-semibold">Tuyến áp dụng<select className={filterControlClass} value={scoped ? "selected" : "all"} onChange={event => setScoped(event.target.value === "selected")}><option value="all">Tất cả tuyến</option><option value="selected">Chọn tuyến</option></select></label>
+        <fieldset className="flex flex-wrap gap-x-5 gap-y-2">
+          <legend className="mb-2 text-sm font-semibold">Phạm vi áp dụng</legend>
+          <label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm">
+            <input type="radio" name="voucher-scope" value="selected" className="size-4 accent-[#2458A6]" checked={scoped} onChange={() => setScoped(true)} />
+            Tuyến đã chọn
+          </label>
+          <label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm">
+            <input type="radio" name="voucher-scope" value="all" className="size-4 accent-[#2458A6]" checked={!scoped} onChange={() => setScoped(false)} />
+            Tất cả tuyến
+          </label>
+        </fieldset>
         {scoped && <div className="space-y-2">
           {trips.loading && <p role="status">Đang tải tuyến…</p>}
           {trips.error && <p role="alert">{trips.error} <button type="button" onClick={trips.reload} className="underline">Thử lại</button></p>}
-          {trips.data && <><Input id="promotion-voucher-trip-query" type="search" label="Tìm tuyến" value={query} onChange={event => setQuery(event.target.value)} />
-            <div className="max-h-48 overflow-y-auto rounded border border-neutral-200 px-3">
-              {shownTrips?.map(trip => <label key={trip.trip_id} className="flex min-h-11 items-center gap-2 text-sm">
-                <input type="checkbox" className="size-4 accent-forest-dark" checked={draft.trip_ids.includes(trip.trip_id)}
-                  onChange={event => change("trip_ids", event.target.checked ? [...draft.trip_ids, trip.trip_id] : draft.trip_ids.filter(id => id !== trip.trip_id))} />{trip.name}
-              </label>)}
-              {!shownTrips?.length && <p className="py-2 text-sm">Không tìm thấy tuyến.</p>}
-            </div></>}
+          {trips.data && <PromotionTripPicker trips={trips.data} picked={draft.trip_ids} onChange={ids => change("trip_ids", ids)} />}
           {fieldErrors.trip_ids && <p role="alert" className="text-sm text-red-700">{fieldErrors.trip_ids}</p>}
         </div>}
       </fieldset>
-      <aside className="self-start space-y-2 rounded-lg bg-emerald-50 p-4 text-sm text-forest-dark">
+      <aside className="self-start space-y-2 rounded-[8px] bg-[#F3F6FB] p-4 text-sm text-[#263449]">
         <h3 className="font-bold">Tóm tắt voucher</h3>
         <p className="break-words">{draft.code.trim().toUpperCase() || "Chưa nhập mã"}</p>
         {draft.value && <p className="font-semibold">Giảm {draft.kind === "percent" ? draft.value + "%" : formatVnd(draft.value)}</p>}
         {Number(draft.minimum) > 0 && <p>Đơn từ {formatVnd(draft.minimum)}</p>}
         <p>{scoped ? draft.trip_ids.length + " tuyến đã chọn" : "Tất cả tuyến"}</p>
         <p>{draft.starts_at ? formatVietnamDateTime(draft.starts_at) : "Áp dụng ngay"} → {draft.ends_at ? formatVietnamDateTime(draft.ends_at) : "Không giới hạn ngày"}</p>
-        {voucher ? <p>{voucher.paid_count} đã dùng · {voucher.held_count} đang giữ · {Math.max(0, Number(limit) - totalUsed)} còn lại theo giới hạn</p> : <p>{limit || "0"} lượt tối đa</p>}
+        {voucher ? (
+          <p>
+            {voucher.paid_count}/{limit || voucher.usage_limit} đã dùng · {voucher.held_count} đang giữ ·{" "}
+            {Math.max(0, (Number(limit) || voucher.usage_limit) - totalUsed)} còn lại theo giới hạn
+          </p>
+        ) : (
+          <p>{limit || "0"} lượt tối đa</p>
+        )}
         {voucher?.paused && <p className="font-semibold">Đang tạm dừng</p>}
       </aside>
     </div>

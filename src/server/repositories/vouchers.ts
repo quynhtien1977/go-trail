@@ -9,6 +9,13 @@ export type VoucherRow = Prisma.VoucherGetPayload<{ select: typeof select }>;
 export function listVouchers(tx: DataClient) {
   return tx.voucher.findMany({ select, orderBy: { code: "asc" } });
 }
+export function listTripApplicableVouchers(tx: DataClient, tripId: number) {
+  return tx.voucher.findMany({
+    where: { OR: [{ trips: { none: {} } }, { trips: { some: { trip_id: tripId } } }] },
+    select,
+    orderBy: { code: "asc" },
+  });
+}
 export function findVoucher(tx: DataClient, code: string) {
   return tx.voucher.findUnique({ where: { code }, select });
 }

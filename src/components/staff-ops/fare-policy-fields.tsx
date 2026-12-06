@@ -7,7 +7,8 @@ import { farePolicyWriteSchema, type FarePolicy } from "@/schemas/fare";
 
 export type FarePolicyDraft = {
   saleEnabled: boolean; saleMode: "price" | "percent"; price: string; percent: string; starts: string; ends: string;
-  groupEnabled: boolean; tiers: { key: number; min: string; percent: string }[];
+  groupEnabled: boolean; groupStarts: string; groupEnds: string;
+  tiers: { key: number; min: string; percent: string }[];
 };
 
 export function farePolicyDraft(policy?: FarePolicy): FarePolicyDraft {
@@ -20,6 +21,8 @@ export function farePolicyDraft(policy?: FarePolicy): FarePolicyDraft {
     starts: policy?.sale ? toVietnamLocalInput(policy.sale.starts_at) : "",
     ends: policy?.sale ? toVietnamLocalInput(policy.sale.ends_at) : "",
     groupEnabled: !!policy?.tiers.length,
+    groupStarts: policy?.tier_window?.starts_at ? toVietnamLocalInput(policy.tier_window.starts_at) : "",
+    groupEnds: policy?.tier_window?.ends_at ? toVietnamLocalInput(policy.tier_window.ends_at) : "",
     tiers: policy?.tiers.map((tier, key) => ({ key, min: String(tier.min_seats), percent: String(tier.percent) })) ?? [],
   };
 }
@@ -29,16 +32,17 @@ export function fareSaleValue(draft: FarePolicyDraft) {
   return /^[1-9]\d{0,12}$/.test(draft.price) ? { price: draft.price } : null;
 }
 
-export function fareSaleInstants(draft: FarePolicyDraft, original?: FarePolicy["sale"]) {
-  const instant = (value: string, stored: string | undefined) => {
-    if (stored && toVietnamLocalInput(stored) === value) return stored;
-    const time = Date.parse(value + "+07:00");
-    return Number.isFinite(time) ? new Date(time).toISOString() : "";
-  };
-  return { starts_at: instant(draft.starts, original?.starts_at), ends_at: instant(draft.ends, original?.ends_at) };
+function promotionInstant(value: string, stored?: string | null) {
+  if (stored && toVietnamLocalInput(stored) === value) return stored;
+  const time = Date.parse(value + "+07:00");
+  return Number.isFinite(time) ? new Date(time).toISOString() : "";
 }
 
-export function parseFarePolicyDraft(draft: FarePolicyDraft, kind: "sale" | "group", original?: FarePolicy["sale"]): FarePolicy | null {
+export function fareSaleInstants(draft: FarePolicyDraft, original?: FarePolicy["sale"]) {
+  return { starts_at: promotionInstant(draft.starts, original?.starts_at), ends_at: promotionInstant(draft.ends, original?.ends_at) };
+}
+
+export function parseFarePolicyDraft(draft: FarePolicyDraft, kind: "sale" | "group", original?: FarePolicy): FarePolicy | null {
   const { starts, ends, tiers } = draft;
   const saleEnabled = kind === "sale" && draft.saleEnabled;
   const groupEnabled = kind === "group" && draft.groupEnabled;
@@ -46,10 +50,14 @@ export function parseFarePolicyDraft(draft: FarePolicyDraft, kind: "sale" | "gro
   const sale = saleEnabled ? fareSaleValue(draft) : null;
   if (saleEnabled && (!sale || !starts || !ends)) throw new Error("Kiểm tra mức giảm, giờ bắt đầu và giờ kết thúc.");
   if (groupEnabled && !tiers.some(tier => Number(tier.min) === 2)) throw new Error("Thêm bậc giảm từ 2 ghế trước khi lưu.");
+  const groupWindow = groupEnabled && (draft.groupStarts || draft.groupEnds)
+    ? { starts_at: draft.groupStarts ? promotionInstant(draft.groupStarts, original?.tier_window?.starts_at) : null,
+      ends_at: draft.groupEnds ? promotionInstant(draft.groupEnds, original?.tier_window?.ends_at) : null } : undefined;
   const parsed = farePolicyWriteSchema.safeParse({
-    sale: sale ? { ...sale, ...fareSaleInstants(draft, original) } : null,
+    sale: sale ? { ...sale, ...fareSaleInstants(draft, original?.sale) } : null,
     tiers: groupEnabled ? tiers.map(tier => ({ min_seats: Number(tier.min), percent: Number(tier.percent) }))
       .sort((a, b) => a.min_seats - b.min_seats) : [],
+    tier_window: groupWindow,
   });
   if (!parsed.success) throw new Error("Kiểm tra thời hạn ưu đãi và các bậc giảm. Phần trăm phải tăng theo số ghế.");
   return parsed.data;
@@ -58,14 +66,28 @@ export function parseFarePolicyDraft(draft: FarePolicyDraft, kind: "sale" | "gro
 type PolicyProps = { value: FarePolicyDraft; onChange: (value: FarePolicyDraft) => void };
 const checkStyle = "flex min-h-11 items-center gap-2 text-sm font-semibold";
 
-export function SaleFields({ value, basePrice, originalSale, onBasePriceChange, onChange, bulk = false }: PolicyProps & {
+function PromotionWindowFields({ prefix, starts, ends, setStarts, setEnds, required }: {
+  prefix: string; starts: string; ends: string; setStarts: (value: string) => void;
+  setEnds: (value: string) => void; required?: boolean;
+}) {
+  return <fieldset className="@container space-y-2">
+    <legend className="text-sm font-semibold">Thời gian áp dụng (giờ Việt Nam)</legend>
+    <div className="grid gap-3 @lg:grid-cols-2">
+      <Input id={`${prefix}-starts`} label="Bắt đầu" type="datetime-local" lang="vi-VN" required={required} value={starts}
+        onChange={event => setStarts(event.target.value)} />
+      <Input id={`${prefix}-ends`} label="Kết thúc" type="datetime-local" lang="vi-VN" required={required} value={ends}
+        onChange={event => setEnds(event.target.value)}
+        error={starts && ends && ends <= starts ? "Giờ kết thúc phải sau giờ bắt đầu." : undefined} />
+    </div>
+    {!required && <p className="text-xs text-[#3D4E66]">Để trống cả hai mốc để áp dụng liên tục.</p>}
+  </fieldset>;
+}
+
+export function SaleFields({ value, basePrice, onBasePriceChange, onChange, bulk = false }: PolicyProps & {
   basePrice: string; onBasePriceChange?: (value: string) => void; bulk?: boolean;
-  originalSale?: FarePolicy["sale"];
 }) {
   const sale = fareSaleValue(value);
   const invalidPrice = /^\d+$/.test(basePrice) && sale !== null && routeSalePrice(basePrice, sale) === null;
-  const { starts_at, ends_at } = fareSaleInstants(value, originalSale);
-  const validWindow = Date.parse(starts_at) < Date.parse(ends_at);
   return (
     <fieldset className="space-y-3 rounded-lg border border-neutral-200 p-4">
       <legend className="px-1 text-base font-bold">Giá tuyến</legend>
@@ -79,6 +101,8 @@ export function SaleFields({ value, basePrice, originalSale, onBasePriceChange, 
         </label>
       </div>}
       {value.saleEnabled && <>
+        <PromotionWindowFields prefix="fare" starts={value.starts} ends={value.ends} required
+          setStarts={starts => onChange({ ...value, starts })} setEnds={ends => onChange({ ...value, ends })} />
         <fieldset className="flex flex-wrap gap-x-5">
           <legend className="text-sm font-semibold">Cách giảm giá</legend>
           {(["price", "percent"] as const).map(mode => <label key={mode} className={checkStyle}>
@@ -94,13 +118,6 @@ export function SaleFields({ value, basePrice, originalSale, onBasePriceChange, 
             value={value.percent} required onChange={event => onChange({ ...value, percent: event.target.value })}
             helperText="Làm tròn xuống số tiền giảm trên mỗi ghế."
             error={invalidPrice ? "Mức giảm cần giảm ít nhất 1 đ so với giá gốc." : undefined} />}
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Input id="fare-starts" label="Bắt đầu (giờ Việt Nam)" type="datetime-local" required value={value.starts}
-            onChange={event => onChange({ ...value, starts: event.target.value })} />
-          <Input id="fare-ends" label="Kết thúc (giờ Việt Nam)" type="datetime-local" required value={value.ends}
-            onChange={event => onChange({ ...value, ends: event.target.value })}
-            error={value.starts && value.ends && !validWindow ? "Giờ kết thúc phải sau giờ bắt đầu." : undefined} />
-        </div>
       </>}
     </fieldset>
   );
@@ -120,6 +137,8 @@ export function GroupFields({ value, onChange, bulk = false }: PolicyProps & { b
       </label>}
       {!value.groupEnabled && <p className="text-sm text-neutral-600">Chưa có bậc giảm.</p>}
       {value.groupEnabled && <>
+        <PromotionWindowFields prefix="fare-group" starts={value.groupStarts} ends={value.groupEnds}
+          setStarts={groupStarts => onChange({ ...value, groupStarts })} setEnds={groupEnds => onChange({ ...value, groupEnds })} />
         <p className="text-sm text-neutral-600">Ví dụ tính trên giá bán mỗi ghế, trước voucher. Mỗi đơn áp dụng một bậc cao nhất đủ điều kiện.</p>
         {!firstTier && <div className="text-sm text-amber-900">
           <p>Chưa có bậc 2 ghế. Nhập mức giảm cho bậc này trước khi lưu thay đổi ưu đãi.</p>

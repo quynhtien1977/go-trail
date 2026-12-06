@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFile } from "node:fs/promises";
 import { createTestDatabase } from "./helpers/test-database.mjs";
-import { applyTripPromotions, getTripPromotion, listPromotions, patchTripPromotion } from "../src/server/services/promotions.ts";
+import { applyTripPromotions, editPromotionCampaign, getTripPromotion, listPromotions, patchTripPromotion } from "../src/server/services/promotions.ts";
 
 test("admin promotions merge sources, filter and paginate rows with stable keys", async () => {
   const fixture = await createTestDatabase();
@@ -57,6 +57,17 @@ test("admin promotions merge sources, filter and paginate rows with stable keys"
     assert.deepEqual(inactive.items.map(row => [row.type, row.id]), [["sale", trip.trip_id]]);
     await patchTripPromotion(db, actors.Admin, trip.trip_id, { fare_sale: null });
     assert.deepEqual((await getTripPromotion(db, actors.Admin, trip.trip_id)).fare_policy, { sale: null, tiers });
+    const window = { starts_at: "2026-12-03T01:00:00Z", ends_at: "2026-12-04T01:00:00Z" };
+    await patchTripPromotion(db, actors.Admin, trip.trip_id, { fare_tier_window: window });
+    const groupAt = async at => (await listPromotions(db, actors.Admin, { type: "group" }, new Date(at))).items[0];
+    const before = await groupAt(now);
+    assert.equal(before.status, "upcoming");
+    assert.equal(before.starts_at, new Date(window.starts_at).toISOString());
+    assert.equal(before.ends_at, new Date(window.ends_at).toISOString());
+    assert.equal((await groupAt(window.starts_at)).status, "active");
+    assert.equal((await groupAt(window.ends_at)).status, "expired");
+    await patchTripPromotion(db, actors.Admin, trip.trip_id, { fare_tiers: [] });
+    assert.equal((await getTripPromotion(db, actors.Admin, trip.trip_id)).fare_policy, undefined);
   } finally {
     await fixture.close();
   }
@@ -89,8 +100,12 @@ test("bulk promotions preserve route prices and other discounts and reject inval
     assert.deepEqual((await read(first.trip_id)).fare_policy, { sale: null, tiers: originalTiers });
     assert.equal(await db.auditLog.count({ where: { action: "TripPromotionChanged" } }), 0);
     const lowerSale = { ...sale, price: "450000" };
-    assert.deepEqual(await applyTripPromotions(db, admin, { ...request, fare_sale: lowerSale }), { applied: 2 });
+    assert.deepEqual(await applyTripPromotions(db, admin, { ...request, fare_sale: lowerSale, name: "Tuần lễ trekking" }), { applied: 2 });
     assert.deepEqual((await read(first.trip_id)).fare_policy, { sale: lowerSale, tiers: originalTiers });
+    const programs = await listPromotions(db, admin, { type: "sale" }, new Date("2030-12-03T00:00:00Z"));
+    assert.equal(programs.pagination.totalItems, 1);
+    assert.equal(programs.items[0].title, "Tuần lễ trekking");
+    assert.equal(programs.items[0].scope, "2 tuyến");
     const fare_tiers = [{ min_seats: 2, percent: 8 }, { min_seats: 5, percent: 12 }];
     await applyTripPromotions(db, admin, { kind: "group", trip_ids: ids, fare_tiers });
     const results = await Promise.all(ids.map(read));
@@ -98,12 +113,14 @@ test("bulk promotions preserve route prices and other discounts and reject inval
     for (const row of results) assert.deepEqual(row.fare_policy, { sale: lowerSale, tiers: fare_tiers });
     assert.equal((await read(outside.trip_id)).fare_policy, undefined);
     const percentSale = { percent: 10, starts_at: sale.starts_at, ends_at: sale.ends_at };
-    await applyTripPromotions(db, admin, { ...request, fare_sale: percentSale });
-    assert.deepEqual((await read(first.trip_id)).fare_policy, { sale: percentSale, tiers: fare_tiers });
-    const percentageOffers = await listPromotions(db, admin, { type: "sale" }, new Date("2030-12-03T00:00:00Z"));
-    assert.deepEqual(new Set(percentageOffers.items.map(row => row.detail)), new Set([
-      "Giảm 10% · 600.000 đ → 540.000 đ", "Giảm 10% · 500.000 đ → 450.000 đ",
-    ]));
+    const fare_tier_window = { starts_at: null, ends_at: sale.ends_at };
+    const groupCampaign = await db.promotionCampaign.findFirstOrThrow({ where: { kind: "group" } });
+    const saleCampaign = await db.promotionCampaign.findFirstOrThrow({ where: { kind: "sale" } });
+    await editPromotionCampaign(db, admin, groupCampaign.campaign_id, { kind: "group", trip_ids: ids, fare_tiers, fare_tier_window });
+    await editPromotionCampaign(db, admin, saleCampaign.campaign_id, { ...request, fare_sale: percentSale });
+    assert.deepEqual((await read(first.trip_id)).fare_policy, { sale: percentSale, tiers: fare_tiers, tier_window: fare_tier_window });
+    const percentageOffers = await listPromotions(db, admin, { type: "sale", status: "active" }, new Date("2030-12-03T00:00:00Z"));
+    assert.deepEqual(percentageOffers.items.map(row => row.detail), ["Giảm 10%"]);
     await db.trip.update({ where: { trip_id: second.trip_id }, data: { is_active: false } });
     await assert.rejects(applyTripPromotions(db, admin, { kind: "group", trip_ids: ids, fare_tiers: originalTiers }), { code: "RESOURCE_CONFLICT" });
     assert.deepEqual((await read(first.trip_id)).fare_policy.tiers, fare_tiers);
@@ -133,4 +150,93 @@ test("route migration lifts unanimous policies and retains ambiguous departure r
     const legacy = await sql.query("SELECT fare_policy FROM departures ORDER BY departure_id");
     assert.deepEqual(legacy.rows.map(row => row.fare_policy), [policy, policy, policy, different, policy, null]);
   } finally { await close(); }
+});
+
+test("promotions list, applied-trip prices, and route overview return voucher limits, pricing, campaigns, and applicable vouchers", async () => {
+  const fixture = await createTestDatabase();
+  const db = fixture.client;
+  try {
+    const adminRow = await db.user.create({
+      data: { email: "promo-overview-admin@example.test", password_hash: "x", full_name: "Admin", phone: "0900000001", role: "Admin" },
+    });
+    const adminActor = { user_id: adminRow.user_id, role: "Admin", auth_version: 0 };
+    const tripFields = { city: "Tây Ninh", location_name: "Đỉnh Bà Đen", length_km: "10", base_price: "500000", description: "D", schedule_content: "S" };
+    const tripA = await db.trip.create({ data: { ...tripFields, name: "Tuyến A", base_price: "500000" } });
+    const tripB = await db.trip.create({ data: { ...tripFields, name: "Tuyến B", base_price: "600000" } });
+
+    const now = new Date();
+    const startsAt = new Date(now.getTime() - 24 * 3600_000).toISOString();
+    const endsAt = new Date(now.getTime() + 14 * 24 * 3600_000).toISOString();
+
+    await applyTripPromotions(db, adminActor, {
+      kind: "sale",
+      name: "Ưu đãi cuối tuần",
+      trip_ids: [tripA.trip_id],
+      fare_sale: { price: "420000", starts_at: startsAt, ends_at: endsAt },
+    });
+    await applyTripPromotions(db, adminActor, {
+      kind: "group",
+      name: "Nhóm bạn đồng hành",
+      trip_ids: [tripA.trip_id],
+      fare_tiers: [{ min_seats: 2, percent: 10 }, { min_seats: 4, percent: 15 }],
+      fare_tier_window: { starts_at: startsAt, ends_at: endsAt },
+    });
+
+    const { getPromotionDetail } = await import("../src/server/services/promotions.ts");
+    const { createManagedVoucher } = await import("../src/server/services/vouchers.ts");
+
+    const globalVoucher = await createManagedVoucher(db, adminActor, {
+      code: "TOANTUYEN26",
+      kind: "fixed",
+      value: "30000",
+      minimum: "0",
+      usage_limit: 2,
+      starts_at: startsAt,
+      ends_at: endsAt,
+      paused: false,
+      trip_ids: [],
+    });
+    const otherTripVoucher = await createManagedVoucher(db, adminActor, {
+      code: "RIENGB26",
+      kind: "percent",
+      value: "15",
+      minimum: "0",
+      usage_limit: 5,
+      starts_at: startsAt,
+      ends_at: endsAt,
+      paused: false,
+      trip_ids: [tripB.trip_id],
+    });
+
+    const voucherPage = await listPromotions(db, adminActor, { type: "voucher" }, now);
+    const toanTuyenRow = voucherPage.items.find(item => item.title === "TOANTUYEN26");
+    assert.ok(toanTuyenRow, `Missing TOANTUYEN26 in ${JSON.stringify(voucherPage.items)}`);
+    assert.ok(toanTuyenRow.detail.includes("Đã dùng 0/2"), `Expected Đã dùng 0/2 in ${toanTuyenRow.detail}`);
+
+    const saleCampaign = await db.promotionCampaign.findFirstOrThrow({ where: { kind: "sale" } });
+    const groupCampaign = await db.promotionCampaign.findFirstOrThrow({ where: { kind: "group" } });
+
+    const saleTripsDetail = await getPromotionDetail(db, adminActor, { source: "campaign", type: "sale", id: saleCampaign.campaign_id, tab: "trips" }, now);
+    assert.equal(saleTripsDetail.tab, "trips");
+    assert.equal(saleTripsDetail.items.items[0].base_price, "500000");
+    assert.equal(saleTripsDetail.items.items[0].sale_price, "420000");
+
+    const groupTripsDetail = await getPromotionDetail(db, adminActor, { source: "campaign", type: "group", id: groupCampaign.campaign_id, tab: "trips" }, now);
+    assert.equal(groupTripsDetail.tab, "trips");
+    assert.equal(groupTripsDetail.items.items[0].base_price, "500000");
+    assert.deepEqual(groupTripsDetail.items.items[0].group_tiers, [{ min_seats: 2, percent: 10 }, { min_seats: 4, percent: 15 }]);
+
+    const voucherTripsDetail = await getPromotionDetail(db, adminActor, { source: "voucher", type: "voucher", id: otherTripVoucher.voucher_id, tab: "trips" }, now);
+    assert.equal(voucherTripsDetail.tab, "trips");
+    assert.equal(voucherTripsDetail.items.items[0].base_price, "600000");
+
+    const overviewA = await getTripPromotion(db, adminActor, tripA.trip_id);
+    assert.equal(overviewA.campaigns?.sale?.name, "Ưu đãi cuối tuần");
+    assert.equal(overviewA.campaigns?.group?.name, "Nhóm bạn đồng hành");
+    assert.deepEqual(overviewA.vouchers?.map(v => v.voucher_id), [globalVoucher.voucher_id]);
+    assert.deepEqual(overviewA.vouchers?.map(v => v.code), ["TOANTUYEN26"]);
+    assert.equal(overviewA.vouchers?.[0]?.usage_limit, 2);
+  } finally {
+    await fixture.close();
+  }
 });

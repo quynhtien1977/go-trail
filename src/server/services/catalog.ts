@@ -12,7 +12,8 @@ import { getAuthRedis } from "@/server/auth/redis";
 import { writeAudit } from "@/server/audit";
 import { AppError } from "@/server/errors";
 import { storeTripCover } from "@/server/trip-cover";
-import { activeSalePrice, readTripFarePolicy } from "./fare-pricing";
+import { activeGroupTiers, activeSalePrice } from "./fare-pricing";
+import { tripCampaignPricing } from "./campaign-pricing";
 import { routeSalePrice } from "@/lib/route-sale-price";
 import type { FarePolicy } from "@/schemas/fare";
 import { bindDb } from "./bind-db";
@@ -64,10 +65,11 @@ async function publicPageWithPrices(tx: Transaction, basePage: Page<TripSummaryD
   pricing: Pick<catalog.TripSummaryRow, "trip_id" | "base_price" | "fare_policy">[], at: Date): Promise<Page<TripSummaryDto>> {
   const basePrices = new Map<number, string>();
   const activeSales = new Map<number, { policy: FarePolicy; price: string; base: string }>();
+  const campaignPricing = await tripCampaignPricing(tx, pricing, at);
   for (const trip of pricing) {
     const base = trip.base_price.toFixed(0);
     basePrices.set(trip.trip_id, base);
-    const policy = readTripFarePolicy(trip.fare_policy, base);
+    const policy = campaignPricing.get(trip.trip_id)?.policy ?? null;
     const price = activeSalePrice(base, policy, at);
     if (policy && price !== base) activeSales.set(trip.trip_id, { policy, price, base });
   }
@@ -182,7 +184,8 @@ export async function listPublicDepartures(db: Database, tripId: number, input: 
         supplies.set(departure_id, items);
       }
     }
-    const policy = readTripFarePolicy(trip.fare_policy, trip.base_price.toFixed(0));
+    const policy = (await tripCampaignPricing(tx, [trip], now)).get(tripId)?.policy ?? null;
+    const tiers = activeGroupTiers(policy, now);
     const items: DepartureDto[] = result.items.map(({ price_override, vehicles, ...row }) => {
       const regular = (price_override ?? trip.base_price).toFixed(0);
       const price = activeSalePrice(regular, policy, now);
@@ -193,7 +196,8 @@ export async function listPublicDepartures(db: Database, tripId: number, input: 
       price, ...(price === regular ? {} : { original_price: regular }),
       ...(sale && scheduledPrice && Date.parse(sale.ends_at) > +now
         ? { sale: { price: scheduledPrice, starts_at: sale.starts_at, ends_at: sale.ends_at } } : {}),
-      ...(policy?.tiers.length ? { group_tiers: policy.tiers } : {}),
+      ...(tiers.length > 0 ? { group_tiers: tiers } : {}),
+      ...(policy?.tier_window && { group_offer: { ...policy.tier_window, tiers: policy.tiers } }),
       equipment: {
         vehicles: vehicles.map(({ vehicle }) => ({ ...vehicle, image_url: fleetPhoto.safeParse(vehicle.image_url).data ?? null })),
         supplies: supplies.get(row.departure_id) ?? [],

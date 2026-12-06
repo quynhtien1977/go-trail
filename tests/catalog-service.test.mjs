@@ -265,6 +265,14 @@ test("the public catalog applies route promotions to the eligible regular fare o
   const percentRows = (await listPublicDepartures(db, trip.trip_id, {}, now)).items;
   assert.deepEqual(percentRows.map(row => [row.original_price, row.price, row.sale?.price]),
     [["400000", "360000", "360000"], ["600000", "540000", "540000"]]);
+  const window = { starts_at: new Date(+now + 60_000).toISOString(), ends_at: new Date(+now + 120_000).toISOString() };
+  await db.trip.update({ where: { trip_id: trip.trip_id }, data: { fare_policy: { sale: null, tiers, tier_window: window } } });
+  const groupAt = async at => (await listPublicDepartures(db, trip.trip_id, {}, new Date(at))).items[0];
+  const upcoming = await groupAt(now);
+  assert.equal(upcoming.group_tiers, undefined);
+  assert.deepEqual(upcoming.group_offer, { ...window, tiers });
+  assert.deepEqual((await groupAt(window.starts_at)).group_tiers, tiers);
+  assert.equal((await groupAt(window.ends_at)).group_tiers, undefined);
 });
 
 test("a cached catalog page uses current prices at the offer boundaries and after an Admin edit", async () => {

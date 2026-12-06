@@ -3,7 +3,7 @@ import type { MaintenanceDto, SeatDto, VehicleDto, VehicleSummaryDto, vehicleSta
 import type { StaffDto, staffStatuses, staffTypes } from "@/schemas/staff";
 import type { DepartureOptionDto, ManagedDepartureDto, departureStatuses } from "@/schemas/departure";
 import type { AssignmentDto } from "@/schemas/assignment";
-import type { BulkTripPromotionInput, TripPromotionDto, TripPromotionPatch } from "@/schemas/promotions";
+import type { BulkTripPromotionInput, PromotionDetail, PromotionDetailQuery, TripPromotionDto, TripPromotionPatch } from "@/schemas/promotions";
 import type {
   CreateSupplyItemInput, DepartureSupplySummaryDto, MovementInput, SupplyCategory,
   SupplyExportInput, SupplyImportResult, SupplyImportRow, SupplyItemDto, SupplyItemPage, SupplyTransactionDto, UpdateSupplyItemInput,
@@ -160,6 +160,8 @@ export const supplyApi = {
 
 export const farePromotionApi = {
   apply: (input: BulkTripPromotionInput) => post<{ applied: number }>("/api/admin/promotions/trips", input),
+  detail: (query: Omit<PromotionDetailQuery, "page"> & { page?: number }) => get<PromotionDetail>("/api/admin/promotions/detail", query),
+  editCampaign: (id: number, input: BulkTripPromotionInput) => patch<{ applied: number }>(`/api/admin/promotions/campaigns/${id}`, input),
   read: (tripId: number) => get<TripPromotionDto>(`/api/admin/promotions/trips/${tripId}`),
   update: (tripId: number, input: TripPromotionPatch) => patch<TripPromotionDto>(`/api/admin/promotions/trips/${tripId}`, input),
 };

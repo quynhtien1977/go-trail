@@ -267,6 +267,7 @@ model Trip {
 
   media            TripMedia[]
   voucher_scopes   VoucherTrip[]
+  promotion_campaigns PromotionCampaignTrip[]
 
   @@map("trips")
 }
@@ -437,6 +438,7 @@ model Invoice {
   seats        DepartureSeat[]
   payments     Payment[]
   refunds      Refund[]
+  promotion_campaigns InvoicePromotionCampaign[]
 
   @@unique([customer_id, idempotency_key])
   @@index([responsible_user_id])
@@ -521,6 +523,40 @@ model VoucherTrip {
   @@map("voucher_trips")
 }
 
+model PromotionCampaign {
+  campaign_id Int                        @id @default(autoincrement())
+  name        String                     @db.VarChar(160)
+  kind        String                     @db.VarChar(5)
+  policy      Json
+  trips       PromotionCampaignTrip[]
+  invoices    InvoicePromotionCampaign[]
+
+  @@unique([campaign_id, kind])
+  @@map("promotion_campaigns")
+}
+
+model PromotionCampaignTrip {
+  trip_id     Int
+  campaign_id Int
+  trip        Trip              @relation(fields: [trip_id], references: [trip_id], onDelete: Restrict)
+  campaign    PromotionCampaign @relation(fields: [campaign_id], references: [campaign_id], onDelete: Restrict)
+
+  @@id([trip_id, campaign_id])
+  @@index([campaign_id])
+  @@map("promotion_campaign_trips")
+}
+
+model InvoicePromotionCampaign {
+  invoice_id  Int
+  campaign_id Int
+  invoice     Invoice           @relation(fields: [invoice_id], references: [invoice_id], onDelete: Restrict)
+  campaign    PromotionCampaign @relation(fields: [campaign_id], references: [campaign_id], onDelete: Restrict)
+
+  @@id([invoice_id, campaign_id])
+  @@index([campaign_id, invoice_id])
+  @@map("invoice_promotion_campaigns")
+}
+
 model RefundPolicyRule {
   rule_id                Int @id @default(autoincrement())
   hours_before_departure Int @unique
@@ -586,7 +622,7 @@ model SupplyItem {
   unit_price   Decimal?            @db.Decimal(14, 0)
   image_url    String?
   is_active    Boolean             @default(true)
-  deleted_at DateTime? @db.Timestamptz(6)
+  deleted_at   DateTime?           @db.Timestamptz(6)
   created_at   DateTime            @default(now()) @db.Timestamptz(6)
   low_stock_threshold Int?
   transactions SupplyTransaction[]
@@ -626,7 +662,7 @@ model Supplier {
   name        String         @unique
   website_url String?
   is_active   Boolean        @default(true)
-  deleted_at DateTime? @db.Timestamptz(6)
+  deleted_at  DateTime?      @db.Timestamptz(6)
   created_at  DateTime       @default(now()) @db.Timestamptz(6)
   receipts    StockReceipt[]
 
@@ -651,8 +687,8 @@ model StockReceipt {
   author_id        Int
   reviewer_id      Int?
   review_note      String?
-  deleted_at DateTime? @db.Timestamptz(6)
   created_at       DateTime           @default(now()) @db.Timestamptz(6)
+  deleted_at       DateTime?          @db.Timestamptz(6)
   posted_at        DateTime?          @db.Timestamptz(6)
   simulated_paid_at DateTime?         @db.Timestamptz(6)
   author           User               @relation("StockReceiptAuthor", fields: [author_id], references: [user_id], onDelete: Restrict)
