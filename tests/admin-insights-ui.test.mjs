@@ -5,7 +5,7 @@ import {
   FINANCE_STOCK_RECEIPT_DEFS, FINANCE_TICKET_DEFS, FINANCE_TOP_OPTIONS, SETTING_FIELDS, VEHICLE_STATUS_LABELS,
   auditClient, auditObjectLabel, auditSearchParams, barHeightPercent, buildAnnualDonutSlices, buildChartScale,
   changedSettings, dailySeries, describeAuditChange, describeSettingFailure, financeWindowLabel, formatMillions,
-  formatMoney, formatStatisticsTripName, formatVndCompact, growth, isUnauthorizedError,
+  formatMoney, formatStatisticsTripName, formatVndAxisTick, formatVndCompact, growth, isUnauthorizedError,
   isUnauthorizedLoad, minimumLeaders, nextFinanceLimit, normalizeActivityCounts, normalizePaymentActivity,
   parseAuditUserId, parseVnd, percent, periodRange, previousRange, ratioPercent, routeBreakdown, settingValuesFrom,
   settingsClient, shortenChartLabel, sumVnd, validRecordId, validateSetting, validateSettings, vietnamDate,
@@ -106,9 +106,10 @@ test("settings use the server ranges and send only a normalized value", async ()
 
 test("audit labels cover the server allowlist and changes render from the event", () => {
   assert.deepEqual([...AUDIT_ACTIONS].sort(), [
-    "AccountStatusChanged", "DepartureOwnerChanged", "DeparturePriceChanged", "DepartureStatusChanged", "FarePolicyChanged", "InternalAccountCreated", "InternalAccountDeleted",
+    "AccountStatusChanged", "CustomerAccountDeleted", "DepartureOwnerChanged", "DeparturePriceChanged", "DepartureStatusChanged", "FarePolicyChanged", "InternalAccountCreated", "InternalAccountDeleted",
     "InternalAccountUpdated", "LeaderAccountCreated", "MoneyRecorded", "RoleChanged",
-    "SettingChanged", "StockReceiptChanged", "SupplierCreated", "SupplyIssued", "SupplyItemCreated", "SupplyItemUpdated", "SupplyReceived", "SupplyReturned",
+    "SettingChanged", "StockReceiptChanged", "SupplierCreated", "SupplierDeleted", "SupplierRestored", "SupplyIssued",
+    "SupplyItemCreated", "SupplyItemDeleted", "SupplyItemRestored", "SupplyItemUpdated", "SupplyReceived", "SupplyReturned",
     "TripAvailabilityChanged", "TripCreated", "TripPriceChanged", "TripPromotionChanged", "VehicleStatusChanged", "VoucherChanged",
   ]);
   assert.equal(describeAuditChange({ action: "RoleChanged", event: { action: "RoleChanged", from: "Customer", to: "RouteMgr" } }).summary,
@@ -121,6 +122,7 @@ test("audit labels cover the server allowlist and changes render from the event"
   }).summary, /tự động: tới hạn chốt bán/);
   assert.equal(describeAuditChange({ action: "MoneyRecorded", event: { action: "MoneyRecorded", amount: "3180000" } }).before, undefined);
   assert.equal(describeAuditChange({ action: "StockReceiptChanged", event: { change: "posted" } }).summary, "Duyệt nhập kho");
+  assert.equal(describeAuditChange({ action: "StockReceiptChanged", event: { change: "deleted" } }).summary, "Xóa phiếu nháp");
   assert.equal(describeAuditChange({ action: "RoleChanged", event: null }).summary, "Không đọc được chi tiết");
   assert.equal(auditObjectLabel({ table_name: "system_settings", record_id: "LEADER_RATIO" }), "Số khách cho mỗi Leader");
   assert.equal(auditObjectLabel({ table_name: "users", record_id: "42" }), "Tài khoản #42");
@@ -280,11 +282,20 @@ test("finance chart formatters, scale ticks, label shortening, and activity norm
   assert.equal(barHeightPercent("0", emptyScale.max), 0);
 
   const scale = buildChartScale(["333331982", "500000"]);
-  assert.equal(scale.max, BigInt("333331982"));
-  assert.equal(scale.ticks.length, 3);
-  assert.equal(scale.ticks[2].bottomPercent, 100);
-  assert.equal(barHeightPercent("500000", scale.max), 2);
-  assert.equal(barHeightPercent("333331982", scale.max), 100);
+  assert.equal(scale.max, BigInt("400000000"));
+  assert.deepEqual(scale.ticks.map(tick => tick.bottomPercent), [0, 25, 50, 75, 100]);
+  assert.equal(barHeightPercent("500000", scale.max), 0.1);
+  assert.equal(barHeightPercent("333331982", scale.max), 83.3);
+
+  const quarterScale = buildChartScale(["553600000", "406300000", "452900000", "370300000"]);
+  assert.deepEqual(quarterScale.ticks.map(tick => formatVndAxisTick(tick.value)),
+    ["0 ₫", "100 tr", "200 tr", "300 tr", "400 tr", "500 tr", "600 tr"]);
+  assert.equal(formatVndAxisTick(BigInt("1250000000")), "1,25 tỷ");
+  assert.equal(formatVndAxisTick(BigInt("2000000000000000")), "2 triệu tỷ");
+  const largeScale = buildChartScale(["9007199254740993"]);
+  assert.equal(largeScale.max, BigInt("10000000000000000"));
+  assert.equal(largeScale.ticks[1].value, BigInt("2000000000000000"));
+  assert.deepEqual(buildChartScale(["1"]).ticks.map(tick => tick.value), [BigInt(0), BigInt(1)]);
 
   assert.equal(financeWindowLabel({ year: null, period: "year", columns: [] }), "Ba năm gần nhất");
   assert.equal(financeWindowLabel({ year: 2026, period: "year", columns: [] }), "Cả năm 2026");

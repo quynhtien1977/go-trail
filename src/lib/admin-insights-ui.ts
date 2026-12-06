@@ -89,6 +89,7 @@ export type StaffDashboard = {
 };
 
 const ZERO = BigInt(0);
+const ONE = BigInt(1);
 const TWO = BigInt(2);
 const TEN = BigInt(10);
 const THOUSAND = BigInt(1000);
@@ -192,7 +193,7 @@ function formatScaledUnit(abs: bigint, halfStep: bigint, step: bigint, unit: str
   return `${sign}${numberText} ${unit}`;
 }
 
-// Adaptive Y-axis label in VND across ₫ / nghìn / tr / tỷ scales without losing BigInt accuracy.
+// Compact readout for an individual bar. Axis ticks use exact labels.
 export function formatVndCompact(value: number | string | bigint): string {
   const amount = parseVnd(value);
   if (amount === ZERO) return "0 ₫";
@@ -202,6 +203,22 @@ export function formatVndCompact(value: number | string | bigint): string {
   if (abs < MILLION_VND) return formatScaledUnit(abs, FIFTY, HUNDRED, "nghìn", sign);
   if (abs < BILLION_VND) return formatScaledUnit(abs, FIFTY_K, HUNDRED_K, "tr", sign);
   return formatScaledUnit(abs, FIFTY_M, HUNDRED_M, "tỷ", sign);
+}
+
+const chartUnits = [
+  { divisor: BigInt("1000000000000000"), label: "triệu tỷ" },
+  { divisor: BigInt("1000000000000"), label: "nghìn tỷ" },
+  { divisor: BILLION_VND, label: "tỷ" },
+  { divisor: MILLION_VND, label: "tr" },
+  { divisor: THOUSAND_VND, label: "nghìn" },
+] as const;
+
+export function formatVndAxisTick(value: bigint): string {
+  const unit = chartUnits.find(({ divisor }) => value >= divisor);
+  if (!unit) return formatVndCompact(value);
+  const whole = (value / unit.divisor).toLocaleString("vi-VN");
+  const fraction = (value % unit.divisor).toString().padStart(unit.divisor.toString().length - 1, "0").replace(/0+$/, "");
+  return `${whole}${fraction ? `,${fraction}` : ""} ${unit.label}`;
 }
 
 export function formatStatisticsTripName(name: string): string {
@@ -225,32 +242,31 @@ export function shortenChartLabel(label: string, maxLength = 16): string {
 export type ChartTick = { key: string; value: bigint; bottomPercent: number };
 
 export function buildChartScale(values: readonly (string | number | bigint)[]): { max: bigint; ticks: ChartTick[] } {
-  const max = values.reduce<bigint>((largest, item) => {
+  const highest = values.reduce<bigint>((largest, item) => {
     const current = parseVnd(item);
     return current > largest ? current : largest;
   }, ZERO);
-  if (max <= ZERO) return { max: ZERO, ticks: [{ key: "zero", value: ZERO, bottomPercent: 0 }] };
-  if (max === BigInt(1)) {
-    return {
-      max,
-      ticks: [{ key: "zero", value: ZERO, bottomPercent: 0 }, { key: "max", value: max, bottomPercent: 100 }],
-    };
-  }
-  const half = max / TWO;
-  return {
-    max,
-    ticks: [
-      { key: "zero", value: ZERO, bottomPercent: 0 },
-      { key: "half", value: half, bottomPercent: ratioPercent(half, max) },
-      { key: "max", value: max, bottomPercent: 100 },
-    ],
-  };
+  if (highest === ZERO) return { max: ZERO, ticks: [{ key: "0", value: ZERO, bottomPercent: 0 }] };
+
+  // Use a round step with at most six equal intervals, rounded up to whole VND.
+  const maxIntervals = BigInt(6);
+  const minimumStep = (highest + maxIntervals - ONE) / maxIntervals;
+  const magnitude = TEN ** BigInt(minimumStep.toString().length - 1);
+  const five = magnitude * BigInt(5);
+  const step = [magnitude, magnitude * TWO, five / TWO, five].find(value => value >= minimumStep) ?? magnitude * TEN;
+  const intervals = (highest + step - ONE) / step;
+  const max = intervals * step;
+  const ticks = Array.from({ length: Number(intervals) + 1 }, (_, index) => {
+    const value = BigInt(index) * step;
+    return { key: value.toString(), value, bottomPercent: index * 100 / Number(intervals) };
+  });
+  return { max, ticks };
 }
 
 export function barHeightPercent(value: string | number | bigint, max: bigint): number {
   const amount = parseVnd(value);
   if (amount <= ZERO || max <= ZERO) return 0;
-  return Math.max(ratioPercent(amount, max), 2);
+  return Math.max(ratioPercent(amount, max), 0.1);
 }
 
 export function financeWindowLabel(report: Pick<FinanceReport, "year" | "period" | "columns">): string {
@@ -513,7 +529,8 @@ export const AUDIT_ACTION_LABELS = {
   AccountStatusChanged: "Khóa / mở khóa tài khoản",
   InternalAccountCreated: "Tạo tài khoản nội bộ",
   InternalAccountUpdated: "Sửa thông tin tài khoản nội bộ",
-  InternalAccountDeleted: "Xóa mềm tài khoản nội bộ",
+  InternalAccountDeleted: "Xóa tài khoản nội bộ",
+  CustomerAccountDeleted: "Xóa tài khoản khách hàng",
   LeaderAccountCreated: "Tạo tài khoản Leader",
   DepartureStatusChanged: "Đổi trạng thái chuyến",
   DepartureOwnerChanged: "Đổi người phụ trách chuyến",
@@ -529,7 +546,11 @@ export const AUDIT_ACTION_LABELS = {
   StockReceiptChanged: "Cập nhật phiếu nhập kho",
   SupplyItemCreated: "Tạo vật tư",
   SupplierCreated: "Tạo nhà cung cấp",
+  SupplierDeleted: "Xóa nhà cung cấp",
+  SupplierRestored: "Đưa lại nhà cung cấp vào danh sách",
   SupplyItemUpdated: "Sửa vật tư",
+  SupplyItemDeleted: "Xóa vật tư",
+  SupplyItemRestored: "Đưa lại vật tư vào danh mục",
   SupplyReceived: "Nhập kho vật tư",
   SupplyIssued: "Cấp vật tư cho chuyến",
   SupplyReturned: "Hoàn nhập vật tư",
@@ -591,6 +612,8 @@ export function describeAuditChange(item: Pick<AuditItem, "action" | "event">): 
     case "InternalAccountCreated":
     case "InternalAccountDeleted":
       return { summary: `${auditActionLabel(item.action)} · ${label(ROLE_LABELS, event.role)}` };
+    case "CustomerAccountDeleted":
+      return { summary: auditActionLabel(item.action) };
     case "InternalAccountUpdated": {
       const fields = { email: "Email", full_name: "Họ và tên", phone: "Số điện thoại" };
       const updated = Array.isArray(event.fields) ? event.fields.map((field) => fields[field as keyof typeof fields]).filter(Boolean) : [];
@@ -619,7 +642,7 @@ export function describeAuditChange(item: Pick<AuditItem, "action" | "event">): 
       return { after: formatVnd(asString(event.amount)), summary: formatVnd(asString(event.amount)) };
     case "StockReceiptChanged":
       return { summary: label({ created: "Lập phiếu", edited: "Sửa phiếu", submitted: "Gửi duyệt",
-        returned: "Trả về bổ sung", posted: "Duyệt nhập kho" }, event.change) };
+        returned: "Trả về bổ sung", posted: "Duyệt nhập kho", deleted: "Xóa phiếu nháp" }, event.change) };
     case "SupplyReceived":
       return { after: `+${formatCount(Number(event.quantity ?? 0))}`, summary: `+${formatCount(Number(event.quantity ?? 0))} · Vật tư #${asString(event.item_id)}` };
     case "SupplyIssued":

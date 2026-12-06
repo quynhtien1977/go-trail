@@ -4,7 +4,7 @@ import { Pagination } from "@/components/ui/pagination";
 
 import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
 
-import { filterGridClass } from "@/components/ui/filter-toolbar";
+import { FilterBar, FilterSelect } from "@/components/ui/filter-actions";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { CalendarDays, CheckCircle2, Circle, Plus } from "lucide-react";
 import type { Role } from "@/schemas/auth";
@@ -80,6 +80,7 @@ function TripDepartures({ actorRole, canAssign }: { actorRole: Role; canAssign: 
   const trips = useResource("staff-trips:all", fetchAllStaffTrips);
   const [tripId, setTripId] = useState<string>("");
   const [status, setStatus] = useState<"" | DepartureStatus>("");
+  const [draft, setDraft] = useState({ tripId, status });
   const [page, setPage] = useState(1);
   const [form, setForm] = useState<{ mode: "create"; initialTripId: number } | { mode: "edit"; departure: ManagedDepartureDto } | null>(null);
   const [detailId, setDetailId] = useState<number | null>(null);
@@ -121,12 +122,14 @@ function TripDepartures({ actorRole, canAssign }: { actorRole: Role; canAssign: 
         <Notice notice={{ type: "error", text: "Không tải được danh sách tuyến để lọc.", hint: trips.error }} onClose={() => trips.reload()} />
       )}
 
-      <div className={filterGridClass}>
-        <SelectField
+      <FilterBar label="Lọc chuyến khởi hành"
+        onApply={() => { setTripId(draft.tripId); setStatus(draft.status); setPage(1); }}
+        onReset={() => { setDraft({ tripId: "", status: "" }); setTripId(""); setStatus(""); setPage(1); }}>
+        <FilterSelect
           id="departure-trip"
           label="Tuyến"
-          value={tripId}
-          onChange={(value) => { setTripId(value); setPage(1); }}
+          value={draft.tripId}
+          onChange={event => setDraft({ ...draft, tripId: event.target.value })}
           disabled={trips.loading && tripList.length === 0}
           options={[
             { value: "", label: "Tất cả tuyến" },
@@ -136,14 +139,14 @@ function TripDepartures({ actorRole, canAssign }: { actorRole: Role; canAssign: 
             })),
           ]}
         />
-        <SelectField
+        <FilterSelect
           id="departure-status-filter"
           label="Trạng thái"
-          value={status}
-          onChange={(value) => { setStatus(value as "" | DepartureStatus); setPage(1); }}
+          value={draft.status}
+          onChange={event => setDraft({ ...draft, status: event.target.value as "" | DepartureStatus })}
           options={departureStatusOptions}
         />
-      </div>
+      </FilterBar>
 
       <ResourceView
         resource={departures}
@@ -196,6 +199,7 @@ function TripDepartures({ actorRole, canAssign }: { actorRole: Role; canAssign: 
                             <button
                               type="button"
                               data-record
+                              aria-current={detailId === departure.departure_id ? "true" : undefined}
                               onClick={() => setDetailId(departure.departure_id)}
                               className="font-mono font-bold text-[#2458A6] underline-offset-4 hover:text-[#1A4280] hover:underline"
                             >
@@ -264,6 +268,7 @@ function TripDepartures({ actorRole, canAssign }: { actorRole: Role; canAssign: 
             setNotice({ type: "success", text: created ? `Đã tạo chuyến nháp #${departure.departure_id}.` : `Đã cập nhật chuyến #${departure.departure_id}.` });
             if (created) {
               setStatus("Draft");
+              setDraft({ tripId, status: "Draft" });
               setPage(1);
               setDetailId(departure.departure_id);
             }
@@ -584,6 +589,7 @@ function DepartureFormDrawer({ initialTripId, activeTrips, actorRole, departure,
 // ---------------------------------------------------------------------------
 function DepartureLookup() {
   const [status, setStatus] = useState<"" | DepartureStatus>("");
+  const [draftStatus, setDraftStatus] = useState(status);
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<DepartureOptionDto | null>(null);
   const departureColumns = useMasterColumnWidths({ departure: 105, start: 155 });
@@ -637,22 +643,25 @@ function DepartureLookup() {
   ) : null;
 
   return (
-    <MasterDetailSplit detail={detailPane} onClose={() => closeDeparture()}>
-      <Panel className="space-y-4">
+    <MasterDetailSplit detail={detailPane} onClose={() => closeDeparture()} toolbar={<>
         <SectionHeader
           title="Danh sách chuyến cần phân công"
           description="Chọn một chuyến từ bảng bên dưới để gán xe, tài xế, phụ xe và Leader."
           actions={<RefreshButton onClick={departures.reload} loading={departures.loading} label="Làm mới danh sách chuyến" />}
         />
-        <div className={filterGridClass}>
-          <SelectField
+        <FilterBar label="Lọc chuyến cần phân công"
+          onApply={() => { setStatus(draftStatus); setPage(1); closeDeparture(false); }}
+          onReset={() => { setDraftStatus(""); setStatus(""); setPage(1); closeDeparture(false); }}>
+          <FilterSelect
             id="lookup-departure-status"
             label="Trạng thái"
-            value={status}
-            onChange={(value) => { setStatus(value as "" | DepartureStatus); setPage(1); closeDeparture(false); }}
+            value={draftStatus}
+            onChange={event => setDraftStatus(event.target.value as "" | DepartureStatus)}
             options={departureStatusOptions}
           />
-        </div>
+        </FilterBar>
+      </>}>
+      <Panel className="space-y-4">
         <ResourceView
           resource={departures}
           loadingLabel="Đang tải danh sách chuyến..."
