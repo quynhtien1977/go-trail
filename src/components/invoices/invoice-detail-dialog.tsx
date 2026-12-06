@@ -1,10 +1,10 @@
 "use client";
 
 import { Printer } from "lucide-react";
-import { FareLines } from "@/components/booking/fare-lines";
-import { DetailPaneShell } from "@/components/ui/master-detail-split";
+import { alignedColumnHeaderClass, alignedPaneHeaderClass, DetailPaneShell } from "@/components/ui/master-detail-split";
 import { useEffect, useId, useRef } from "react";
 import { formatVnd } from "@/lib/catalog-client";
+import { cn } from "@/lib/utils";
 import { formatVietnamTimestamp } from "@/lib/vietnam-time";
 import {
   describeInvoicePaymentAndCheckIn,
@@ -127,13 +127,22 @@ export function InvoiceDetailPanel({
   useEffect(() => {
     heading.current?.focus({ preventScroll: window.matchMedia("(min-width: 80rem)").matches });
   }, []);
+  const ticketCount = invoice && !loading && !error ? invoice.ticketCount ?? invoice.tickets.length : null;
 
   return (
     <DetailPaneShell
       headingId={headingId}
       headingRef={heading}
+      headerClassName={alignedPaneHeaderClass}
       title={`Hóa đơn #${invoiceId}`}
-      subtitle={invoice?.paymentCode ? <p className="wrap-anywhere font-mono">{invoice.paymentCode}</p> : undefined}
+      subtitle={
+        (invoice?.paymentCode || ticketCount !== null) && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {invoice?.paymentCode && <span className="wrap-anywhere font-mono">{invoice.paymentCode}</span>}
+            {ticketCount !== null && <span className="font-semibold tabular-nums text-[#1A4280]">{ticketCount} vé</span>}
+          </div>
+        )
+      }
       onClose={onClose}
       actions={
         invoice && !loading && !error ? (
@@ -146,38 +155,40 @@ export function InvoiceDetailPanel({
           </button>
         ) : undefined
       }
-    >
-      <section aria-label="Chi tiết vé">
-        <div className="mb-3 flex items-baseline justify-between gap-2">
-          <h3 className="text-base font-bold text-[#263449]">Danh sách vé</h3>
-          {invoice && !loading && !error && (
-            <p className="rounded-[5px] bg-[#E8EEF8] px-2.5 py-0.5 text-xs font-semibold tabular-nums text-[#2458A6]">
-              {invoice.ticketCount ?? invoice.tickets.length} vé
+      leadingContent={
+        <section aria-label="Chi tiết vé" className="px-3 pt-4 sm:px-4 xl:px-0 xl:pt-0 print:px-0">
+          <h3 className="mb-3 text-base font-bold text-[#263449] xl:sr-only">Danh sách vé</h3>
+          {loading ? (
+            <p role="status" className="rounded-[8px] border border-[#D8E2EF] bg-[#F3F6FB] p-4 text-sm text-[#3D4E66] xl:m-4">
+              Đang tải danh sách vé và điểm đón…
             </p>
+          ) : error || !invoice ? (
+            <div role="alert" className="space-y-2 rounded-[8px] border border-[#D8E2EF] bg-white p-4 text-sm xl:m-4">
+              <p className="font-semibold text-[#C62828]">{error ?? "Không thể tải chi tiết hóa đơn lúc này."}</p>
+              <button type="button" onClick={onRetry} className={`font-semibold text-[#2458A6] underline ${focusBlue}`}>
+                Thử tải lại
+              </button>
+            </div>
+          ) : (
+            <div className="@container overflow-hidden rounded-[8px] border border-[#D8E2EF] bg-white xl:rounded-none xl:border-x-0 xl:border-t-0">
+              {invoice.tickets.length ? (
+                <InvoiceTickets
+                  tickets={invoice.tickets}
+                  invoiceStatus={invoice.status}
+                  originalUnitPrice={invoice.fareBreakdown?.original_unit_price}
+                  hasRouteDiscount={Boolean(
+                    invoice.fareBreakdown && invoice.fareBreakdown.departure_discount !== "0",
+                  )}
+                />
+              ) : (
+                <p className="bg-[#F3F6FB] px-3 py-4 text-sm text-[#3D4E66] sm:px-4">Hóa đơn này chưa có vé.</p>
+              )}
+              <InvoicePaymentLedger invoice={invoice} />
+            </div>
           )}
-        </div>
-        {loading ? (
-          <p role="status" className="rounded-[8px] border border-[#D8E2EF] bg-[#F3F6FB] p-4 text-sm text-[#3D4E66]">
-            Đang tải danh sách vé và điểm đón…
-          </p>
-        ) : error || !invoice ? (
-          <div role="alert" className="space-y-2 rounded-[8px] border border-[#D8E2EF] bg-white p-4 text-sm">
-            <p className="font-semibold text-[#C62828]">{error ?? "Không thể tải chi tiết hóa đơn lúc này."}</p>
-            <button type="button" onClick={onRetry} className={`font-semibold text-[#2458A6] underline ${focusBlue}`}>
-              Thử tải lại
-            </button>
-          </div>
-        ) : invoice.tickets.length ? (
-          <>
-            <InvoiceTickets tickets={invoice.tickets} invoiceStatus={invoice.status} />
-            {invoice.fareBreakdown && (invoice.fareBreakdown.group_discount !== "0" || invoice.fareBreakdown.voucher_discount !== "0") && (
-              <p className="mt-2 text-xs text-[#3D4E66]">Giảm nhóm và voucher được tính trên cả hóa đơn.</p>
-            )}
-          </>
-        ) : (
-          <p className="rounded-[8px] border border-[#D8E2EF] bg-[#F3F6FB] p-4 text-sm text-[#3D4E66]">Hóa đơn này chưa có vé.</p>
-        )}
-      </section>
+        </section>
+      }
+    >
       {invoice && !loading && !error && (
         <InvoiceSummary invoice={invoice} onSelectCustomer={onSelectCustomer} onSelectDeparture={onSelectDeparture} />
       )}
@@ -199,70 +210,192 @@ function TicketPickup({ ticket }: { ticket: InvoiceTicket }) {
   );
 }
 
+function parseBigIntSafe(value?: string | null): bigint | null {
+  if (!value || !/^(0|[1-9]\d{0,15})$/.test(value)) return null;
+  return BigInt(value);
+}
+
 function InvoiceTickets({
   tickets,
   invoiceStatus,
+  originalUnitPrice,
+  hasRouteDiscount = false,
 }: {
   tickets: InvoiceTicket[];
   invoiceStatus: ManagedInvoiceStatus;
+  originalUnitPrice?: string | null;
+  hasRouteDiscount?: boolean;
 }) {
+  const parsedOriginal = hasRouteDiscount ? parseBigIntSafe(originalUnitPrice) : null;
+
   return (
-    <div className="@container rounded-[8px] border border-[#D8E2EF]">
-      <table role="table" aria-label="Vé trong hóa đơn" className="block w-full table-fixed border-separate border-spacing-0 text-left text-sm @sm:table">
-        <thead role="rowgroup" className="sr-only @sm:not-sr-only @sm:table-header-group">
-          <tr role="row" className="bg-[#1A4280] text-xs font-semibold text-white [&>th]:border-b [&>th]:border-[#163669] [&>th]:px-2 [&>th]:py-2.5 2xl:[&>th]:px-2.5">
-            <th role="columnheader" scope="col" className="w-[25%] rounded-tl-[7px]">Ghế · Hành khách</th>
-            <th role="columnheader" scope="col" className="w-[29%]">Điểm đón</th>
-            <th role="columnheader" scope="col" className="w-[20%] text-right">Giá ghế theo chuyến</th>
-            <th role="columnheader" scope="col" className="rounded-tr-[7px]">Vé và lên xe</th>
-          </tr>
-        </thead>
-        <tbody role="rowgroup" className="block @sm:table-row-group">
-          {tickets.map(ticket => {
-            const checkInApplicable = invoiceStatus === "Paid" && ticket.status === "Valid";
-            return (
-              <tr
-                key={ticket.detailId}
-                role="row"
-                className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-2 bg-white px-2.5 py-3 even:bg-[#F7FAFE] not-last:border-b not-last:border-[#E8EEF8] @sm:table-row @sm:[&>td]:px-2 @sm:[&>td]:py-2.5 2xl:@sm:[&>td]:px-2.5 @sm:not-last:[&>td]:border-b @sm:not-last:[&>td]:border-[#E8EEF8] print:break-inside-avoid"
-              >
-                <td role="cell" className="min-w-0 wrap-anywhere align-top">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 @sm:flex-col @sm:items-start">
-                    <span className="rounded bg-[#E8EEF8] px-1.5 py-0.5 font-mono text-xs font-semibold text-[#2458A6]">
-                      <span className="sr-only">Ghế </span>{ticket.seatName}
-                    </span>
-                    <span className="font-semibold text-[#263449]">{ticket.passengerName}</span>
-                  </div>
-                </td>
-                <td role="cell" className="col-span-2 row-start-2 min-w-0 align-top">
-                  <span className="text-xs font-medium text-[#3D4E66] @sm:sr-only">Điểm đón</span>
-                  <TicketPickup ticket={ticket} />
-                </td>
-                <td role="cell" className="col-start-2 row-start-1 text-right align-top text-[#263449]">
-                  {ticket.unitPrice != null ? (
-                    <p className="whitespace-nowrap text-sm font-semibold tabular-nums">
-                      <span className="sr-only">Giá ghế theo chuyến </span>{formatVnd(ticket.unitPrice)}
+    <table role="table" aria-label="Vé trong hóa đơn" className="block w-full table-fixed border-separate border-spacing-0 text-left text-sm @sm:table">
+      <thead role="rowgroup" className="sr-only @sm:not-sr-only @sm:table-header-group">
+        <tr role="row" className={cn("bg-[#1A4280] text-xs font-semibold text-white [&>th]:border-b [&>th]:border-[#163669] [&>th]:py-2.5", alignedColumnHeaderClass)}>
+          <th role="columnheader" scope="col" className="w-[23%] rounded-tl-[7px] pl-3 pr-2 sm:pl-4 xl:rounded-none">Ghế · Hành khách</th>
+          <th role="columnheader" scope="col" className="w-[33%] px-2.5">Điểm đón</th>
+          <th role="columnheader" scope="col" className="w-[23%] px-2.5">Vé và lên xe</th>
+          <th role="columnheader" scope="col" className="w-[21%] rounded-tr-[7px] pl-2.5 pr-3 text-right sm:pr-4 xl:rounded-none" title="Đơn giá mỗi ghế sau ưu đãi tuyến (nếu có)">Giá/ghế</th>
+        </tr>
+      </thead>
+      <tbody role="rowgroup" className="block @sm:table-row-group">
+        {tickets.map(ticket => {
+          const checkInApplicable = invoiceStatus === "Paid" && ticket.status === "Valid";
+          const parsedUnit = parseBigIntSafe(ticket.unitPrice);
+          const showStrikethrough = Boolean(
+            parsedOriginal !== null && parsedUnit !== null && parsedOriginal > parsedUnit,
+          );
+          return (
+            <tr
+              key={ticket.detailId}
+              role="row"
+              className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-2 bg-white px-3 py-3 even:bg-[#F7FAFE] not-last:border-b not-last:border-[#E8EEF8] sm:px-4 @sm:table-row @sm:[&>td]:py-2.5 @sm:not-last:[&>td]:border-b @sm:not-last:[&>td]:border-[#E8EEF8] print:break-inside-avoid"
+            >
+              <td role="cell" className="col-start-1 row-start-1 min-w-0 wrap-anywhere align-top @sm:pl-3 @sm:pr-2 sm:@sm:pl-4">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 @sm:flex-col @sm:items-start">
+                  <span className="rounded bg-[#E8EEF8] px-1.5 py-0.5 font-mono text-xs font-semibold text-[#2458A6]">
+                    <span className="sr-only">Ghế </span>{ticket.seatName}
+                  </span>
+                  <span className="font-semibold text-[#263449]">{ticket.passengerName}</span>
+                </div>
+              </td>
+              <td role="cell" className="col-span-2 row-start-2 min-w-0 align-top @sm:px-2.5">
+                <span className="text-xs font-medium text-[#3D4E66] @sm:sr-only">Điểm đón</span>
+                <TicketPickup ticket={ticket} />
+              </td>
+              <td role="cell" className="col-span-2 row-start-3 min-w-0 align-top @sm:px-2.5">
+                <div className="flex min-w-0 flex-wrap items-start gap-1 @sm:flex-col">
+                  <TicketStatusBadge status={ticket.status} invoiceStatus={invoiceStatus} />
+                  {checkInApplicable && <CheckInStatusBadge status={ticket.checkInStatus} />}
+                  {checkInApplicable && ticket.checkInTime && (
+                    <p className="text-xs tabular-nums text-[#3D4E66]">
+                      Lên xe lúc: {formatVietnamTimestamp(ticket.checkInTime)}
                     </p>
-                  ) : (
-                    <span className="text-xs text-[#3D4E66]">—<span className="sr-only"> Chưa có giá ghế</span></span>
                   )}
-                </td>
-                <td role="cell" className="col-span-2 min-w-0 align-top">
-                  <div className="flex min-w-0 flex-wrap items-start gap-1 @sm:flex-col">
-                    <TicketStatusBadge status={ticket.status} invoiceStatus={invoiceStatus} />
-                    {checkInApplicable && <CheckInStatusBadge status={ticket.checkInStatus} />}
-                    {checkInApplicable && ticket.checkInTime && (
-                      <p className="text-xs tabular-nums text-[#3D4E66]">
-                        Lên xe lúc: {formatVietnamTimestamp(ticket.checkInTime)}
-                      </p>
+                </div>
+              </td>
+              <td role="cell" className="col-start-2 row-start-1 text-right align-top text-[#263449] @sm:pl-2.5 @sm:pr-3 sm:@sm:pr-4">
+                {ticket.unitPrice != null ? (
+                  <div className="space-y-0.5 tabular-nums">
+                    {showStrikethrough && (
+                      <del className="block wrap-anywhere text-xs font-normal text-[#616161]">
+                        <span className="sr-only">Giá gốc </span>
+                        {formatVnd(originalUnitPrice!)}
+                      </del>
                     )}
+                    <p className="wrap-anywhere text-sm font-semibold text-[#263449]">
+                      <span className="sr-only">{showStrikethrough ? "Giá sau giảm tuyến " : "Giá ghế theo chuyến "}</span>
+                      {formatVnd(ticket.unitPrice)}
+                    </p>
                   </div>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+                ) : (
+                  <span className="text-xs text-[#3D4E66]">—<span className="sr-only"> Chưa có giá ghế</span></span>
+                )}
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+function InvoicePaymentLedger({ invoice }: { invoice: ManagedInvoiceView }) {
+  const paymentSummary = summarizeInvoicePayments(invoice);
+  const labelClass = "text-xs text-[#3D4E66]";
+  const fare = invoice.fareBreakdown;
+  const originalSubtotal = parseBigIntSafe(fare?.original_subtotal) ?? BigInt(0);
+  const departureDiscount = parseBigIntSafe(fare?.departure_discount) ?? BigInt(0);
+  const subtotalAfterRoute =
+    originalSubtotal > departureDiscount ? originalSubtotal - departureDiscount : BigInt(0);
+  const hasGroupDiscount = Boolean(fare && fare.group_discount !== "0");
+  const hasVoucherDiscount = Boolean(fare && fare.voucher_code && fare.voucher_discount !== "0");
+  const hasInvoiceDiscounts = hasGroupDiscount || hasVoucherDiscount;
+  const paymentFooterSurface = invoice.status === "Paid"
+    ? "bg-[#E8F5E9]/55"
+    : invoice.status === "Pending"
+      ? "bg-[#FFF8E1]/75"
+      : "bg-[#F3F6FB]";
+
+  return (
+    <div className="border-t border-[#D8E2EF] print:bg-white">
+      <dl className="divide-y divide-[#E8EEF8] bg-white text-sm">
+        {fare && (
+          <div className="flex items-start justify-between gap-3 px-3 py-2.5 sm:px-4">
+            <dt className="min-w-0">
+              <span className="font-medium text-[#263449]">Tạm tính ({fare.seat_count} ghế)</span>
+              {departureDiscount > BigInt(0) && (
+                <span className="mt-0.5 block text-xs font-normal tabular-nums text-[#616161]">
+                  (Đã bao gồm ưu đãi giảm giá tuyến −{formatVnd(fare.departure_discount)})
+                </span>
+              )}
+            </dt>
+            <dd className="shrink-0 font-semibold tabular-nums text-[#263449]">
+              {formatVnd(subtotalAfterRoute.toString())}
+            </dd>
+          </div>
+        )}
+        {hasGroupDiscount && fare && (
+          <div className="flex items-baseline justify-between gap-3 px-3 py-2 sm:px-4">
+            <dt className="min-w-0 wrap-anywhere text-[#3D4E66]">
+              Giảm mua nhiều ghế ({fare.group_percent}%)
+            </dt>
+            <dd className="shrink-0 font-semibold tabular-nums text-[#186734]">
+              −{formatVnd(fare.group_discount)}
+            </dd>
+          </div>
+        )}
+        {hasVoucherDiscount && fare?.voucher_code && (
+          <div className="flex items-baseline justify-between gap-3 px-3 py-2 sm:px-4">
+            <dt className="min-w-0 wrap-anywhere text-[#3D4E66]">
+              Mã giảm giá ({fare.voucher_code})
+            </dt>
+            <dd className="shrink-0 font-semibold tabular-nums text-[#186734]">
+              −{formatVnd(fare.voucher_discount)}
+            </dd>
+          </div>
+        )}
+        <div className="flex items-baseline justify-between gap-3 bg-[#F7FAFE] px-3 py-2.5 sm:px-4">
+          <dt className="font-bold text-[#263449]">Tổng thanh toán</dt>
+          <dd className="text-base font-bold tabular-nums text-[#1A4280]">
+            {formatVnd(paymentSummary.ticketAmount)}
+          </dd>
+        </div>
+        {paymentSummary.receivedAmount !== null && (
+          <div className="flex items-baseline justify-between gap-3 px-3 py-2 sm:px-4">
+            <dt className={labelClass}>Tiền thực nhận</dt>
+            <dd className="font-semibold tabular-nums text-[#263449]">
+              {formatVnd(paymentSummary.receivedAmount)}
+            </dd>
+          </div>
+        )}
+      </dl>
+      <div className={cn("flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-[#D8E2EF] px-3 py-2.5 sm:px-4 print:bg-white", paymentFooterSurface)}>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-semibold text-[#3D4E66]">Thanh toán</span>
+          <InvoiceStatusBadge status={invoice.status} />
+        </div>
+        {invoice.status === "Paid" && (
+          <p
+            className="text-xs tabular-nums text-[#3D4E66]"
+            title="Thời điểm hệ thống ghi nhận giao dịch thành công đầu tiên (giờ Việt Nam)"
+          >
+            Thanh toán lúc:{" "}
+            <strong className="font-semibold text-[#263449]">
+              {paymentSummary.paidAt ? formatVietnamTimestamp(paymentSummary.paidAt) : "Chưa có mốc ghi nhận"}
+            </strong>
+          </p>
+        )}
+        {(invoice.status === "Pending" || invoice.status === "Expired") && (
+          <p className="text-xs tabular-nums text-[#3D4E66]">
+            {invoice.status === "Pending" ? "Giữ ghế đến: " : "Giữ ghế hết hạn lúc: "}
+            <strong className="font-semibold text-[#263449]">{formatVietnamTimestamp(invoice.expiresAt)}</strong>
+          </p>
+        )}
+        {hasInvoiceDiscounts && (
+          <p className="basis-full text-xs text-[#3D4E66]">Giảm nhóm và voucher được tính trên cả hóa đơn.</p>
+        )}
+      </div>
     </div>
   );
 }
@@ -278,52 +411,9 @@ function InvoiceSummary({ invoice, onSelectCustomer, onSelectDeparture }: {
   const contact = [invoice.customerPhone, invoice.customerEmail].filter(Boolean).join(" · ");
   const relatedLink = `mt-1 cursor-pointer rounded text-left text-xs font-semibold text-[#2458A6] underline underline-offset-4 hover:text-[#1A4280] print:hidden ${focusBlue}`;
   const labelClass = "text-xs text-[#3D4E66]";
-  const paymentSurface = invoice.status === "Paid"
-    ? "border-[#C8E6C9] bg-[#E8F5E9]/55"
-    : invoice.status === "Pending"
-      ? "border-[#E6C775] bg-[#FFF8E1]/80"
-      : "border-[#D8E2EF] bg-[#F3F6FB]";
   return (
     <section aria-label="Thông tin hóa đơn" className="@container space-y-3">
-      <h3 className="text-base font-bold text-[#263449]">Thông tin hóa đơn</h3>
-      <div className={`rounded-[8px] border px-3.5 py-3 print:bg-white ${paymentSurface}`}>
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <h4 className="text-sm font-semibold text-[#263449]">Thanh toán</h4>
-          <InvoiceStatusBadge status={invoice.status} />
-        </div>
-        <dl className="space-y-1.5 text-sm">
-          {invoice.fareBreakdown && <FareLines fare={invoice.fareBreakdown} />}
-          <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-            <dt className={labelClass}>{invoice.fareBreakdown && invoice.fareBreakdown.savings_amount !== "0" ? "Tổng sau giảm" : "Tổng tiền vé"}</dt>
-            <dd className="text-base font-bold tabular-nums text-[#263449]">{formatVnd(paymentSummary.ticketAmount)}</dd>
-          </div>
-          {paymentSummary.receivedAmount !== null && (
-            <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-              <dt className={labelClass}>Tiền thực nhận</dt>
-              <dd className="font-semibold tabular-nums text-[#263449]">{formatVnd(paymentSummary.receivedAmount)}</dd>
-            </div>
-          )}
-          {invoice.status === "Paid" && (
-            <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-              <dt
-                className={labelClass}
-                title="Thời điểm hệ thống ghi nhận giao dịch thành công đầu tiên (giờ Việt Nam)"
-              >
-                Thanh toán lúc
-              </dt>
-              <dd className="text-xs font-semibold tabular-nums text-[#263449]">
-                {paymentSummary.paidAt ? formatVietnamTimestamp(paymentSummary.paidAt) : "Chưa có mốc ghi nhận"}
-              </dd>
-            </div>
-          )}
-          {(invoice.status === "Pending" || invoice.status === "Expired") && (
-            <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-              <dt className={labelClass}>{invoice.status === "Pending" ? "Giữ ghế đến" : "Giữ ghế hết hạn lúc"}</dt>
-              <dd className="text-xs font-semibold tabular-nums text-[#263449]">{formatVietnamTimestamp(invoice.expiresAt)}</dd>
-            </div>
-          )}
-        </dl>
-      </div>
+      <h3 className="sr-only">Thông tin hóa đơn</h3>
 
       {paymentSummary.needsReviewCount > 0 && paymentSummary.needsReviewAmount !== null && (
         <div className="space-y-2 rounded-[8px] border border-[#E6C775] bg-[#FFF8E1]/75 px-3.5 py-3 text-xs text-[#263449] print:bg-white">

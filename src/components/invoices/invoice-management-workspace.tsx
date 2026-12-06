@@ -4,7 +4,7 @@ import { Pagination } from "@/components/ui/pagination";
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { MasterDetailSplit, useMasterColumnWidths } from "@/components/ui/master-detail-split";
+import { alignedColumnHeaderClass, alignedPaneHeaderClass, MasterDetailSplit, useMasterColumnWidths } from "@/components/ui/master-detail-split";
 import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
@@ -12,7 +12,6 @@ import {
   FileClock,
   FileSpreadsheet,
   RefreshCw,
-  Search,
   ShieldCheck,
   Ticket,
   Users,
@@ -23,13 +22,15 @@ import { VietnamTimeCell } from "@/components/ui/vietnam-time-cell";
 import { BookingClientError } from "@/lib/booking-client";
 import { fetchRouteManagerOptions } from "@/lib/customer-account-ui";
 import { useResource } from "@/components/staff-ops/shared";
-import { filterControlClass, filterToolbarClass } from "@/components/ui/filter-toolbar";
+import { FilterActions } from "@/components/ui/filter-actions";
+import { filterControlClass, filterFieldsClass, filterToolbarClass } from "@/components/ui/filter-toolbar";
 import type { Page } from "@/schemas/catalog";
 import type { CustomerDetailDto, CustomerSummaryDto } from "@/schemas/customer";
 import {
   clampPageNumber,
   fetchStaffCustomerDetail,
   fetchStaffCustomersPage,
+  fetchStaffTripOptions,
   invoiceManagementReadScope,
   mapCustomerDetailToManagedInvoices,
   type InvoiceManagementSource,
@@ -57,8 +58,6 @@ const recordButtonClass =
 
 const secondaryButtonClass =
   "inline-flex min-h-11 items-center justify-center gap-2 rounded-[6px] border border-[#D8E2EF] bg-white px-4 text-sm font-semibold text-[#263449] transition-colors hover:bg-[#E8EEF8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2458A6] disabled:bg-[#F3F6FB] disabled:text-[#5C636A]";
-const brandButtonClass =
-  "inline-flex min-h-11 items-center justify-center gap-2 rounded-[6px] bg-[#2458A6] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#1A4280] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2458A6] disabled:bg-[#D8E2EF] disabled:text-[#5C636A]";
 const primaryYellowButtonClass =
   "inline-flex min-h-11 items-center justify-center gap-2 rounded-[6px] bg-[#FEBB02] px-4 text-sm font-bold text-black transition-colors hover:bg-[#E5A800] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2458A6] disabled:bg-[#D8E2EF] disabled:text-[#5C636A]";
 
@@ -176,9 +175,11 @@ function PhaseNotice({
 export function InvoiceManagementWorkspace({
   source,
   customerSource = defaultCustomerSource,
+  initialInvoiceId = null,
 }: {
   source?: InvoiceManagementSource;
   customerSource?: CustomerDirectorySource;
+  initialInvoiceId?: number | null;
 }) {
   const session = useSession();
   const scope = invoiceManagementReadScope(session.status, session.data?.user);
@@ -187,6 +188,7 @@ export function InvoiceManagementWorkspace({
       key={`${session.status}:${scope}`}
       source={source}
       customerSource={customerSource}
+      initialInvoiceId={scope ? initialInvoiceId : null}
     />
   );
 }
@@ -194,14 +196,17 @@ export function InvoiceManagementWorkspace({
 function InvoiceManagementWorkspaceInner({
   source,
   customerSource,
+  initialInvoiceId = null,
 }: {
   source?: InvoiceManagementSource;
   customerSource: CustomerDirectorySource;
+  initialInvoiceId?: number | null;
 }) {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("invoices");
   const detailTrigger = useRef<HTMLElement | null>(null);
   const savedScrollYRef = useRef<number | null>(null);
-  const [lastOpenedInvoiceId, setLastOpenedInvoiceId] = useState<number | null>(null);
+  const [lastOpenedInvoiceId, setLastOpenedInvoiceId] = useState<number | null>(initialInvoiceId);
+  const [trackedInitialInvoiceId, setTrackedInitialInvoiceId] = useState<number | null>(initialInvoiceId);
 
   // Applied M01 query
   const [query, setQuery] = useState<{
@@ -210,16 +215,22 @@ function InvoiceManagementWorkspaceInner({
     invoiceStatus: "all" | ManagedInvoiceStatus;
     ticketStatus: "all" | ManagedTicketStatus;
     checkInStatus: "all" | ManagedCheckInStatus;
+    tripId: number | null;
     departureId: number | null;
     responsibleUserId: number | null;
+    fromDate: string | null;
+    toDate: string | null;
   }>({
     page: 1,
     q: "",
     invoiceStatus: "all",
     ticketStatus: "all",
     checkInStatus: "all",
+    tripId: null,
     departureId: null,
     responsibleUserId: null,
+    fromDate: null,
+    toDate: null,
   });
 
   // Draft controls before clicking "Áp dụng bộ lọc"
@@ -227,13 +238,17 @@ function InvoiceManagementWorkspaceInner({
   const [invoiceStatusDraft, setInvoiceStatusDraft] = useState<"all" | ManagedInvoiceStatus>("all");
   const [ticketStatusDraft, setTicketStatusDraft] = useState<"all" | ManagedTicketStatus>("all");
   const [checkInStatusDraft, setCheckInStatusDraft] = useState<"all" | ManagedCheckInStatus>("all");
+  const [tripDraft, setTripDraft] = useState<number | "all">("all");
   const [departureDraft, setDepartureDraft] = useState<number | "all">("all");
   const [responsibleDraft, setResponsibleDraft] = useState<number | "all">("all");
+  const [fromDateDraft, setFromDateDraft] = useState("");
+  const [toDateDraft, setToDateDraft] = useState("");
 
   const [selectedModal, setSelectedModal] = useState<{
     invoiceId: number;
     preview: ManagedInvoiceView | null;
-  } | null>(null);
+  } | null>(() => (initialInvoiceId ? { invoiceId: initialInvoiceId, preview: null } : null));
+  const [locatedShortcutId, setLocatedShortcutId] = useState<number | null>(null);
   const [detailRevision, setDetailRevision] = useState(0);
   const [detailState, setDetailState] = useState<{
     invoiceId: number;
@@ -242,9 +257,44 @@ function InvoiceManagementWorkspaceInner({
     errorMessage?: string;
   } | null>(null);
 
+  if (initialInvoiceId !== trackedInitialInvoiceId) {
+    setTrackedInitialInvoiceId(initialInvoiceId);
+    if (initialInvoiceId) {
+      setActiveTab("invoices");
+      setDetailState(null);
+      setLastOpenedInvoiceId(initialInvoiceId);
+      setSelectedModal({ invoiceId: initialInvoiceId, preview: null });
+    }
+  }
+
   const read = useInvoiceManagement(source, query);
   const { capabilities, data } = read;
   const totalPages = activeTab === "tickets" ? data?.ticketTotalPages : data?.invoiceTotalPages;
+
+  // When a shortcut ?invoice=<id> opens an invoice that isn't on page 1, narrow the main table via its unique payment_code once.
+  const shortcutTargetId =
+    initialInvoiceId && selectedModal?.invoiceId === initialInvoiceId ? initialInvoiceId : null;
+  const loadedShortcutInvoice =
+    shortcutTargetId &&
+    detailState?.invoiceId === shortcutTargetId &&
+    detailState.status === "ready"
+      ? detailState.invoice
+      : null;
+  if (
+    shortcutTargetId &&
+    locatedShortcutId !== shortcutTargetId &&
+    read.phase === "ready" &&
+    data &&
+    loadedShortcutInvoice
+  ) {
+    setLocatedShortcutId(shortcutTargetId);
+    const onCurrentPage = data.invoices.some(inv => inv.invoiceId === shortcutTargetId);
+    if (!onCurrentPage && loadedShortcutInvoice.paymentCode && !query.q) {
+      const paymentCode = loadedShortcutInvoice.paymentCode;
+      setQDraft(paymentCode);
+      setQuery(prev => ({ ...prev, page: 1, q: paymentCode }));
+    }
+  }
 
   // Clamp page if totalPages shrank
   if (totalPages !== undefined && activeTab !== "customers" && query.page > Math.max(1, totalPages)) {
@@ -376,6 +426,9 @@ function InvoiceManagementWorkspaceInner({
     savedScrollYRef.current = null;
     setDetailState(null);
     setSelectedModal(null);
+    if (typeof window !== "undefined" && new URLSearchParams(window.location.search).has("invoice")) {
+      window.history.replaceState(null, "", "/staff/invoices");
+    }
     if (typeof window !== "undefined" && window.matchMedia("(min-width: 80rem)").matches) {
       setLastOpenedInvoiceId(null);
     }
@@ -398,11 +451,21 @@ function InvoiceManagementWorkspaceInner({
   const managers = useResource(capabilities.canFilterByResponsibleStaff && activeTab === "invoices"
     ? `invoice-managers:${read.identityKey}` : null, () => fetchRouteManagerOptions());
   const staffOptions = managers.data ?? [];
+  const tripsResource = useResource(
+    capabilities.canAccessWorkspace ? `invoice-trips:${read.identityKey}` : null,
+    () => fetchStaffTripOptions(),
+  );
+  const tripOptions = tripsResource.data ?? [];
   const canFilterM01 = !!source && (read.phase === "ready" || read.phase === "error");
 
   function handleApplyM01Filter(event: FormEvent) {
     event.preventDefault();
     if (!canFilterM01) return;
+    const nextFrom = fromDateDraft || null;
+    const nextTo = nextFrom && toDateDraft && toDateDraft < nextFrom ? nextFrom : (toDateDraft || null);
+    if (nextTo !== (toDateDraft || null)) {
+      setToDateDraft(nextTo ?? "");
+    }
     setSelectedModal(null);
     setLastOpenedInvoiceId(null);
     setQuery({
@@ -411,6 +474,7 @@ function InvoiceManagementWorkspaceInner({
       invoiceStatus: invoiceStatusDraft,
       ticketStatus: ticketStatusDraft,
       checkInStatus: checkInStatusDraft,
+      tripId: tripDraft === "all" ? null : tripDraft,
       departureId: departureDraft === "all" ? null : departureDraft,
       responsibleUserId:
         capabilities.canFilterByResponsibleStaff &&
@@ -418,6 +482,8 @@ function InvoiceManagementWorkspaceInner({
         responsibleDraft !== "all"
           ? responsibleDraft
           : null,
+      fromDate: activeTab === "invoices" ? nextFrom : null,
+      toDate: activeTab === "invoices" ? nextTo : null,
     });
   }
 
@@ -426,8 +492,11 @@ function InvoiceManagementWorkspaceInner({
     setInvoiceStatusDraft("all");
     setTicketStatusDraft("all");
     setCheckInStatusDraft("all");
+    setTripDraft("all");
     setDepartureDraft("all");
     setResponsibleDraft("all");
+    setFromDateDraft("");
+    setToDateDraft("");
     setSelectedModal(null);
     setLastOpenedInvoiceId(null);
     setQuery({
@@ -436,15 +505,19 @@ function InvoiceManagementWorkspaceInner({
       invoiceStatus: "all",
       ticketStatus: "all",
       checkInStatus: "all",
+      tripId: null,
       departureId: null,
       responsibleUserId: null,
+      fromDate: null,
+      toDate: null,
     });
   }
 
   function handleJumpToDeparture(departureId: number) {
     setLastOpenedInvoiceId(null);
+    setTripDraft("all");
     setDepartureDraft(departureId);
-    setQuery((prev) => ({ ...prev, page: 1, departureId }));
+    setQuery((prev) => ({ ...prev, page: 1, tripId: null, departureId }));
   }
 
   function handleJumpToCustomer(customerId: number, customerName: string) {
@@ -462,6 +535,14 @@ function InvoiceManagementWorkspaceInner({
     setSelectedCustomerId(null);
     setCustomerDetailState({ status: "idle" });
     setCustomerAppliedQuery({ page: 1, q: customerSearchDraft.trim() });
+  }
+
+  function handleResetCustomerFilters() {
+    closeInvoiceDetail(false);
+    setSelectedCustomerId(null);
+    setCustomerDetailState({ status: "idle" });
+    setCustomerSearchDraft("");
+    setCustomerAppliedQuery({ page: 1, q: "" });
   }
 
   const detail = selectedModal && (
@@ -556,12 +637,14 @@ function InvoiceManagementWorkspaceInner({
             <TabsContent key={activeTab} value={activeTab} className="space-y-4">
             {/* M01 TABS: INVOICES & TICKETS */}
             {(activeTab === "invoices" || activeTab === "tickets") && (
-              <>
+              <MasterDetailSplit detail={detail} onClose={() => closeInvoiceDetail()} toolbar={<>
                 <form
                   onSubmit={handleApplyM01Filter}
-                  className={cn(filterToolbarClass, "space-y-3 print:hidden", hasOpenModal && "hidden xl:block")}
+                  role="search"
+                  aria-label={activeTab === "invoices" ? "Lọc hóa đơn" : "Lọc vé"}
+                  className={cn(filterToolbarClass, "space-y-3")}
                 >
-                  <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-[minmax(0,1.45fr)_repeat(3,minmax(0,1fr))_auto]">
+                  <div className={filterFieldsClass}>
                     <div className="flex min-w-0 flex-col justify-between gap-1.5">
                       <label htmlFor="m01-search" className="text-sm font-semibold">
                         {activeTab === "invoices" ? "Tìm hóa đơn" : "Tìm vé"}
@@ -576,6 +659,43 @@ function InvoiceManagementWorkspaceInner({
                         onChange={(e) => setQDraft(e.target.value)}
                         className={`${controlClass} w-full`}
                       />
+                    </div>
+
+                    <div className="flex min-w-0 flex-col justify-between gap-1.5">
+                      <label htmlFor="m01-trip" className="text-sm font-semibold">
+                        Tuyến
+                      </label>
+                      <select
+                        id="m01-trip"
+                        value={tripDraft === "all" ? "all" : String(tripDraft)}
+                        disabled={!canFilterM01}
+                        onChange={(e) => {
+                          const nextTrip = e.target.value === "all" ? "all" : Number(e.target.value);
+                          setTripDraft(nextTrip);
+                          if (nextTrip !== tripDraft) setDepartureDraft("all");
+                        }}
+                        className={`${controlClass} w-full`}
+                      >
+                        <option value="all">
+                          {tripsResource.loading ? "Đang tải tuyến…" : "Tất cả tuyến"}
+                        </option>
+                        {tripDraft !== "all" &&
+                          !tripOptions.some((trip) => trip.tripId === tripDraft) && (
+                            <option value={String(tripDraft)}>
+                              Tuyến #{tripDraft}
+                            </option>
+                          )}
+                        {tripOptions.map((trip) => (
+                          <option key={trip.tripId} value={String(trip.tripId)}>
+                            {trip.tripName}{trip.isActive ? "" : " (Ngừng hiển thị)"}
+                          </option>
+                        ))}
+                      </select>
+                      {tripsResource.error && (
+                        <button type="button" onClick={tripsResource.reload} className="text-left text-xs font-semibold underline">
+                          Tải lại danh sách tuyến
+                        </button>
+                      )}
                     </div>
 
                     <div className="flex min-w-0 flex-col justify-between gap-1.5">
@@ -632,6 +752,36 @@ function InvoiceManagementWorkspaceInner({
                             <option value="Pending">Chờ thanh toán</option>
                             <option value="Expired">Hết hạn giữ ghế</option>
                           </select>
+                        </div>
+
+                        <div className="flex min-w-0 flex-col justify-between gap-1.5">
+                          <label htmlFor="m01-from-date" className="text-sm font-semibold">
+                            Từ ngày hóa đơn
+                          </label>
+                          <input
+                            id="m01-from-date"
+                            type="date"
+                            value={fromDateDraft}
+                            max={toDateDraft || undefined}
+                            disabled={!canFilterM01}
+                            onChange={(e) => setFromDateDraft(e.target.value)}
+                            className={`${controlClass} w-full`}
+                          />
+                        </div>
+
+                        <div className="flex min-w-0 flex-col justify-between gap-1.5">
+                          <label htmlFor="m01-to-date" className="text-sm font-semibold">
+                            Đến ngày hóa đơn
+                          </label>
+                          <input
+                            id="m01-to-date"
+                            type="date"
+                            value={toDateDraft}
+                            min={fromDateDraft || undefined}
+                            disabled={!canFilterM01}
+                            onChange={(e) => setToDateDraft(e.target.value)}
+                            className={`${controlClass} w-full`}
+                          />
                         </div>
 
                         {capabilities.canFilterByResponsibleStaff ? (
@@ -716,40 +866,24 @@ function InvoiceManagementWorkspaceInner({
                         </div>
                       </>
                     )}
-                    <div className="flex flex-wrap items-center gap-2 sm:col-span-2 lg:col-span-4 xl:col-span-1 xl:flex-nowrap">
-                      <button
-                        type="submit"
-                        disabled={!canFilterM01}
-                        className={primaryYellowButtonClass}
-                      >
-                        <Search aria-hidden="true" className="size-4" />
-                        Lọc
-                      </button>
-                      <button
-                        type="button"
-                        disabled={!canFilterM01}
-                        onClick={handleResetM01Filters}
-                        className={cn(secondaryButtonClass, "whitespace-nowrap")}
-                      >
-                        Xóa lọc
-                      </button>
-                    </div>
                   </div>
+                  <FilterActions disabled={!canFilterM01} onReset={handleResetM01Filters} />
                 </form>
 
-                <MasterDetailSplit detail={detail} onClose={() => closeInvoiceDetail()}>
                 <PhaseNotice
                   phase={read.phase}
                   hasModal={hasOpenModal}
                   onRetry={read.refresh}
                   onOpenCustomerLookup={() => setActiveTab("customers")}
                 />
+              </>}>
 
                 {read.phase === "ready" && data && (
                   <>
                     {activeTab === "invoices" ? (
                       <section aria-label="Danh sách hóa đơn" className="rounded-[8px] border border-[#D8E2EF] bg-white">
-                        <div className="flex items-baseline justify-between gap-2 rounded-t-[8px] bg-[#E8EEF8] px-3 py-3 text-[#1A4280]">
+                        <div className={cn("flex items-center justify-between gap-2 rounded-t-[8px] border-b border-[#D8E2EF] bg-[#E8EEF8] px-3 py-3 text-[#1A4280]",
+                          hasOpenModal && alignedPaneHeaderClass)}>
                           <h2 className="text-sm font-bold">Danh sách hóa đơn</h2>
                           <p role="status" className="text-xs font-medium tabular-nums text-[#3D4E66]">{data.totalInvoices} hóa đơn</p>
                         </div>
@@ -759,53 +893,53 @@ function InvoiceManagementWorkspaceInner({
                             role="region"
                             aria-label="Bảng danh sách hóa đơn"
                             tabIndex={0}
-                            className={`relative overflow-x-auto rounded-b-[8px] border-t border-[#D8E2EF] ${focusBlue}`}
+                            className={`relative overflow-x-auto rounded-b-[8px] ${focusBlue}`}
                           >
-                            <table className="w-full table-fixed border-separate border-spacing-0 text-sm [&_tbody_tr:not(:last-child)>*]:border-b [&_tbody_tr>*]:border-[#E8EEF8]"
+                            <table className="w-full table-fixed border-separate border-spacing-0 text-sm [&_th]:px-2 [&_td]:px-2 [&_th]:py-2.5 [&_td]:py-2.5 2xl:[&_th]:px-2.5 2xl:[&_td]:px-2.5 [&_tbody_tr:not(:last-child)>*]:border-b [&_tbody_tr>*]:border-[#E8EEF8]"
                               style={hasOpenModal ? undefined : { minWidth: 970 + invoiceColumns.addedWidth }}>
                               <caption className="sr-only">
                                 Danh sách hóa đơn, mốc đặt vé, mốc thanh toán, khách và trạng thái
                               </caption>
                               <colgroup>
-                                <col className={hasOpenModal ? "w-[4.55rem] 2xl:w-[4.95rem]" : undefined}
+                                <col className={hasOpenModal ? "w-[12.5%]" : undefined}
                                   style={hasOpenModal ? undefined : { width: invoiceColumns.widths.invoice }} />
                                 {!hasOpenModal && <col className="w-28" />}
-                                <col className={hasOpenModal ? "w-[4.65rem] 2xl:w-[5rem]" : undefined}
+                                <col className={hasOpenModal ? "w-[16.5%]" : undefined}
                                   style={hasOpenModal ? undefined : { width: invoiceColumns.widths.booked }} />
-                                <col className={hasOpenModal ? "w-[4.65rem] 2xl:w-[5rem]" : undefined}
+                                <col className={hasOpenModal ? "w-[16.5%]" : undefined}
                                   style={hasOpenModal ? undefined : { width: invoiceColumns.widths.paid }} />
                                 {!hasOpenModal && <col className="w-[14%]" />}
                                 <col />
-                                <col className={hasOpenModal ? "w-[5.25rem] 2xl:w-[6rem]" : "w-24"} />
-                                <col className={hasOpenModal ? "w-[5.75rem] 2xl:w-[6.75rem]" : "w-28"} />
+                                <col className={hasOpenModal ? "w-[18%]" : "w-24"} />
+                                <col className={hasOpenModal ? "w-[18%]" : "w-28"} />
                               </colgroup>
                               <thead className="bg-[#1A4280] text-left text-white">
-                                <tr>
-                                  <th scope="col" className="sticky left-0 z-20 border-b border-r border-[#2E5CA5] bg-[#1A4280] px-1.5 py-2.5 text-xs font-semibold 2xl:px-2">
+                                <tr className={hasOpenModal ? alignedColumnHeaderClass : undefined}>
+                                  <th scope="col" className="sticky left-0 z-20 border-b border-r border-[#2E5CA5] bg-[#1A4280] text-xs font-semibold">
                                     Hóa đơn
                                     {!hasOpenModal && invoiceColumns.handle("invoice", "Hóa đơn")}
                                   </th>
-                                  {!hasOpenModal && <th scope="col" className="border-b border-[#163669] px-2 py-2.5 text-xs font-semibold">Mã thanh toán</th>}
-                                  <th scope="col" className="relative border-b border-[#163669] px-1 py-2.5 pr-4 text-xs font-semibold 2xl:pl-1.5">
+                                  {!hasOpenModal && <th scope="col" className="border-b border-[#163669] text-xs font-semibold">Mã thanh toán</th>}
+                                  <th scope="col" className="relative border-b border-[#163669] text-xs font-semibold">
                                     Đặt lúc
                                     {!hasOpenModal && invoiceColumns.handle("booked", "Đặt lúc")}
                                   </th>
                                   <th
                                     scope="col"
                                     title="Thời điểm hệ thống ghi nhận giao dịch thành công đầu tiên (giờ Việt Nam)"
-                                    className="relative border-b border-[#163669] px-1 py-2.5 pr-4 text-xs font-semibold 2xl:pl-1.5"
+                                    className="relative border-b border-[#163669] text-xs font-semibold"
                                   >
                                     Thanh toán lúc
                                     {!hasOpenModal && invoiceColumns.handle("paid", "Thanh toán lúc")}
                                   </th>
-                                  <th scope="col" className="border-b border-[#163669] px-1.5 py-2.5 text-xs font-semibold 2xl:px-2.5">
+                                  <th scope="col" className="border-b border-[#163669] text-xs font-semibold">
                                     {hasOpenModal ? "Khách & chuyến" : "Khách hàng"}
                                   </th>
-                                  {!hasOpenModal && <th scope="col" className="border-b border-[#163669] px-2 py-2.5 text-xs font-semibold">Chuyến</th>}
-                                  <th scope="col" className="border-b border-[#163669] px-1 py-2.5 text-right text-xs font-semibold 2xl:px-1.5">
+                                  {!hasOpenModal && <th scope="col" className="border-b border-[#163669] text-xs font-semibold">Chuyến</th>}
+                                  <th scope="col" className="border-b border-[#163669] text-right text-xs font-semibold">
                                     Tổng tiền
                                   </th>
-                                  <th scope="col" className="border-b border-[#163669] px-1 py-2.5 text-center text-xs font-semibold 2xl:px-1.5">
+                                  <th scope="col" className="border-b border-[#163669] text-center text-xs font-semibold">
                                     Trạng thái
                                   </th>
                                 </tr>
@@ -827,7 +961,7 @@ function InvoiceManagementWorkspaceInner({
                                       onClick={openRecordFromRow}>
                                       <th
                                         scope="row"
-                                        className="sticky left-0 z-10 border-r border-[#E8EEF8] bg-inherit px-1.5 py-2.5 text-left align-top font-normal 2xl:px-2"
+                                        className="sticky left-0 z-10 border-r border-[#E8EEF8] bg-inherit text-left align-top font-normal"
                                       >
                                         <button type="button" data-record className={recordButtonClass + " font-mono"}
                                           onClick={() => openInvoiceDetail(invoice.invoiceId, invoice)}
@@ -835,41 +969,35 @@ function InvoiceManagementWorkspaceInner({
                                           aria-label={`Xem hóa đơn #${invoice.invoiceId}`}>
                                           #{invoice.invoiceId}
                                         </button>
-                                        {hasOpenModal && invoice.paymentCode && (
-                                          <p className="mt-0.5 wrap-anywhere font-mono text-xs text-[#3D4E66]">
-                                            {invoice.paymentCode}
-                                          </p>
-                                        )}
                                       </th>
-                                      {!hasOpenModal && <td className="wrap-anywhere px-2 py-2.5 align-top font-mono text-xs text-[#3D4E66]">
+                                      {!hasOpenModal && <td className="wrap-anywhere align-top font-mono text-xs text-[#3D4E66]">
                                         {invoice.paymentCode ?? "—"}
                                       </td>}
-                                      <td className="px-1 py-2.5 align-top 2xl:px-1.5">
+                                      <td className="align-top">
                                         <VietnamTimeCell iso={invoice.createdAt} emphasize className={hasOpenModal ? undefined : "flex-nowrap"} />
                                       </td>
-                                      <td className="px-1 py-2.5 align-top 2xl:px-1.5">
+                                      <td className="align-top">
                                         {invoice.status === "Paid" && invoice.paidAt ? (
                                           <VietnamTimeCell iso={invoice.paidAt} className={hasOpenModal ? undefined : "flex-nowrap"} />
                                         ) : (
                                           <span className="text-xs tabular-nums text-[#3D4E66]">—</span>
                                         )}
                                       </td>
-                                      <td className="wrap-anywhere px-1.5 py-2.5 align-top 2xl:px-2.5">
+                                      <td className="wrap-anywhere align-top">
                                         <p className="text-xs font-semibold text-[#263449] 2xl:text-sm">{invoice.customerName}</p>
-                                        {hasOpenModal && <>
-                                          <p className="mt-0.5 text-xs font-medium text-[#263449]">{invoice.tripName}</p>
-                                          <p className="mt-0.5 text-xs tabular-nums text-[#3D4E66]">Chuyến #{invoice.departureId}</p>
-                                        </>}
+                                        {hasOpenModal && <p className="mt-0.5 text-xs leading-4 text-[#3D4E66]">
+                                          <span className="tabular-nums">#{invoice.departureId}</span> · {invoice.tripName}
+                                        </p>}
                                       </td>
-                                      {!hasOpenModal && <td className="wrap-anywhere px-2 py-2.5 align-top text-xs font-medium text-[#263449] 2xl:text-sm">
+                                      {!hasOpenModal && <td className="wrap-anywhere align-top text-xs font-medium text-[#263449] 2xl:text-sm">
                                         #{invoice.departureId} · {invoice.tripName}
                                       </td>}
-                                      <td className="px-1 py-2.5 text-right align-top 2xl:px-1.5">
-                                        <p className="whitespace-nowrap text-xs font-semibold tabular-nums text-[#263449] 2xl:text-sm">
+                                      <td className="text-right align-top">
+                                        <p className="text-xs font-semibold tabular-nums text-[#263449] [overflow-wrap:break-word] 2xl:text-sm">
                                           {formatVnd(invoice.totalAmount)}
                                         </p>
                                       </td>
-                                      <td className="px-1 py-2.5 text-center align-top 2xl:px-1.5">
+                                      <td className="text-center align-top">
                                         <InvoiceStatusBadge status={invoice.status} wrap />
                                       </td>
                                     </tr>
@@ -1052,16 +1180,18 @@ function InvoiceManagementWorkspaceInner({
                     )}
                   </>
                 )}
-                </MasterDetailSplit>
-              </>
+              </MasterDetailSplit>
             )}
 
             {/* TAB 3: CUSTOMER BOOKING & TICKET HISTORY (Connected to /api/staff/customers) */}
             {activeTab === "customers" && (
               <section aria-label="Tra cứu hóa đơn và vé theo khách hàng" className="space-y-6">
+                <MasterDetailSplit detail={detail} onClose={() => closeInvoiceDetail()} toolbar={(
                 <form
                   onSubmit={handleCustomerFilterSubmit}
-                  className={cn(filterToolbarClass, "grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_auto] print:hidden", hasOpenModal && "hidden xl:grid")}
+                  role="search"
+                  aria-label="Lọc lịch sử khách hàng"
+                  className={cn(filterToolbarClass, "space-y-3")}
                 >
                   <div className="flex min-w-0 flex-col justify-between gap-1.5">
                     <label htmlFor="customer-lookup-q" className="text-sm font-semibold">
@@ -1077,20 +1207,10 @@ function InvoiceManagementWorkspaceInner({
                       className={`${controlClass} w-full`}
                     />
                   </div>
-                  <div className="flex items-end">
-                    <button
-                      type="submit"
-                      className={
-                        hasOpenModal ? brandButtonClass : primaryYellowButtonClass
-                      }
-                    >
-                      <Search aria-hidden="true" className="size-4" />
-                      Tìm khách hàng
-                    </button>
-                  </div>
+                  <FilterActions onReset={handleResetCustomerFilters} />
                 </form>
 
-                <MasterDetailSplit detail={detail} onClose={() => closeInvoiceDetail()}>
+                )}>
                 {customerPageState.status === "loading" && (
                   <p role="status" className="py-10 text-center text-sm text-[#3D4E66]">
                     Đang tải danh sách khách hàng…
@@ -1149,7 +1269,8 @@ function InvoiceManagementWorkspaceInner({
                                 onClick={openRecordFromRow}>
                                 <th scope="row" className="px-3 py-3 text-left font-semibold text-[#263449]">
                                   <button type="button" data-record onClick={() => setSelectedCustomerId(cust.user_id)}
-                                    className={recordButtonClass} aria-label={`Xem lịch sử của ${cust.full_name}`}>
+                                    className={recordButtonClass} aria-current={selectedCustomerId === cust.user_id ? "true" : undefined}
+                                    aria-label={`Xem lịch sử của ${cust.full_name}`}>
                                     {cust.full_name}
                                   </button>{" "}
                                   <span className="font-mono text-xs text-[#3D4E66]">

@@ -471,6 +471,17 @@ page.on("response", (r) => { if (r.status() >= 500) unexpected5xx.push(`${r.stat
 try {
   await page.goto(`${BASE}/staff/invoices`, { waitUntil: "networkidle" });
   await page.getByRole("region", { name: "Bảng danh sách hóa đơn" }).waitFor({ timeout: 20000 });
+  for (const control of [page.getByRole("tab", { name: "Hóa đơn", exact: true }), page.getByRole("button", { name: "Áp dụng bộ lọc" })]) {
+    await control.evaluate(element => element.classList.add("hover:text-[#263449]"));
+    await control.hover();
+    const color = await control.evaluate(async element => {
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      await Promise.all(element.getAnimations().map(animation => animation.finished));
+      return getComputedStyle(element).color;
+    });
+    assert.equal(color, "rgb(255, 255, 255)", "Active blue controls must retain white text on hover");
+    await control.evaluate(element => element.classList.remove("hover:text-[#263449]"));
+  }
   const invoiceList = page.getByRole("region", { name: "Bảng danh sách hóa đơn" });
   assert.deepEqual((await invoiceList.getByRole("columnheader").allTextContents()).map(text => text.trim()),
     ["Hóa đơn", "Mã thanh toán", "Đặt lúc", "Thanh toán lúc", "Khách hàng", "Chuyến", "Tổng tiền", "Trạng thái"]);
@@ -498,20 +509,40 @@ try {
   const paidRow = page.getByRole("row").filter({
     has: page.getByRole("button", { name: `Xem hóa đơn #${paidOver.invoice_id}` }),
   });
+  const rowBackground = () => paidRow.evaluate(row => getComputedStyle(row).backgroundColor);
+  const restingRow = await rowBackground();
+  await paidRow.getByRole("cell").first().hover();
+  const hoveredRow = await rowBackground();
+  assert.equal(hoveredRow, "rgb(219, 234, 251)", "The row hover should be visible against the striped table");
+  assert.notEqual(hoveredRow, restingRow);
   await paidRow.getByRole("cell").first().click();
   await page.getByRole("heading", { name: `Hóa đơn #${paidOver.invoice_id}` }).waitFor({ timeout: 10000 });
   assert.equal(await bookingHandle.count(), 0, "The compact list must use its own column widths");
   await page.getByText("Tiền thực nhận", { exact: true }).waitFor({ timeout: 10000 });
   const tickets = page.getByRole("table", { name: "Vé trong hóa đơn" });
   assert.deepEqual(await tickets.getByRole("columnheader").allTextContents(), [
-    "Ghế · Hành khách", "Điểm đón", "Giá ghế theo chuyến", "Vé và lên xe",
+    "Ghế · Hành khách", "Điểm đón", "Giá/ghế", "Vé và lên xe",
   ]);
   assert.equal(await tickets.evaluate(table => getComputedStyle(table).display), "table");
+  const assertAlignedColumns = async width => {
+    const [masterColumns, detailColumns] = await Promise.all([
+      invoiceList.locator("thead").boundingBox(), tickets.locator("thead").boundingBox(),
+    ]);
+    assert.ok(masterColumns && detailColumns && Math.abs(masterColumns.y - detailColumns.y) <= 1
+      && Math.abs(masterColumns.height - detailColumns.height) <= 1,
+    `Both column header rows must line up at ${width}px: ${JSON.stringify({ masterColumns, detailColumns })}`);
+  };
+  await assertAlignedColumns(1440);
+  assert.equal(await rowBackground(), "rgb(196, 217, 246)", "The open row needs a persistent, distinct selection fill");
+  const highlightedOutline = await paidRow.evaluate(row => getComputedStyle(row).outlineStyle);
+  assert.equal(highlightedOutline, "solid", "Selection also has a visible perimeter");
 
   const layoutCheck = await page.evaluate((openId) => {
     const tableRegion = document.querySelector('[aria-label="Bảng danh sách hóa đơn"]');
+    const list = tableRegion?.closest('section[aria-label="Danh sách hóa đơn"]');
     const splitGrid = tableRegion?.closest(".xl\\:grid");
     const detailAside = document.querySelector("main aside");
+    const filters = document.querySelector('form[aria-label="Lọc hóa đơn"]');
     const ths = [...(tableRegion?.querySelectorAll("thead th") ?? [])];
     const colTitles = ths.map((th) => ({
       text: th.textContent?.trim(),
@@ -527,6 +558,10 @@ try {
       tableClientWidth: tableRegion?.clientWidth,
       tablePaneX: tableRegion?.getBoundingClientRect().x ?? 0,
       detailX: detailAside?.getBoundingClientRect().x ?? 0,
+      listTop: list?.getBoundingClientRect().top ?? 0,
+      detailTop: detailAside?.getBoundingClientRect().top ?? 0,
+      filterBottom: filters?.getBoundingClientRect().bottom ?? 0,
+      filterWidth: filters?.getBoundingClientRect().width ?? 0,
       colTitles,
       stickyPos: firstTh ? getComputedStyle(firstTh).position : "",
       cellBg: rowFirstCell ? getComputedStyle(rowFirstCell).backgroundColor : "",
@@ -534,6 +569,9 @@ try {
   }, paidOver.invoice_id);
 
   assert.ok(layoutCheck.tablePaneX < layoutCheck.detailX, "Desktop 1440px must show 2 side-by-side panes");
+  assert.ok(Math.abs(layoutCheck.listTop - layoutCheck.detailTop) <= 1, "Master and detail must start on the same line");
+  assert.ok(layoutCheck.filterBottom <= layoutCheck.detailTop && Math.abs(layoutCheck.filterWidth - layoutCheck.splitWidth) <= 1,
+    "Filters must span both panes above the split");
   assert.ok(Math.abs(layoutCheck.tablePaneWidth - layoutCheck.detailWidth) <= 16,
     `Desktop 1440px must split 50/50 (${layoutCheck.tablePaneWidth} vs ${layoutCheck.detailWidth})`);
   assert.ok(layoutCheck.detailWidth >= 500, `Detail pane too narrow: ${layoutCheck.detailWidth}px`);
@@ -573,6 +611,7 @@ try {
   // At 1280px and 1920px split view must fit 50/50 without unwanted horizontal scrollbars on desktop.
   await page.setViewportSize({ width: 1280, height: 900 });
   assert.equal(await tickets.evaluate(table => getComputedStyle(table).display), "table");
+  await assertAlignedColumns(1280);
   const layout1280 = await page.evaluate(() => {
     const region = document.querySelector('[aria-label="Bảng danh sách hóa đơn"]');
     const aside = document.querySelector("main aside");
@@ -588,6 +627,7 @@ try {
   await page.screenshot({ path: path.join(SHOTS, "invoice-split-1280.png"), fullPage: true });
 
   await page.setViewportSize({ width: 1920, height: 1080 });
+  await assertAlignedColumns(1920);
   const layout1920 = await page.evaluate(() => {
     const region = document.querySelector('[aria-label="Bảng danh sách hóa đơn"]');
     const aside = document.querySelector("main aside");
@@ -633,12 +673,12 @@ try {
 
   // Verify right pane order (tickets above invoice summary) & separated dates + payment breakdown
   const detailCheck = await page.evaluate(() => {
-    const ticketsHeading = [...document.querySelectorAll("h3")].find((h) => h.textContent?.includes("Danh sách vé"));
+    const ticketList = document.querySelector('section[aria-label="Chi tiết vé"]');
     const infoHeading = [...document.querySelectorAll("h3")].find((h) => h.textContent?.includes("Thông tin hóa đơn"));
     const detail = document.querySelector("main aside");
     const bodyText = (detail?.innerText ?? "").replace(/\s+/g, " ");
     return {
-      ticketsBeforeInfo: (ticketsHeading?.getBoundingClientRect().y ?? 9999) < (infoHeading?.getBoundingClientRect().y ?? 0),
+      ticketsBeforeInfo: (ticketList?.getBoundingClientRect().y ?? 9999) < (infoHeading?.getBoundingClientRect().y ?? 0),
       bodyText,
       textContent: (detail?.textContent ?? "").replace(/\s+/g, " "),
     };
@@ -788,7 +828,8 @@ try {
     return url.pathname === "/api/staff/customers" && !url.searchParams.has("q");
   });
   await customerSearch.fill("");
-  await page.getByRole("button", { name: "Tìm khách hàng" }).click();
+  await page.getByRole("search", { name: "Lọc lịch sử khách hàng" })
+    .getByRole("button", { name: "Áp dụng bộ lọc", exact: true }).click();
   const firstCustomersPage = await customersResponse;
   assert.equal(firstCustomersPage.status(), 200);
   const { pagination: customerPagination } = (await firstCustomersPage.json()).data;
@@ -800,7 +841,8 @@ try {
   await customerPager.getByText("Trang 2 / 2", { exact: true }).waitFor();
   assert.equal(await customerPager.getByRole("button", { name: "Trang sau" }).isDisabled(), true);
   await customerSearch.fill("Trần Khách Hàng");
-  await page.getByRole("button", { name: "Tìm khách hàng" }).click();
+  await page.getByRole("search", { name: "Lọc lịch sử khách hàng" })
+    .getByRole("button", { name: "Áp dụng bộ lọc", exact: true }).click();
   await page.getByRole("region", { name: "Danh sách khách hàng" }).getByText("Trần Khách Hàng", { exact: true }).waitFor();
   assert.equal(await customerPager.count(), 0);
 

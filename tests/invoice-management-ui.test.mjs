@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { staffInvoiceQuerySchema } from "../src/schemas/staff-invoice.ts";
 import {
   formatVietnamTimestamp,
   formatVietnamTimestampParts,
@@ -248,6 +249,26 @@ test("buildStaffInvoiceSearchParams sends only non-empty strict params with page
   assert.equal(filteredParams.get("responsible_user_id"), "3");
   assert.equal(filteredParams.get("search"), "GT123");
   assert.equal([...filteredParams.keys()].length, 6);
+
+  const dateParams = buildStaffInvoiceSearchParams(
+    normalizeInvoiceManagementQuery(
+      { fromDate: "2026-12-06", toDate: "2026-12-04" },
+      "Admin",
+    ),
+  );
+  assert.equal(dateParams.get("from_date"), "2026-12-06T00:00:00+07:00");
+  assert.equal(dateParams.get("to_date"), "2026-12-06T23:59:59.999+07:00");
+  assert.equal(
+    staffInvoiceQuerySchema.safeParse(Object.fromEntries(dateParams.entries())).success,
+    true,
+  );
+
+  const invalidDateQuery = normalizeInvoiceManagementQuery(
+    { fromDate: "2026-02-30", toDate: "not-a-date" },
+    "Admin",
+  );
+  assert.equal(invalidDateQuery.fromDate, null);
+  assert.equal(invalidDateQuery.toDate, null);
 });
 
 test("buildStaffTicketSearchParams classifies full ticket_code, phone digits, and passenger_name", () => {
@@ -477,4 +498,44 @@ test("formatVietnamTimestamp formats Asia/Ho_Chi_Minh dd/MM/yyyy HH:mm and handl
   assert.equal(formatVietnamTimestamp("2026-11-10T17:05:00.000Z"), "11/11/2026 00:05");
   assert.equal(formatVietnamTimestamp(null), "—");
   assert.equal(formatVietnamTimestamp("invalid"), "—");
+});
+
+test("normalizeInvoiceManagementQuery and M01 search params support strict trip_id filter", async () => {
+  const assertModule = await import("node:assert/strict");
+  const assert = assertModule.default;
+  const {
+    normalizeInvoiceManagementQuery,
+    buildStaffInvoiceSearchParams,
+    buildStaffTicketSearchParams,
+  } = await import("../src/lib/invoice-management-ui.ts");
+  const {
+    staffInvoiceQuerySchema,
+    staffTicketQuerySchema,
+  } = await import("../src/schemas/staff-invoice.ts");
+
+  const valid = normalizeInvoiceManagementQuery({ tripId: 7 }, "RouteMgr");
+  assert.equal(valid.tripId, 7);
+
+  for (const invalidTripId of [undefined, null, 0, -3, 1.5, "7"]) {
+    assert.equal(
+      normalizeInvoiceManagementQuery({ tripId: invalidTripId }, "Admin").tripId,
+      null,
+    );
+  }
+
+  const invoiceParams = buildStaffInvoiceSearchParams(valid);
+  assert.equal(invoiceParams.get("trip_id"), "7");
+  const parsedInvoice = staffInvoiceQuerySchema.safeParse(Object.fromEntries(invoiceParams));
+  assert.equal(parsedInvoice.success, true);
+  assert.equal(parsedInvoice.data.trip_id, 7);
+
+  const ticketParams = buildStaffTicketSearchParams(valid);
+  assert.equal(ticketParams.get("trip_id"), "7");
+  const parsedTicket = staffTicketQuerySchema.safeParse(Object.fromEntries(ticketParams));
+  assert.equal(parsedTicket.success, true);
+  assert.equal(parsedTicket.data.trip_id, 7);
+
+  const empty = normalizeInvoiceManagementQuery({}, "Admin");
+  assert.equal(buildStaffInvoiceSearchParams(empty).has("trip_id"), false);
+  assert.equal(buildStaffTicketSearchParams(empty).has("trip_id"), false);
 });
