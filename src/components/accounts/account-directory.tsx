@@ -5,24 +5,27 @@ import { Pagination } from "@/components/ui/pagination";
 import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
 
 import Link from "next/link";
-import { useRef, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useSession } from "next-auth/react";
-import { ChevronRight, ExternalLink, IdCard, Lock, LockOpen, Pencil, Plus, RefreshCw, Search, ShieldCheck, Trash2, UserCog } from "lucide-react";
+import { ChevronRight, ExternalLink, IdCard, Lock, LockOpen, Pencil, Plus, RefreshCw, ShieldCheck, Trash2, UserCog } from "lucide-react";
 import type { Role } from "@/schemas/auth";
 import { createInternalAccountSchema, internalAccountRoles, internalProfileFields, updateInternalAccountSchema, type InternalAccountPatch } from "@/schemas/admin";
 import { cn } from "@/lib/utils";
 import {
   PAGE_SIZES,
-  AccountClientError, ROLES, ROLE_LABELS, accountActions, createAccountSource, describeFailure,
+  ROLES, ROLE_LABELS, STATUS_LABELS, accountActions, createAccountSource, describeFailure,
   directoryCapabilities, formatDate, internalAccountClient, roleOptions,
-  type AccessResult, type AccountMutation, type AccountQuery, type AccountRow, type AccountSource, type AccountStatus, type Failure,
+  type AccessResult, type AccountMutation, type AccountQuery, type AccountRow, type AccountSource, type AccountStatus,
 } from "@/lib/customer-account-ui";
 import {
-  Avatar, Dialog, Drawer, EmptyBlock, Notice, RoleTag, SkeletonRows, Spinner, StatusTag, Tag,
+  Avatar, Dialog, Drawer, EmptyBlock, Notice, RoleTag, SkeletonRows, Spinner, StatusTag,
   buttonDanger, buttonGreen, buttonOutline, buttonOutlineDanger, buttonOutlineGreen, buttonYellow, smallButton,
 } from "./ui-parts";
 import { useLoad } from "./use-load";
-import { filterControlClass as input, filterToolbarClass } from "@/components/ui/filter-toolbar";
+import { useAccountSubmit } from "./use-account-submit";
+import { RemoveAccountDialog } from "./remove-account-dialog";
+import { filterControlClass as input, filterFieldClass } from "@/components/ui/filter-toolbar";
+import { FilterBar, FilterSelect } from "@/components/ui/filter-actions";
 import { Input } from "@/components/ui/input";
 
 
@@ -35,6 +38,8 @@ export function AccountDirectory() {
   const [source] = useState<AccountSource>(createAccountSource);
   const [query, setQuery] = useState<AccountQuery>({ page: 1, pageSize: 20, status: "Active" });
   const [search, setSearch] = useState("");
+  const [draftRole, setDraftRole] = useState<AccountQuery["role"]>(query.role);
+  const [draftStatus, setDraftStatus] = useState<AccountQuery["status"]>(query.status);
   const [detailId, setDetailId] = useState<number | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [creating, setCreating] = useState(false);
@@ -54,9 +59,14 @@ export function AccountDirectory() {
   const detail = detailId === null ? null : data?.items.find((row) => row.user_id === detailId) ?? null;
   const canWrite = enabled && !failure?.signIn && !(list.state.phase === "error" && list.state.status === 403);
 
-  function onSearch(event: FormEvent) {
-    event.preventDefault();
-    setQuery((current) => ({ ...current, page: 1, q: search.trim() || undefined }));
+  function onSearch() {
+    setQuery((current) => ({ ...current, page: 1, q: search.trim() || undefined, role: draftRole, status: draftStatus }));
+  }
+  function resetFilters() {
+    setSearch("");
+    setDraftRole(undefined);
+    setDraftStatus(undefined);
+    setQuery(current => ({ page: 1, pageSize: current.pageSize }));
   }
   function afterChange(message: string) {
     setPending(null);
@@ -67,6 +77,8 @@ export function AccountDirectory() {
     setCreating(false);
     setSearch(account.email);
     setQuery((current) => ({ page: 1, pageSize: current.pageSize, status: "Active", role: account.role, q: account.email }));
+    setDraftRole(account.role);
+    setDraftStatus("Active");
     afterChange(`Đã tạo tài khoản ${account.full_name}`);
   }
 
@@ -90,33 +102,20 @@ export function AccountDirectory() {
 
       {notice && <Notice tone="info" title={notice} />}
 
-      <form onSubmit={onSearch} className={cn(filterToolbarClass, "grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(10rem,1fr)_minmax(0,10rem)_minmax(0,10rem)_auto]")}>
-        <label className="relative">
-          <span className="sr-only">Tìm tài khoản</span>
-          <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[#5C636A]" />
+      <FilterBar label="Lọc tài khoản" onApply={onSearch} onReset={resetFilters}>
+        <label className={filterFieldClass}>
+          Tìm tài khoản
           <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} maxLength={100}
-            placeholder="Tìm theo tên hoặc email" className={cn(input, "pl-9")} />
+            placeholder="Tên hoặc email" className={input} />
         </label>
-        <label>
-          <span className="sr-only">Vai trò</span>
-          <select value={query.role ?? ""} className={input}
-            onChange={(event) => setQuery((current) => ({ ...current, page: 1, role: (event.target.value || undefined) as Role | undefined }))}>
-            <option value="">Tất cả vai trò</option>
-            {ROLES.map((role) => <option key={role} value={role}>{ROLE_LABELS[role]}</option>)}
-          </select>
-        </label>
-        <label>
-          <span className="sr-only">Trạng thái</span>
-          <select value={query.status ?? ""} className={input}
-            onChange={(event) => setQuery((current) => ({ ...current, page: 1, status: (event.target.value || undefined) as AccountQuery["status"] }))}>
-            <option value="">Tất cả trạng thái</option>
-            <option value="Active">Đang hoạt động</option>
-            <option value="Locked">Đã khóa</option>
-            <option value="Deleted">Đã xóa</option>
-          </select>
-        </label>
-        <button type="submit" className={buttonOutline}>Tìm</button>
-      </form>
+        <FilterSelect label="Vai trò" value={draftRole ?? ""}
+          onChange={event => setDraftRole((event.target.value || undefined) as AccountQuery["role"])}
+          options={[{ value: "", label: "Tất cả vai trò" }, ...ROLES.map(value => ({ value, label: ROLE_LABELS[value] }))]} />
+        <FilterSelect label="Trạng thái" value={draftStatus ?? ""}
+          onChange={event => setDraftStatus((event.target.value || undefined) as AccountQuery["status"])}
+          options={[{ value: "", label: "Tất cả trạng thái" }, { value: "Active", label: "Đang hoạt động" },
+            { value: "Locked", label: "Đã khóa" }]} />
+      </FilterBar>
 
       <section aria-label="Danh sách tài khoản" className="overflow-hidden rounded-[8px] border border-[#D8E2EF] bg-white">
         {failure && !data ? (
@@ -128,7 +127,7 @@ export function AccountDirectory() {
         ) : data.items.length === 0 ? (
           <EmptyBlock icon={<IdCard aria-hidden="true" className="size-10" />} title="Không tìm thấy tài khoản phù hợp"
             action={<button type="button" className={buttonOutline}
-              onClick={() => { setSearch(""); setQuery((current) => ({ page: 1, pageSize: current.pageSize })); }}>Đặt lại bộ lọc</button>}>
+              onClick={resetFilters}>Xem toàn bộ</button>}>
             Thử đổi từ khóa, vai trò hoặc trạng thái.
           </EmptyBlock>
         ) : (
@@ -153,7 +152,10 @@ export function AccountDirectory() {
       )}
       {canWrite && pending?.kind === "delete" && (
         <RemoveAccountDialog account={pending.account} onClose={() => setPending(null)}
-          onDone={() => afterChange(`Đã xóa mềm tài khoản ${pending.account.full_name}`)} />
+          onDone={() => {
+            if (data?.items.length === 1 && query.page > 1) setQuery(current => ({ ...current, page: current.page - 1 }));
+            afterChange(`Đã xóa tài khoản ${pending.account.full_name}`);
+          }} />
       )}
 
       {canWrite && pending?.kind === "role" && (
@@ -183,9 +185,9 @@ function RowActions({ account, actorId, onDetail, onAction, compact }: { account
           compact ? "justify-start" : "justify-end")}>
         Xem chi tiết <ChevronRight aria-hidden="true" className="size-4" />
       </button>
-      {account.deleted_at || actions.isSelf ? (
+      {actions.isSelf ? (
         <span className="col-span-2 text-right text-xs text-[#3D4E66]">
-          {account.deleted_at ? "Lưu trữ" : "Tài khoản của bạn"}
+          Tài khoản của bạn
         </span>
       ) : (
         <>
@@ -221,10 +223,6 @@ function NameCell({ account, actorId }: { account: AccountRow; actorId: number |
   );
 }
 
-function DirectoryStatus({ account }: { account: AccountRow }) {
-  return account.deleted_at ? <Tag tone="neutral">Đã xóa</Tag> : <StatusTag status={account.status} />;
-}
-
 function AccountTable({ rows, actorId, onDetail, onAction }: RowProps) {
   return (
     <div className="hidden overflow-x-auto xl:block">
@@ -243,7 +241,7 @@ function AccountTable({ rows, actorId, onDetail, onAction }: RowProps) {
             <tr key={account.user_id} className={cn("bg-white even:bg-[#F7FAFE] hover:bg-[#EEF4FC]", recordRowClass)} onClick={openRecordFromRow}>
               <td className="px-4 py-3"><NameCell account={account} actorId={actorId} /></td>
               <td className="px-4 py-3"><RoleTag role={account.role} /></td>
-              <td className="px-4 py-3 text-center"><DirectoryStatus account={account} /></td>
+              <td className="px-4 py-3 text-center"><StatusTag status={account.status} /></td>
               <td className="whitespace-nowrap px-4 py-3 text-[#3D4E66]">{formatDate(account.created_at)}</td>
               <td className="w-[340px] px-4 py-3">
                 <RowActions account={account} actorId={actorId} onDetail={onDetail} onAction={onAction} />
@@ -268,10 +266,10 @@ function AccountCards({ rows, actorId, onDetail, onAction }: RowProps) {
               <RoleTag role={account.role} />
             </div>
             <div className="flex items-center gap-2 text-xs text-[#3D4E66]">
-              <DirectoryStatus account={account} /> Tạo {formatDate(account.created_at)}
+              <StatusTag status={account.status} /> Tạo {formatDate(account.created_at)}
             </div>
             <RowActions account={account} actorId={actorId} onDetail={onDetail} onAction={onAction} compact />
-            {!account.deleted_at && actions.roleChangeHint && !actions.isSelf && <p className="text-xs text-[#3D4E66]">Không đổi được vai trò: {actions.roleChangeHint.toLowerCase()}.</p>}
+            {actions.roleChangeHint && !actions.isSelf && <p className="text-xs text-[#3D4E66]">Không đổi được vai trò: {actions.roleChangeHint.toLowerCase()}.</p>}
           </li>
         );
       })}
@@ -287,7 +285,7 @@ function AccountDetailDrawer({ account, actorId, onClose, onAction }: { account:
         <Avatar name={account.full_name} size="lg" />
         <div className="min-w-0">
           <h2 id="account-detail-title" className="truncate text-base font-bold">{account.full_name}</h2>
-          <div className="mt-1 flex flex-wrap gap-1.5"><RoleTag role={account.role} /><DirectoryStatus account={account} /></div>
+          <div className="mt-1 flex flex-wrap gap-1.5"><RoleTag role={account.role} /><StatusTag status={account.status} /></div>
         </div>
       </div>}
       footer={<div className="flex justify-end"><button type="button" onClick={onClose} className={buttonOutline}>Đóng</button></div>}>
@@ -297,9 +295,8 @@ function AccountDetailDrawer({ account, actorId, onClose, onAction }: { account:
             ["Email", account.email || "Chưa có"],
             ["Số điện thoại", account.phone || "Chưa có"],
             ["Vai trò", ROLE_LABELS[account.role]],
-            ["Trạng thái", account.deleted_at ? "Đã xóa" : account.status === "Active" ? "Đang hoạt động" : "Đã khóa"],
+            ["Trạng thái", STATUS_LABELS[account.status]],
             ["Ngày tạo tài khoản", formatDate(account.created_at)],
-            ...(account.deleted_at ? [["Ngày xóa mềm", formatDate(account.deleted_at)]] : []),
           ].map(([label, value]) => (
             <div key={label} className="flex justify-between gap-3 py-2.5">
               <dt className="text-[#3D4E66]">{label}</dt>
@@ -320,18 +317,18 @@ function AccountDetailDrawer({ account, actorId, onClose, onAction }: { account:
           </Link>
         )}
 
-        {!account.deleted_at && account.role !== "Customer" && (
+        {(account.role !== "Customer" || !actions.isSelf) && (
           <div className="flex flex-wrap gap-2">
-            <button type="button" className={buttonOutline} onClick={() => onAction({ kind: "edit", account })}>
+            {account.role !== "Customer" && <button type="button" className={buttonOutline} onClick={() => onAction({ kind: "edit", account })}>
               <Pencil aria-hidden="true" className="size-4" /> Sửa thông tin
-            </button>
+            </button>}
             {!actions.isSelf && <button type="button" className={buttonOutlineDanger} onClick={() => onAction({ kind: "delete", account })}>
-              <Trash2 aria-hidden="true" className="size-4" /> Xóa mềm
+              <Trash2 aria-hidden="true" className="size-4" /> Xóa
             </button>}
           </div>
         )}
 
-        {!account.deleted_at && (actions.isSelf ? (
+        {actions.isSelf ? (
           <p className="text-sm text-[#5C636A]">Không thể tự thay đổi vai trò hoặc khóa tài khoản của bạn.</p>
         ) : (
           <div className="space-y-2">
@@ -350,27 +347,10 @@ function AccountDetailDrawer({ account, actorId, onClose, onAction }: { account:
             )}
             <p className="text-xs text-[#5C636A]">Khóa tài khoản sẽ đăng xuất người dùng khỏi mọi thiết bị.</p>
           </div>
-        ))}
+        )}
       </div>
     </Drawer>
   );
-}
-
-function useSubmit(action: AccountMutation) {
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<Failure | null>(null);
-  const inFlight = useRef(false);
-  async function run(task: () => Promise<void>) {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    setBusy(true);
-    setFailure(null);
-    try { await task(); } catch (cause) {
-      const error = cause instanceof AccountClientError ? cause : new AccountClientError(0, "NETWORK_ERROR", "");
-      setFailure(describeFailure(error.code, error.status, action));
-    } finally { inFlight.current = false; setBusy(false); }
-  }
-  return { busy, failure, run };
 }
 
 function InternalAccountEditor({ account, onClose, onDone }: {
@@ -378,7 +358,7 @@ function InternalAccountEditor({ account, onClose, onDone }: {
 }) {
   const [role, setRole] = useState<(typeof internalAccountRoles)[number]>("RouteMgr");
   const [invalid, setInvalid] = useState(false);
-  const { busy, failure, run } = useSubmit(account ? "edit" : "create");
+  const { busy, failure, run } = useAccountSubmit(account ? "edit" : "create");
   const title = account ? "Sửa tài khoản nội bộ" : "Tạo tài khoản nội bộ";
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -433,27 +413,9 @@ function InternalAccountEditor({ account, onClose, onDone }: {
   );
 }
 
-function RemoveAccountDialog({ account, onClose, onDone }: {
-  account: AccountRow; onClose: () => void; onDone: () => void;
-}) {
-  const { busy, failure, run } = useSubmit("delete");
-  return (
-    <Dialog title="Xóa mềm tài khoản" labelledBy="delete-internal-account-title" busy={busy} onClose={onClose} actions={<>
-      <button type="button" className={buttonOutline} disabled={busy} onClick={onClose}>Hủy</button>
-      <button type="button" className={buttonDanger} disabled={busy}
-        onClick={() => run(async () => { await internalAccountClient.remove(account.user_id); onDone(); })}>
-        {busy ? <Spinner /> : <Trash2 aria-hidden="true" className="size-4" />} Xóa mềm
-      </button>
-    </>}>
-      <p className="wrap-anywhere text-sm">Tài khoản <strong>{account.full_name}</strong> ({account.email}) sẽ chuyển vào mục Đã xóa và kết thúc mọi phiên đăng nhập. Lịch sử liên quan được giữ để tra cứu.</p>
-      {failure && <Notice tone="danger" title={failure.title}>{failure.detail}</Notice>}
-    </Dialog>
-  );
-}
-
 function RoleDialog({ account, source, onClose, onDone }: { account: AccountRow; source: AccountSource; onClose: () => void; onDone: (role: Role) => void }) {
   const [role, setRole] = useState<Role>(account.role);
-  const { busy, failure, run } = useSubmit("role");
+  const { busy, failure, run } = useAccountSubmit("role");
   const options = roleOptions(account);
   return (
     <Dialog labelledBy="role-dialog-title" busy={busy} onClose={onClose}
@@ -490,7 +452,7 @@ function RoleDialog({ account, source, onClose, onDone }: { account: AccountRow;
 }
 
 function LockDialog({ account, source, locking, onClose, onDone }: { account: AccountRow; source: AccountSource; locking: boolean; onClose: () => void; onDone: () => void }) {
-  const { busy, failure, run } = useSubmit(locking ? "lock" : "unlock");
+  const { busy, failure, run } = useAccountSubmit(locking ? "lock" : "unlock");
   const target: AccountStatus = locking ? "Locked" : "Active";
   return (
     <Dialog labelledBy="lock-dialog-title" busy={busy} onClose={onClose}

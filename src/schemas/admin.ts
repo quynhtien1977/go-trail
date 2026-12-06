@@ -10,7 +10,7 @@ export const settingKeys = Object.keys(settingRanges) as [keyof typeof settingRa
 export const updateSettingSchema = z.strictObject({ setting_value: z.string().regex(/^[1-9]\d{0,4}$/) });
 
 export const userQuerySchema = pageQuerySchema.extend({ q: singleLine(100).optional(),
-  role: z.enum(userRoles).optional(), status: z.enum(["Active", "Locked", "Deleted"]).optional() });
+  role: z.enum(userRoles).optional(), status: z.enum(["Active", "Locked"]).optional() });
 
 export const internalAccountRoles = ["RouteMgr", "HRMgr", "Leader", "Admin"] as const;
 export const internalProfileFields = ["email", "full_name", "phone"] as const;

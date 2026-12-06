@@ -34,6 +34,7 @@ export type CustomerRow = Prisma.UserGetPayload<{ select: ReturnType<typeof cust
 function customerWhere(scope: InvoiceScope, query?: { q?: string; status?: UserStatus }): Prisma.UserWhereInput {
   return {
     role: "Customer",
+    deleted_at: null,
     ...(scope.responsible_user_id === undefined ? {} : { invoices: { some: operationalInvoices(scope) } }),
     ...(query?.status ? { status: query.status } : {}),
     ...(query?.q ? { OR: [

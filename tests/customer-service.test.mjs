@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { before, beforeEach, after, test } from "node:test";
 import { createTestDatabase } from "./helpers/test-database.mjs";
+import * as accounts from "../src/server/services/accounts.ts";
+import { listUsers } from "../src/server/services/admin.ts";
 import { listCustomers, readCustomer, listOwnBookings } from "../src/server/services/customers.ts";
+import { readStaffInvoice } from "../src/server/services/staff-invoices.ts";
 
 let database, db, actors, invoices, departures;
 const summaryKeys = ["user_id", "full_name", "email", "phone", "status", "created_at", "invoice_count", "last_booking_at"].sort();
@@ -99,6 +102,35 @@ test("C03 never exposes credentials, auth version or ticket codes", async () => 
     assert.deepEqual(Object.keys(booking).sort(), bookingKeys);
     for (const ticket of booking.tickets) assert.deepEqual(Object.keys(ticket).sort(), ticketKeys);
   }
+});
+
+test("Admin can delete a customer and hide the profile while staff retains paid invoices and tickets", async () => {
+  const customerId = actors.Alpha.user_id;
+  for (const role of ["Alpha", "Owner1", "HRMgr", "Leader"]) {
+    await assert.rejects(accounts.removeAccount(db, actors[role], customerId), { code: "FORBIDDEN" });
+  }
+  const invoiceId = invoices.alphaOne.invoice_id;
+  assert.equal((await readStaffInvoice(db, actors.Owner1, invoiceId)).customer_profile_available, true);
+  const removed = await accounts.removeAccount(db, actors.Admin, customerId);
+  assert.deepEqual(await accounts.removeAccount(db, actors.Admin, customerId), removed);
+  const stored = await db.user.findUniqueOrThrow({ where: { user_id: customerId } });
+  assert.equal(stored.deleted_at.toISOString(), removed.deleted_at);
+  assert.equal(stored.status, "Locked");
+  assert.equal(stored.auth_version, 1);
+  await assert.rejects(listOwnBookings(db, actors.Alpha), { code: "UNAUTHENTICATED" });
+  await assert.rejects(accounts.updateAccountAccess(db, actors.Admin, customerId, { status: "Active" }), { code: "NOT_FOUND" });
+  for (const reader of [actors.Admin, actors.Owner1]) {
+    assert.equal((await listCustomers(db, reader, { q: "Alpha" })).pagination.totalItems, 0);
+    assert.equal((await listCustomers(db, reader, { status: "Locked" })).items.some(row => row.user_id === customerId), false);
+    await assert.rejects(readCustomer(db, reader, customerId), { code: "NOT_FOUND" });
+    const invoice = await readStaffInvoice(db, reader, invoiceId);
+    assert.equal(invoice.customer.user_id, customerId);
+    assert.equal(invoice.customer_profile_available, false);
+    assert.equal(invoice.status, "Paid");
+    assert.deepEqual(invoice.tickets.map(ticket => ticket.status), ["Valid", "Valid"]);
+  }
+  assert.equal((await listUsers(db, actors.Admin, { role: "Customer" })).items.some(row => row.user_id === customerId), false);
+  assert.equal(await db.auditLog.count({ where: { table_name: "users", record_id: String(customerId), action: "CustomerAccountDeleted" } }), 1);
 });
 
 test("C03 history is newest first with exact VND strings, UTC and the invoice employee snapshot", async () => {

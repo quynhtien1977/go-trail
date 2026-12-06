@@ -21,6 +21,6 @@ export async function DELETE(request: Request, context: Context) {
     requireRole(actor, ["Admin"]);
     assertSameOrigin(request);
     const { id } = await context.params;
-    return json(await accountsService.removeInternalAccount(actor, parseId(id)));
+    return json(await accountsService.removeAccount(actor, parseId(id)));
   } catch (error) { return errorResponse(error); }
 }

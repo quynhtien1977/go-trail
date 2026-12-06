@@ -256,12 +256,15 @@ export function updateAccountAccess(userId: number, patch: AccessPatch, signal?:
 export const internalAccountClient = {
   create: (input: InternalAccountInput) => request<AccessResult>("/api/admin/users", undefined, input, "POST"),
   update: (id: number, input: InternalAccountPatch) => request<AccessResult>(`/api/admin/users/${id}`, undefined, input),
-  remove: (id: number) => request<{ user_id: number; deleted_at: string }>(`/api/admin/users/${id}`, undefined, undefined, "DELETE"),
 };
+
+export function deleteAccount(id: number) {
+  return request<{ user_id: number; deleted_at: string }>(`/api/admin/users/${id}`, undefined, undefined, "DELETE");
+}
 
 // ---------- Account directory source ----------
 
-export type AccountQuery = Omit<CustomerQuery, "status"> & { role?: Role; status?: AccountStatus | "Deleted" };
+export type AccountQuery = CustomerQuery & { role?: Role };
 export type AccountPage = Page<AccountRow> & { roleCounts?: Record<Role, number> };
 
 export type AccountSource = {
@@ -285,9 +288,8 @@ export function createAccountSource(): AccountSource {
   return {
     isDemo: false,
     async list(query, signal) {
-      const { role, status, ...filters } = query;
+      const { role, ...filters } = query;
       const params = customerSearchParams(filters);
-      if (status) params.set("status", status);
       if (role) params.set("role", role);
       const page = await request<Page<Omit<AccountRow, "has_staff_profile"> & { is_staff: boolean }>>(
         `/api/admin/users?${params}`, signal,

@@ -11,7 +11,7 @@ import { canLoginAtGate, type LoginGate } from "@/lib/auth-portal";
 import { bindDb } from "./bind-db";
 import { findCredentialUser, insertCustomer, readProfile, withAccountAccessTransaction,
   findAccountWithStaff, countActiveAdmins, changeAccountAccess, readPortalProfile, readAdminOverview, saveCustomerProfile,
-  insertLoginAccount, isDuplicateEmail, saveInternalProfile, archiveInternalAccount } from "@/server/repositories/accounts";
+  insertLoginAccount, isDuplicateEmail, saveInternalProfile, archiveAccount } from "@/server/repositories/accounts";
 import { lockStaff, updateStaff as updateStaffRecord } from "@/server/repositories/staff";
 import { createStaff } from "./staff";
 
@@ -141,17 +141,19 @@ export async function updateInternalAccount(db: Database, identity: Actor, userI
   }
 }
 
-export async function removeInternalAccount(db: Database, identity: Actor, userId: number, now = new Date()) {
+export async function removeAccount(db: Database, identity: Actor, userId: number, now = new Date()) {
   assertUserId(userId);
   return withAccountAccessTransaction(db, async (tx) => {
     const actor = await requireActor(tx, identity);
     requireRole(actor, ["Admin"]);
     const target = await findAccountWithStaff(tx, userId);
-    if (!target || target.role === "Customer") throw new AppError("NOT_FOUND", 404);
+    if (!target) throw new AppError("NOT_FOUND", 404);
     if (target.deleted_at) return { user_id: userId, deleted_at: target.deleted_at.toISOString() };
     await preserveActiveAdmin(tx, target);
-    await archiveInternalAccount(tx, userId, now);
-    await writeAudit(tx, actor.user_id, { action: "InternalAccountDeleted", record_id: userId, role: target.role });
+    await archiveAccount(tx, userId, now);
+    await writeAudit(tx, actor.user_id, target.role === "Customer"
+      ? { action: "CustomerAccountDeleted", record_id: userId }
+      : { action: "InternalAccountDeleted", record_id: userId, role: target.role });
     return { user_id: userId, deleted_at: now.toISOString() };
   });
 }
@@ -191,4 +193,4 @@ export async function registerRateLimitedCustomer(db: Database, input: unknown, 
 }
 
 export const accountsService = bindDb({ registerRateLimitedCustomer, updateAccountAccess, readCurrentProfile, updateCustomerProfile,
-  readCurrentPortalProfile, readAdminPortal, createInternalAccount, updateInternalAccount, removeInternalAccount });
+  readCurrentPortalProfile, readAdminPortal, createInternalAccount, updateInternalAccount, removeAccount });
