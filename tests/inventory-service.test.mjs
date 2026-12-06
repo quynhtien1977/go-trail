@@ -111,11 +111,11 @@ describe("I02 supply catalog and stock receipt (SCRUM-68)", () => {
 
     const updated = await updateSupplyItem(db, hrUser, item.item_id, {
       name: "Áo mưa cánh dơi",
-      unit: "bộ",
+      unit: "cái",
       is_active: false,
     });
     assert.equal(updated.name, "Áo mưa cánh dơi");
-    assert.equal(updated.unit, "bộ");
+    assert.equal(updated.unit, "cái");
     assert.equal(updated.is_active, false);
 
     const fromDb = await db.supplyItem.findUnique({ where: { item_id: item.item_id } });
@@ -150,15 +150,36 @@ describe("I02 supply catalog and stock receipt (SCRUM-68)", () => {
     assert.equal(foodOnly.items[0].name, "Lương khô");
   });
 
-  test("a supply photo is optional and only accepts the public supplies folder", async () => {
+  test("a supply photo accepts public HTTPS URLs and preserves Supabase photos", async () => {
     const item = await createSupplyItem(db, hrUser, { name: "Nước uống", category: "Drink", unit: "chai" });
     assert.equal(item.image_url, null);
     const base = "https://abcdefghijklmnopqrst.supabase.co/storage/v1/object/public/gotrail-media";
-    await assert.rejects(updateSupplyItem(db, hrUser, item.item_id, { image_url: `${base}/fleet/coach.webp` }),
+    await assert.rejects(updateSupplyItem(db, hrUser, item.item_id, { image_url: "javascript:alert(1)" }),
       { code: "INVALID_INPUT" });
     const imageUrl = `${base}/supplies/assets/water.webp`;
     assert.equal((await updateSupplyItem(db, hrUser, item.item_id, { image_url: imageUrl })).image_url, imageUrl);
     assert.equal((await listSupplyItems(db, hrUser)).items[0].image_url, imageUrl);
+    const external = "https://images.unsplash.com/photo-150?auto=format&fit=crop&w=800";
+    assert.equal((await updateSupplyItem(db, hrUser, item.item_id, { image_url: external })).image_url, external);
+    const created = await createSupplyItem(db, adminUser, { name: "Ảnh bên ngoài", category: "Gear", unit: "cái", image_url: external });
+    assert.equal((await readSupplyItem(db, hrUser, created.item_id)).image_url, external);
+    assert.equal((await updateSupplyItem(db, hrUser, item.item_id, { image_url: null })).image_url, null);
+  });
+
+  test("unit cannot change before or after receiving stock, and a rejected edit is atomic", async () => {
+    const item = await createSupplyItem(db, hrUser, { name: "Nước đóng chai", category: "Drink", unit: "chai" });
+    for (const actor of [hrUser, adminUser]) {
+      await assert.rejects(updateSupplyItem(db, actor, item.item_id, { unit: "thùng", name: "Đổi trái phép" }),
+        { code: "SUPPLY_UNIT_IMMUTABLE", status: 409 });
+    }
+    await receiveSupply(db, hrUser, { item_id: item.item_id, quantity: 4, unit_cost: "5000", idempotency_key: testKey(998) });
+    await assert.rejects(updateSupplyItem(db, hrUser, item.item_id, { unit: "thùng" }),
+      { code: "SUPPLY_UNIT_IMMUTABLE", status: 409 });
+    assert.equal(await db.auditLog.count({ where: { action: "SupplyItemUpdated" } }), 0);
+    const unchanged = await readSupplyItem(db, hrUser, item.item_id);
+    assert.deepEqual([unchanged.name, unchanged.unit, unchanged.on_hand], ["Nước đóng chai", "chai", 4]);
+    const changed = await updateSupplyItem(db, hrUser, item.item_id, { unit: " chai ", unit_price: "6000" });
+    assert.deepEqual([changed.unit, changed.unit_price, changed.on_hand], ["chai", "6000", 4]);
   });
 
   test("HRMgr and Admin can receive stock (nhập kho) into append-only ledger", async () => {

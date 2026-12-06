@@ -1,7 +1,8 @@
 import { z } from "zod";
+import type { Page } from "./catalog";
 import { exportIds, importRowLimit } from "./data-transfer";
 import { vndAmount } from "./expense";
-import { storageImageUrl } from "./storage-image";
+import { supplyImageUrl } from "./storage-image";
 
 export const supplyCategories = ["Food", "Drink", "Gear", "Medical"] as const;
 export type SupplyCategory = (typeof supplyCategories)[number];
@@ -15,7 +16,7 @@ export const createSupplyItemSchema = z.strictObject({
   name: z.string().trim().min(1).max(100),
   category: z.enum(supplyCategories),
   unit: z.string().trim().min(1).max(50),
-  image_url: storageImageUrl("supplies"),
+  image_url: supplyImageUrl,
 });
 
 export const updateSupplyItemSchema = z.strictObject({
@@ -24,7 +25,7 @@ export const updateSupplyItemSchema = z.strictObject({
   name: z.string().trim().min(1).max(100).optional(),
   category: z.enum(supplyCategories).optional(),
   unit: z.string().trim().min(1).max(50).optional(),
-  image_url: storageImageUrl("supplies"),
+  image_url: supplyImageUrl,
   is_active: z.boolean().optional(),
 }).refine((value) => Object.values(value).some((v) => v !== undefined));
 
@@ -58,6 +59,7 @@ export const supplyItemQuerySchema = z.strictObject({
     z.boolean(),
     z.enum(["true", "false"]).transform((v) => v === "true"),
   ]).optional(),
+  include_summary: z.literal("true").optional(),
 });
 
 // Chosen rows (ids) or the list filters; an empty object exports the whole catalog.
@@ -74,7 +76,7 @@ export const supplyImportRowSchema = z.strictObject({
   unit: supplyImportText(50),
   unit_price: vndAmount.nullish(),
   low_stock_threshold: z.number().int().min(0).max(2147483647).nullish(),
-  image_url: storageImageUrl("supplies"),
+  image_url: supplyImageUrl,
 });
 export const supplyImportSchema = z.strictObject({ rows: z.array(supplyImportRowSchema).min(1).max(importRowLimit) });
 // "Nước  Suối" and "nước suối" are the same item for duplicate checks.
@@ -82,7 +84,9 @@ export const supplyNameKey = (name: string) => name.normalize("NFC").trim().repl
 
 export type SupplyExportInput = z.input<typeof supplyExportSchema>;
 export type SupplyImportRow = z.infer<typeof supplyImportRowSchema>;
-export type SupplyImportResult = { created: number; skipped: string[] };
+export type SupplyImportResult = { created: number; restored?: number; skipped: string[] };
+export type SupplyStockSummary = { active: number; low_stock: number; inactive: number };
+export type SupplyItemPage = Page<SupplyItemDto> & { summary?: SupplyStockSummary };
 export type CreateSupplyItemInput = z.infer<typeof createSupplyItemSchema>;
 export type UpdateSupplyItemInput = z.infer<typeof updateSupplyItemSchema>;
 export type ReceiveSupplyInput = z.infer<typeof receiveSupplySchema>;

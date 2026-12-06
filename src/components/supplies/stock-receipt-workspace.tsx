@@ -2,20 +2,20 @@
 
 import { Pagination } from "@/components/ui/pagination";
 
-import { filterGridClass } from "@/components/ui/filter-toolbar";
+import { FilterBar, FilterSelect } from "@/components/ui/filter-actions";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Printer } from "lucide-react";
-import { buttonOutline, Notice, SkeletonRows } from "@/components/accounts/ui-parts";
+import { buttonOutline, Notice, SkeletonRows, StatTile } from "@/components/accounts/ui-parts";
 import { useLoad } from "@/components/accounts/use-load";
-import { Pill, SelectField, TextAreaField } from "@/components/staff-ops/shared";
+import { Pill, TextAreaField } from "@/components/staff-ops/shared";
 import { BackLink } from "@/components/ui/back-link";
 import { Button } from "@/components/ui/button";
-import { DetailPaneShell, MasterDetailSplit, useMasterColumnWidths } from "@/components/ui/master-detail-split";
+import { DetailPaneShell, MasterDetailSplit, alignedColumnHeaderClass, alignedPaneHeaderClass, useMasterColumnWidths } from "@/components/ui/master-detail-split";
 import { openRecordFromRow, recordRowClass } from "@/components/ui/record-activation";
 import { formatMoney } from "@/lib/admin-insights-ui";
-import { AccountClientError, formatDate, request } from "@/lib/customer-account-ui";
+import { AccountClientError, request } from "@/lib/customer-account-ui";
 import { formatVietnamTimestamp } from "@/lib/vietnam-time";
 import { VietnamTimeCell } from "@/components/ui/vietnam-time-cell";
 import { cn } from "@/lib/utils";
@@ -23,6 +23,7 @@ import { stockReceiptStatuses, type StockReceiptDetail, type StockReceiptList, t
 import { StockReceiptEditor } from "./stock-receipt-editor";
 import type { SupplierDto } from "@/schemas/suppliers";
 import { SupplierDialog } from "./supplier-dialog";
+import { RemoveWarehouseRecordDialog } from "./remove-warehouse-record-dialog";
 
 const endpoint = "/api/staff/supplies/receipts";
 const labels = { Draft: "Nháp", Pending: "Chờ duyệt", Returned: "Đã trả lại", Posted: "Đã nhập kho" } as const;
@@ -48,12 +49,14 @@ function ReceiptView({ role, initialSupplierId }: { role: ReceiptRole; initialSu
   const [source, setSource] = useState<"current" | "legacy">("current");
   const [status, setStatus] = useState<StockReceiptStatus | "">("");
   const [supplierId, setSupplierId] = useState(initialSupplierId);
+  const [draft, setDraft] = useState({ source, status, supplierId });
   const [addingSupplier, setAddingSupplier] = useState(false);
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<number | null>(null);
-  const receiptColumns = useMasterColumnWidths({ receipt: 100, created: 150, invoiceDate: 125 });
+  const receiptColumns = useMasterColumnWidths({ receipt: 100, created: 150 });
   const compact = selected !== null;
   const [editor, setEditor] = useState<ReceiptEditor | null>(null);
+  const [removing, setRemoving] = useState<StockReceiptDetail | null>(null);
   const [revoked, setRevoked] = useState(false);
   const [notice, setNotice] = useState("");
 
@@ -61,6 +64,7 @@ function ReceiptView({ role, initialSupplierId }: { role: ReceiptRole; initialSu
   const savedScrollYRef = useRef<number | null>(null);
   const detailHeadingId = useId();
   const detailHeadingRef = useRef<HTMLHeadingElement>(null);
+  const createButton = useRef<HTMLButtonElement>(null);
 
   function openDetail(receiptId: number) {
     if (selected === receiptId) return;
@@ -113,6 +117,7 @@ function ReceiptView({ role, initialSupplierId }: { role: ReceiptRole; initialSu
   if (revoked) return <SignInNotice />;
   const records = list.state.phase === "ready" ? list.state.data : null;
   const current = selected !== null && detail.state.phase === "ready" ? detail.state.data : null;
+  const summary = records?.source === "current" ? records.summary : null;
 
   function refresh(row: StockReceiptDetail, message: string) {
     setNotice(message);
@@ -127,24 +132,45 @@ function ReceiptView({ role, initialSupplierId }: { role: ReceiptRole; initialSu
       headingId={detailHeadingId}
       headingRef={detailHeadingRef}
       ariaLabel="Chi tiết phiếu nhập"
+      headerClassName={alignedPaneHeaderClass}
       title={`Phiếu nhập kho PN-${selected}`}
-      subtitle={current ? <p className="tabular-nums">Lập phiếu lúc {formatVietnamTimestamp(current.created_at)}</p> : undefined}
+      subtitle={current ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 tabular-nums">
+          <span>Lập phiếu lúc {formatVietnamTimestamp(current.created_at)}</span>
+          <span className="font-semibold text-[#1A4280]">{current.lines.length} dòng vật tư</span>
+        </div>
+      ) : undefined}
       statusBadge={current ? <Pill color={colors[current.status]}>{labels[current.status]}</Pill> : undefined}
       actions={current?.status === "Posted" ? (
         <Button type="button" variant="outline" size="sm" onClick={() => window.print()}>
           <Printer aria-hidden="true" className="size-4 text-[#2458A6]" /> In chứng từ
         </Button>
+      ) : role === "HRMgr" && current?.status === "Draft" ? (
+        <Button type="button" variant="outline" size="sm" className="text-[#C62828] hover:bg-[#FFEBEE] hover:text-[#C62828]"
+          onClick={() => setRemoving(current)}>Xóa</Button>
       ) : undefined}
       onClose={() => closeDetail()}
+      leadingContent={
+        <section aria-label="Danh sách vật tư nhập kho" className="px-3 pt-4 sm:px-4 xl:px-0 xl:pt-0 print:px-0">
+          <h3 className="mb-3 text-base font-bold text-[#263449] xl:sr-only">Danh sách vật tư</h3>
+          {detail.state.phase === "loading" ? (
+            <div className="rounded-[8px] border border-[#D8E2EF] bg-[#F3F6FB] p-4 xl:m-4">
+              <SkeletonRows />
+            </div>
+          ) : detail.state.phase === "error" || !current ? (
+            <div className="xl:m-4">
+              <Notice
+                tone="danger"
+                title="Không tải được chi tiết phiếu"
+                action={<Button type="button" variant="outline" onClick={detail.reload}>Thử lại</Button>}
+              />
+            </div>
+          ) : (
+            <ReceiptItemsSection receipt={current} />
+          )}
+        </section>
+      }
     >
-      {detail.state.phase === "loading" && <SkeletonRows />}
-      {detail.state.phase === "error" && (
-        <Notice
-          tone="danger"
-          title="Không tải được chi tiết phiếu"
-          action={<Button type="button" variant="outline" onClick={detail.reload}>Thử lại</Button>}
-        />
-      )}
       {current && (
         <ReceiptDetailBody
           key={`${current.receipt_id}:${current.version}`}
@@ -166,7 +192,7 @@ function ReceiptView({ role, initialSupplierId }: { role: ReceiptRole; initialSu
           <h1 className="text-2xl font-bold text-[#263449]">Phiếu nhập kho</h1>
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" onClick={() => setAddingSupplier(true)}>Thêm nhà cung cấp</Button>
-            {role === "HRMgr" && <Button type="button" variant="brand" onClick={() => setEditor({})}>Lập phiếu nhập</Button>}
+            {role === "HRMgr" && <Button ref={createButton} type="button" variant="brand" onClick={() => setEditor({})}>Lập phiếu nhập</Button>}
           </div>
         </div>
         <p className="text-sm text-[#3D4E66]">
@@ -174,67 +200,97 @@ function ReceiptView({ role, initialSupplierId }: { role: ReceiptRole; initialSu
             ? "Chọn vật tư, nhập số lượng rồi gửi Admin duyệt."
             : "Duyệt phiếu để ghi nhập kho và lập chứng từ."}
         </p>
-        <div className={filterGridClass}>
-          <SelectField id="receipt-source" label="Sổ phiếu" value={source} onChange={value => {
-            setSource(value as typeof source); setPage(1); closeDetail(false); setNotice("");
-          }} options={[{ value: "current", label: "Phiếu nhập và chứng từ" }, { value: "legacy", label: "Nhập kho trước đây" }]} />
-          {source === "current" && <SelectField id="receipt-status" label="Trạng thái" value={status}
-            onChange={value => { setStatus(value as typeof status); setPage(1); closeDetail(false); }}
-            options={[{ value: "", label: "Tất cả" }, ...stockReceiptStatuses.map(value => ({ value, label: labels[value] }))]} />}
-          {source === "current" && <SelectField id="receipt-supplier-filter" label="Nhà cung cấp" value={supplierId}
-            onChange={value => { setSupplierId(value); setPage(1); closeDetail(false); }}
-            options={[{ value: "", label: "Tất cả nhà cung cấp" }, ...(suppliers.state.phase === "ready" ? suppliers.state.data : []).map(s => ({ value: String(s.supplier_id), label: s.name }))]} />}
-        </div>
-        {suppliers.state.phase === "error" && <Notice tone="danger" title="Không tải được nhà cung cấp"
-          action={<Button type="button" variant="outline" onClick={suppliers.reload}>Thử lại</Button>} />}
-        {notice && <p role="status" className="text-sm font-semibold text-[#186734]">{notice}</p>}
+        {source === "current" && <div role="group" aria-label="Tóm tắt phiếu nhập" className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <StatTile label="Chờ duyệt" value={summary?.Pending ?? null} loading={list.state.phase === "loading"} />
+          <StatTile label="Cần bổ sung" value={summary?.Returned ?? null} tone={summary?.Returned ? "danger" : undefined} loading={list.state.phase === "loading"} />
+          <StatTile label="Đã nhập kho" value={summary?.Posted ?? null} tone="success" loading={list.state.phase === "loading"} />
+          <StatTile label="Nháp" value={summary?.Draft ?? null} loading={list.state.phase === "loading"} />
+        </div>}
       </div>
-      <MasterDetailSplit detail={detailPane} onClose={() => closeDetail()} closeDisabled={Boolean(editor || addingSupplier)}>
-        <section aria-label="Danh sách phiếu nhập" className="min-w-0 rounded-[8px] border border-[#D8E2EF] bg-white p-3 sm:p-4 print:hidden">
-          {list.state.phase === "loading" && <SkeletonRows />}
-          {list.state.phase === "error" && <Notice tone="danger" title="Không tải được phiếu nhập"
-            action={<Button type="button" variant="outline" onClick={list.reload}>Thử lại</Button>} />}
+      <MasterDetailSplit detail={detailPane} onClose={() => closeDetail()} closeDisabled={Boolean(editor || addingSupplier || removing)} toolbar={(
+        <>
+          <FilterBar label="Lọc phiếu nhập kho" onApply={() => {
+            setSource(draft.source);
+            setStatus(draft.status);
+            setSupplierId(draft.supplierId);
+            setPage(1);
+            closeDetail(false);
+            setNotice("");
+          }} onReset={() => {
+            setDraft({ source: "current", status: "", supplierId: "" });
+            setSource("current");
+            setStatus("");
+            setSupplierId("");
+            setPage(1);
+            closeDetail(false);
+          }}>
+            <FilterSelect id="receipt-source" label="Sổ phiếu" value={draft.source}
+              onChange={event => setDraft({ ...draft, source: event.target.value as typeof source })}
+              options={[{ value: "current", label: "Phiếu nhập và chứng từ" }, { value: "legacy", label: "Nhập kho trước đây" }]} />
+            {draft.source === "current" && <FilterSelect id="receipt-status" label="Trạng thái" value={draft.status}
+              onChange={event => setDraft({ ...draft, status: event.target.value as typeof status })}
+              options={[{ value: "", label: "Tất cả" }, ...stockReceiptStatuses.map(value => ({ value, label: labels[value] }))]} />}
+            {draft.source === "current" && <FilterSelect id="receipt-supplier-filter" label="Nhà cung cấp" value={draft.supplierId}
+              onChange={event => setDraft({ ...draft, supplierId: event.target.value })}
+              options={[{ value: "", label: "Tất cả nhà cung cấp" }, ...(suppliers.state.phase === "ready" ? suppliers.state.data : []).map(s => ({ value: String(s.supplier_id), label: s.name }))]} />}
+          </FilterBar>
+          {suppliers.state.phase === "error" && <Notice tone="danger" title="Không tải được nhà cung cấp"
+            action={<Button type="button" variant="outline" onClick={suppliers.reload}>Thử lại</Button>} />}
+          {notice && <p role="status" className="text-sm font-semibold text-[#186734]">{notice}</p>}
+        </>
+      )}>
+        <section aria-label="Danh sách phiếu nhập" className="min-w-0 rounded-[8px] border border-[#D8E2EF] bg-white print:hidden">
+          <div className={cn(
+            "flex items-center justify-between gap-2 rounded-t-[8px] border-b border-[#D8E2EF] bg-[#E8EEF8] px-3 py-3 text-[#1A4280]",
+            compact && alignedPaneHeaderClass,
+          )}>
+            <h2 className="text-sm font-bold">
+              {source === "legacy" ? "Lịch sử nhập kho trước đây" : "Danh sách phiếu nhập"}
+            </h2>
+            {records && (
+              <p role="status" className="text-xs font-medium tabular-nums text-[#3D4E66]">
+                {records.page.pagination.totalItems} {source === "legacy" ? "giao dịch" : "phiếu"}
+              </p>
+            )}
+          </div>
+          {list.state.phase === "loading" && <div className="p-3 sm:p-4"><SkeletonRows /></div>}
+          {list.state.phase === "error" && (
+            <div className="p-3 sm:p-4">
+              <Notice tone="danger" title="Không tải được phiếu nhập"
+                action={<Button type="button" variant="outline" onClick={list.reload}>Thử lại</Button>} />
+            </div>
+          )}
           {records && <>
-            {records.page.items.length === 0 && <div className="space-y-3 text-sm text-[#3D4E66]">
+            {records.page.items.length === 0 && <div className="space-y-3 px-3 py-8 text-center text-sm text-[#3D4E66]">
               <p>{records.source === "legacy" ? "Chưa có giao dịch nhập kho trước đây trong phạm vi của bạn."
                 : status ? "Chưa có phiếu ở trạng thái đã chọn." : "Chưa có phiếu nhập nào."}</p>
               {records.source === "current" && !status && <Button type="button" variant="outline"
-                onClick={() => { setSource("legacy"); setPage(1); closeDetail(false); }}>Xem nhập kho trước đây</Button>}
+                onClick={() => { setSource("legacy"); setDraft({ ...draft, source: "legacy" }); setPage(1); closeDetail(false); }}>Xem nhập kho trước đây</Button>}
             </div>}
             {records.source === "current" && records.page.items.length > 0 && (
-              <div role="region" aria-label="Bảng phiếu nhập và chứng từ" tabIndex={0} className="overflow-x-auto rounded-[8px] border border-[#D8E2EF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2458A6]">
+              <div role="region" aria-label="Bảng phiếu nhập và chứng từ" tabIndex={0} className="relative overflow-x-auto rounded-b-[8px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2458A6]">
                 <table className="w-full table-fixed border-separate border-spacing-0 text-left text-sm [&_tbody_tr:not(:last-child)>*]:border-b [&_tbody_tr>*]:border-[#E8EEF8]"
-                  style={compact ? undefined : { minWidth: 1030 + receiptColumns.addedWidth }}>
+                  style={compact ? undefined : { minWidth: 780 + receiptColumns.addedWidth }}>
                   <colgroup>
-                    <col className={compact ? "w-[5.25rem]" : undefined} style={compact ? undefined : { width: receiptColumns.widths.receipt }} />
-                    <col className={compact ? "w-[5.15rem]" : undefined} style={compact ? undefined : { width: receiptColumns.widths.created }} />
-                    {!compact && <col className="w-[14%]" />}
+                    <col className={compact ? "w-[20%]" : undefined} style={compact ? undefined : { width: receiptColumns.widths.receipt }} />
+                    <col className={compact ? "w-[22%]" : undefined} style={compact ? undefined : { width: receiptColumns.widths.created }} />
+                    {!compact && <col className="w-[15%]" />}
                     <col />
-                    {!compact && <>
-                      <col className="w-32" />
-                      <col style={{ width: receiptColumns.widths.invoiceDate }} />
-                    </>}
-                    <col className={compact ? "w-[6.75rem]" : "w-28"} />
-                    {!compact && <col className="w-28" />}
+                    <col className={compact ? "w-[27%]" : "w-32"} />
+                    {!compact && <col className="w-32" />}
                   </colgroup>
                   <thead className="bg-[#1A4280] text-xs font-semibold text-white">
-                    <tr>
-                      <th scope="col" className="sticky left-0 z-20 whitespace-nowrap border-b border-r border-[#2E5CA5] bg-[#1A4280] px-2 py-2.5">Mã phiếu
+                    <tr className={compact ? alignedColumnHeaderClass : undefined}>
+                      <th scope="col" className="sticky left-0 z-20 whitespace-nowrap border-b border-r border-[#2E5CA5] bg-[#1A4280] px-2.5 py-2.5">Mã phiếu
                         {!compact && receiptColumns.handle("receipt", "Mã phiếu")}
                       </th>
-                      <th scope="col" className="relative border-b border-[#163669] px-1.5 py-2.5 pr-4">Lập phiếu lúc
+                      <th scope="col" className="relative border-b border-[#163669] px-2 py-2.5 pr-4">Lập phiếu lúc
                         {!compact && receiptColumns.handle("created", "Lập phiếu lúc")}
                       </th>
-                      {!compact && <th scope="col" className="px-2 py-2.5">Người lập</th>}
-                      <th scope="col" className="border-b border-[#163669] px-2 py-2.5">{compact ? "Nhà cung cấp & HĐ" : "Nhà cung cấp"}</th>
-                      {!compact && <>
-                        <th scope="col" className="px-2 py-2.5">Số hóa đơn</th>
-                        <th scope="col" className="relative px-2 py-2.5 pr-4">Ngày hóa đơn
-                          {receiptColumns.handle("invoiceDate", "Ngày hóa đơn")}
-                        </th>
-                      </>}
-                      <th scope="col" className="border-b border-[#163669] px-2 py-2.5 text-right">{compact ? "Tổng tiền & trạng thái" : "Tổng tiền"}</th>
-                      {!compact && <th scope="col" className="px-2 py-2.5 text-center">Trạng thái</th>}
+                      {!compact && <th scope="col" className="border-b border-[#163669] px-2.5 py-2.5">Người lập</th>}
+                      <th scope="col" className="border-b border-[#163669] px-2.5 py-2.5">Nhà cung cấp</th>
+                      <th scope="col" className="border-b border-[#163669] px-2.5 py-2.5 text-right">{compact ? "Tổng tiền & trạng thái" : "Tổng tiền"}</th>
+                      {!compact && <th scope="col" className="border-b border-[#163669] px-2.5 py-2.5 text-center">Trạng thái</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -246,10 +302,10 @@ function ReceiptView({ role, initialSupplierId }: { role: ReceiptRole; initialSu
                           onClick={openRecordFromRow}
                           className={cn(
                             recordRowClass,
-                            isSelected ? "bg-[#E8EEF8]" : "bg-white even:bg-[#F7FAFE] hover:bg-[#EEF4FC]",
+                            isSelected ? "bg-[#E8EEF8] hover:bg-[#E8EEF8]" : "bg-white even:bg-[#F7FAFE] hover:bg-[#EEF4FC]",
                           )}
                         >
-                          <th scope="row" className="sticky left-0 z-10 border-r border-[#E8EEF8] bg-inherit px-2 py-2.5 text-left align-top font-normal">
+                          <th scope="row" className="sticky left-0 z-10 border-r border-[#E8EEF8] bg-inherit px-2.5 py-2.5 text-left align-top font-normal">
                             <button
                               type="button"
                               data-record
@@ -261,31 +317,22 @@ function ReceiptView({ role, initialSupplierId }: { role: ReceiptRole; initialSu
                             </button>
                             {compact && <p className="mt-0.5 wrap-anywhere text-xs text-[#3D4E66]">{row.author_name}</p>}
                           </th>
-                          <td className="px-1.5 py-2.5 align-top">
+                          <td className="px-2 py-2.5 align-top">
                             <VietnamTimeCell iso={row.created_at} emphasize className={compact ? undefined : "flex-nowrap"} />
                           </td>
-                          {!compact && <td className="wrap-anywhere px-2 py-2.5 align-top text-xs">{row.author_name}</td>}
-                          <td className="wrap-anywhere px-2 py-2.5 align-top">
+                          {!compact && <td className="wrap-anywhere px-2.5 py-2.5 align-top text-xs text-[#3D4E66]">{row.author_name}</td>}
+                          <td className="wrap-anywhere px-2.5 py-2.5 align-top">
                             <p className="font-semibold text-[#263449]">{row.supplier_name ?? "Chưa gắn nhà cung cấp"}</p>
-                            {compact && (row.invoice_number || row.invoice_date) && (
-                              <p className="mt-0.5 font-mono text-xs text-[#3D4E66]">
-                                {[row.invoice_number, row.invoice_date ? `HĐ ${formatDate(row.invoice_date)}` : null].filter(Boolean).join(" · ")}
-                              </p>
-                            )}
                           </td>
-                          {!compact && <>
-                            <td className="wrap-anywhere px-2 py-2.5 align-top font-mono text-xs">{row.invoice_number ?? "—"}</td>
-                            <td className="px-2 py-2.5 align-top text-xs tabular-nums">{row.invoice_date ? formatDate(row.invoice_date) : "—"}</td>
-                          </>}
-                          <td className="px-2 py-2.5 text-right align-top">
-                            <p className="whitespace-nowrap text-xs font-semibold tabular-nums text-[#263449]">
+                          <td className="px-2.5 py-2.5 text-right align-top">
+                            <p className="whitespace-nowrap text-xs font-semibold tabular-nums text-[#263449] 2xl:text-sm">
                               {formatMoney(row.invoice_total)}
                             </p>
                             {compact && <div className="mt-1 flex justify-end">
                               <Pill color={colors[row.status]}>{labels[row.status]}</Pill>
                             </div>}
                           </td>
-                          {!compact && <td className="px-2 py-2.5 text-center align-top"><Pill color={colors[row.status]}>{labels[row.status]}</Pill></td>}
+                          {!compact && <td className="px-2.5 py-2.5 text-center align-top"><Pill color={colors[row.status]}>{labels[row.status]}</Pill></td>}
                         </tr>
                       );
                     })}
@@ -294,9 +341,9 @@ function ReceiptView({ role, initialSupplierId }: { role: ReceiptRole; initialSu
               </div>
             )}
             {records.source === "legacy" && records.page.items.length > 0 && (
-              <div className="space-y-2">
-                <p className="text-xs text-[#3D4E66]">Giao dịch cũ có thể chưa lưu đơn giá nhập.</p>
-                <div role="region" aria-label="Bảng nhập kho trước đây" tabIndex={0} className="overflow-x-auto rounded-[8px] border border-[#D8E2EF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2458A6]">
+              <div>
+                <p className="border-b border-[#D8E2EF] bg-[#F3F6FB] px-3 py-2 text-xs text-[#3D4E66]">Giao dịch cũ có thể chưa lưu đơn giá nhập.</p>
+                <div role="region" aria-label="Bảng nhập kho trước đây" tabIndex={0} className="relative overflow-x-auto rounded-b-[8px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2458A6]">
                   <table className="w-full min-w-[480px] border-separate border-spacing-0 text-left text-sm [&_tbody_tr:not(:last-child)>*]:border-b [&_tbody_tr>*]:border-[#E8EEF8]">
                     <thead className="bg-[#1A4280] text-xs font-semibold text-white">
                       <tr>
@@ -328,15 +375,103 @@ function ReceiptView({ role, initialSupplierId }: { role: ReceiptRole; initialSu
                 </div>
               </div>
             )}
-            <Pagination label="Phân trang phiếu nhập" noun={source === "legacy" ? "giao dịch nhập" : "phiếu nhập"} {...records.page.pagination} onChange={nextPage => { closeDetail(false); setPage(nextPage); }} />
           </>}
         </section>
+        {records && (
+          <Pagination label="Phân trang phiếu nhập" noun={source === "legacy" ? "giao dịch nhập" : "phiếu nhập"} {...records.page.pagination} onChange={nextPage => { closeDetail(false); setPage(nextPage); }} />
+        )}
       </MasterDetailSplit>
       {editor && <StockReceiptEditor receipt={editor.receipt} onClose={() => setEditor(null)} onError={explain}
         onSaved={row => { setSource("current"); setStatus(""); setPage(1); refresh(row, "Đã lưu phiếu nhập."); }} />}
       {addingSupplier && <SupplierDialog onClose={() => setAddingSupplier(false)} onSaved={() => {
         setAddingSupplier(false); suppliers.reload(); setNotice("Đã thêm nhà cung cấp.");
       }} />}
+      {removing && <RemoveWarehouseRecordDialog title="Xóa phiếu nhập"
+        description={`Xóa phiếu nháp PN-${removing.receipt_id}?`}
+        conflictMessage="Phiếu vừa đổi trạng thái. Chỉ có thể xóa phiếu đang ở trạng thái Nháp."
+        onClose={() => setRemoving(null)} onRemove={async () => {
+          try {
+            await request(`${endpoint}/${removing.receipt_id}`, undefined, undefined, "DELETE");
+          } catch (error) {
+            if (error instanceof AccountClientError && error.status === 401) setRevoked(true);
+            throw error;
+          }
+          setNotice(`Đã xóa phiếu PN-${removing.receipt_id}.`);
+          setRemoving(null);
+          closeDetail(false);
+          if (page > 1 && records?.page.items.length === 1) setPage(page - 1);
+          list.reload();
+          requestAnimationFrame(() => createButton.current?.focus({ preventScroll: true }));
+        }} />}
+    </div>
+  );
+}
+
+function ReceiptItemsSection({ receipt }: { receipt: StockReceiptDetail }) {
+  const linesSubtotal = receipt.lines.reduce(
+    (sum, line) => sum + BigInt(line.unit_cost) * BigInt(line.quantity),
+    BigInt(0),
+  );
+  const hasAdjustment = receipt.adjustment !== "0";
+
+  return (
+    <div className="@container rounded-[8px] border border-[#D8E2EF] xl:rounded-none xl:border-x-0 xl:border-t-0">
+      <table role="table" aria-label="Dòng vật tư nhập kho" className="block w-full border-separate border-spacing-0 text-left text-sm @sm:table">
+        <thead role="rowgroup" className="sr-only @sm:not-sr-only @sm:table-header-group">
+          <tr role="row" className={cn("bg-[#1A4280] text-xs font-semibold text-white [&>th]:border-b [&>th]:border-[#163669] [&>th]:px-2.5 [&>th]:py-2.5", alignedColumnHeaderClass)}>
+            <th role="columnheader" scope="col" className="rounded-tl-[7px] xl:rounded-none">Vật tư</th>
+            <th role="columnheader" scope="col" className="text-right">Số lượng</th>
+            <th role="columnheader" scope="col" className="text-right">Đơn giá</th>
+            <th role="columnheader" scope="col" className="rounded-tr-[7px] text-right xl:rounded-none">Thành tiền</th>
+          </tr>
+        </thead>
+        <tbody role="rowgroup" className="block @sm:table-row-group">
+          {receipt.lines.map(line => {
+            const lineTotal = BigInt(line.unit_cost) * BigInt(line.quantity);
+            return (
+              <tr
+                key={line.item_id}
+                role="row"
+                className="grid grid-cols-2 gap-x-3 gap-y-2 bg-white px-3 py-3 even:bg-[#F7FAFE] not-last:border-b not-last:border-[#E8EEF8] @sm:table-row @sm:[&>td]:px-2.5 @sm:[&>td]:py-2.5 @sm:[&>th]:px-2.5 @sm:[&>th]:py-2.5 @sm:not-last:[&>td]:border-b @sm:not-last:[&>th]:border-b @sm:not-last:[&>td]:border-[#E8EEF8] @sm:not-last:[&>th]:border-[#E8EEF8] print:break-inside-avoid"
+              >
+                <th role="cell" scope="row" className="col-span-2 min-w-0 wrap-anywhere text-left font-semibold text-[#263449] @sm:font-medium">
+                  {line.item_name}
+                </th>
+                <td role="cell" className="text-left align-top tabular-nums text-[#263449] @sm:text-right @sm:whitespace-nowrap">
+                  <span className="block text-xs font-normal text-[#3D4E66] @sm:sr-only">Số lượng</span>
+                  <span>{line.quantity} {line.unit}</span>
+                </td>
+                <td role="cell" className="text-right align-top tabular-nums text-[#263449] @sm:whitespace-nowrap">
+                  <span className="block text-xs font-normal text-[#3D4E66] @sm:sr-only">Đơn giá</span>
+                  <span>{formatMoney(line.unit_cost)}</span>
+                </td>
+                <td role="cell" className="col-span-2 flex items-baseline justify-between gap-2 border-t border-[#E8EEF8] pt-2 text-right font-semibold tabular-nums text-[#263449] @sm:table-cell @sm:border-t-0 @sm:pt-2.5 @sm:whitespace-nowrap">
+                  <span className="text-xs font-normal text-[#3D4E66] @sm:sr-only">Thành tiền</span>
+                  <span>{formatMoney(lineTotal)}</span>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <dl className="space-y-2 border-t border-[#D8E2EF] bg-[#F3F6FB] px-3 py-3 text-sm text-[#263449] sm:px-4">
+        {hasAdjustment && (
+          <>
+            <div className="flex flex-wrap justify-between gap-x-3">
+              <dt className="text-[#3D4E66]">Tiền hàng</dt>
+              <dd className="tabular-nums font-medium">{formatMoney(linesSubtotal)}</dd>
+            </div>
+            <div className="flex flex-wrap justify-between gap-x-3">
+              <dt className="text-[#3D4E66]">Điều chỉnh</dt>
+              <dd className="tabular-nums font-medium">{formatMoney(receipt.adjustment)}</dd>
+            </div>
+          </>
+        )}
+        <div className="flex flex-wrap justify-between gap-x-3 font-bold text-[#1A4280]">
+          <dt>Tổng chứng từ</dt>
+          <dd className="tabular-nums">{formatMoney(receipt.invoice_total)}</dd>
+        </div>
+      </dl>
     </div>
   );
 }
@@ -351,11 +486,6 @@ function ReceiptDetailBody({ receipt, role, onError, onEdit, onChanged }: {
   const [error, setError] = useState("");
   const canEdit = role === "HRMgr" && (receipt.status === "Draft" || receipt.status === "Returned");
   const canReview = role === "Admin" && receipt.status === "Pending";
-  const linesSubtotal = receipt.lines.reduce(
-    (sum, line) => sum + BigInt(line.unit_cost) * BigInt(line.quantity),
-    BigInt(0),
-  );
-  const hasAdjustment = receipt.adjustment !== "0";
 
   async function move(action: "submit" | "approve" | "return") {
     if (busy) return;
@@ -371,82 +501,13 @@ function ReceiptDetailBody({ receipt, role, onError, onEdit, onChanged }: {
   }
 
   return (
-    <div className="space-y-5">
-      <section aria-label="Danh sách vật tư nhập kho">
-        <div className="mb-2.5 flex items-baseline justify-between gap-2">
-          <h3 className="text-base font-bold text-[#263449]">Danh sách vật tư</h3>
-          <p className="rounded-[5px] bg-[#E8EEF8] px-2.5 py-0.5 text-xs font-semibold tabular-nums text-[#2458A6]">
-            {receipt.lines.length} dòng
-          </p>
-        </div>
-        <div className="@container overflow-hidden rounded-[8px] border border-[#D8E2EF]">
-          <table role="table" aria-label="Dòng vật tư nhập kho" className="block w-full border-separate border-spacing-0 text-left text-sm @sm:table">
-            <thead role="rowgroup" className="sr-only @sm:not-sr-only @sm:table-header-group">
-              <tr role="row" className="bg-[#1A4280] text-xs font-semibold text-white [&>th]:border-b [&>th]:border-[#163669] [&>th]:px-2.5 [&>th]:py-2.5">
-                <th role="columnheader" scope="col">Vật tư</th>
-                <th role="columnheader" scope="col" className="text-right">Số lượng</th>
-                <th role="columnheader" scope="col" className="text-right">Đơn giá</th>
-                <th role="columnheader" scope="col" className="text-right">Thành tiền</th>
-              </tr>
-            </thead>
-            <tbody role="rowgroup" className="block @sm:table-row-group">
-              {receipt.lines.map(line => {
-                const lineTotal = BigInt(line.unit_cost) * BigInt(line.quantity);
-                return (
-                  <tr
-                    key={line.item_id}
-                    role="row"
-                    className="grid grid-cols-2 gap-x-3 gap-y-2 bg-white px-3 py-3 even:bg-[#F7FAFE] not-last:border-b not-last:border-[#E8EEF8] @sm:table-row @sm:[&>td]:px-2.5 @sm:[&>td]:py-2.5 @sm:[&>th]:px-2.5 @sm:[&>th]:py-2.5 @sm:not-last:[&>td]:border-b @sm:not-last:[&>th]:border-b @sm:not-last:[&>td]:border-[#E8EEF8] @sm:not-last:[&>th]:border-[#E8EEF8] print:break-inside-avoid"
-                  >
-                    <th role="cell" scope="row" className="col-span-2 min-w-0 wrap-anywhere text-left font-semibold text-[#263449] @sm:font-medium">
-                      {line.item_name}
-                    </th>
-                    <td role="cell" className="text-left align-top tabular-nums text-[#263449] @sm:text-right @sm:whitespace-nowrap">
-                      <span className="block text-xs font-normal text-[#3D4E66] @sm:sr-only">Số lượng</span>
-                      <span>{line.quantity} {line.unit}</span>
-                    </td>
-                    <td role="cell" className="text-right align-top tabular-nums text-[#263449] @sm:whitespace-nowrap">
-                      <span className="block text-xs font-normal text-[#3D4E66] @sm:sr-only">Đơn giá</span>
-                      <span>{formatMoney(line.unit_cost)}</span>
-                    </td>
-                    <td role="cell" className="col-span-2 flex items-baseline justify-between gap-2 border-t border-[#E8EEF8] pt-2 text-right font-semibold tabular-nums text-[#263449] @sm:table-cell @sm:border-t-0 @sm:pt-2.5 @sm:whitespace-nowrap">
-                      <span className="text-xs font-normal text-[#3D4E66] @sm:sr-only">Thành tiền</span>
-                      <span>{formatMoney(lineTotal)}</span>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          <dl className="space-y-2 border-t border-[#D8E2EF] bg-[#F3F6FB] p-3 text-sm text-[#263449]">
-            {hasAdjustment && (
-              <>
-                <div className="flex flex-wrap justify-between gap-x-3">
-                  <dt className="text-[#3D4E66]">Tiền hàng</dt>
-                  <dd className="tabular-nums font-medium">{formatMoney(linesSubtotal)}</dd>
-                </div>
-                <div className="flex flex-wrap justify-between gap-x-3">
-                  <dt className="text-[#3D4E66]">Điều chỉnh</dt>
-                  <dd className="tabular-nums font-medium">{formatMoney(receipt.adjustment)}</dd>
-                </div>
-              </>
-            )}
-            <div className="flex flex-wrap justify-between gap-x-3 font-bold text-[#1A4280]">
-              <dt>Tổng chứng từ</dt>
-              <dd className="tabular-nums">{formatMoney(receipt.invoice_total)}</dd>
-            </div>
-          </dl>
-        </div>
-      </section>
-
+    <div className="space-y-4">
       <section aria-label="Chứng từ và lịch sử" className="@container space-y-3 rounded-[8px] border border-[#D8E2EF] bg-[#F3F6FB]/75 p-3.5 print:bg-white">
         <h3 className="text-sm font-bold text-[#263449]">Chứng từ và lịch sử</h3>
         <dl className="grid gap-3 text-sm @sm:grid-cols-2">
           {[
             ["Nhà cung cấp", receipt.supplier_name],
             ["Mã số thuế", receipt.supplier_tax_id],
-            ["Số hóa đơn", receipt.invoice_number],
-            ["Ngày hóa đơn", receipt.invoice_date ? formatDate(receipt.invoice_date) : null],
             ["Người lập", receipt.author_name],
             ["Người duyệt / trả", receipt.reviewer_name],
             ["Lập phiếu lúc", formatVietnamTimestamp(receipt.created_at)],

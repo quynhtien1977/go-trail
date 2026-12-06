@@ -6,7 +6,7 @@ import type { AssignmentDto } from "@/schemas/assignment";
 import type { BulkTripPromotionInput, TripPromotionDto, TripPromotionPatch } from "@/schemas/promotions";
 import type {
   CreateSupplyItemInput, DepartureSupplySummaryDto, MovementInput, SupplyCategory,
-  SupplyExportInput, SupplyImportResult, SupplyImportRow, SupplyItemDto, SupplyTransactionDto, UpdateSupplyItemInput,
+  SupplyExportInput, SupplyImportResult, SupplyImportRow, SupplyItemDto, SupplyItemPage, SupplyTransactionDto, UpdateSupplyItemInput,
 } from "@/schemas/inventory";
 
 // Client for the Staff operations portal (O01-O05). Every rule is enforced on the server;
@@ -146,10 +146,11 @@ export const assignmentApi = {
 };
 
 export const supplyApi = {
-  list: (query: { page?: number; pageSize?: number; category?: SupplyCategory; is_active?: "true" | "false" }) =>
-    get<Page<SupplyItemDto>>("/api/staff/supplies", query),
+  list: (query: { page?: number; pageSize?: number; category?: SupplyCategory; is_active?: "true" | "false"; include_summary?: "true" }) =>
+    get<SupplyItemPage>("/api/staff/supplies", query),
   save: (itemId: number | null, input: CreateSupplyItemInput | UpdateSupplyItemInput) => itemId !== null
     ? patch<SupplyItemDto>(`/api/staff/supplies/${itemId}`, input) : post<SupplyItemDto>("/api/staff/supplies", input),
+  remove: (itemId: number) => del<{ item_id: number; deleted_at: string }>(`/api/staff/supplies/${itemId}`),
   export: (input: SupplyExportInput) => post<SupplyItemDto[]>("/api/staff/supplies/export", input),
   import: (rows: SupplyImportRow[]) => post<SupplyImportResult>("/api/staff/supplies/import", { rows }),
   forDeparture: (id: number) => get<DepartureSupplySummaryDto>(`/api/staff/departures/${id}/supplies`),

@@ -28,3 +28,12 @@ export async function PATCH(request: Request, context: Context) {
     return errorResponse(error);
   }
 }
+
+export async function DELETE(request: Request, context: Context) {
+  try {
+    const actor = await getCurrentActor();
+    requireRole(actor, ["HRMgr"]);
+    assertSameOrigin(request);
+    return json(await inventoryService.removeSupplyItem(actor, parseId((await context.params).id)));
+  } catch (error) { return errorResponse(error); }
+}

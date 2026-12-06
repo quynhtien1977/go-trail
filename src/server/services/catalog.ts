@@ -6,7 +6,7 @@ import { createPublicCatalogCache, publicCatalogCacheNamespace, type PublicCatal
 import { catalogQuerySchema, pageQuerySchema, staffCatalogQuerySchema, staffPickupQuerySchema, createTripSchema, tripPatchFieldsSchema, updateTripSchema,
   createPickupSchema, updatePickupSchema, tripDifficultyLevelSchema, type TripDto, type TripSummaryDto,
   type DepartureDto, type DepartureEquipmentDto, type Page } from "@/schemas/catalog";
-import { storageImageUrl } from "@/schemas/storage-image";
+import { storageImageUrl, supplyImageUrl } from "@/schemas/storage-image";
 import { requireActor, requireRole, type Actor, type AuthDatabase } from "@/server/auth/authorization";
 import { getAuthRedis } from "@/server/auth/redis";
 import { writeAudit } from "@/server/audit";
@@ -19,7 +19,7 @@ import { bindDb } from "./bind-db";
 import { staffTripOptionsCache, staffPickupOptionsCache, type StaffTripOptionsCache, type StaffPickupOptionsCache } from "./staff-catalog-options-cache";
 
 const fleetPhoto = storageImageUrl("fleet");
-const supplyPhoto = storageImageUrl("supplies");
+const supplyPhoto = supplyImageUrl;
 
 function parse<T>(schema: z.ZodType<T>, input: unknown): T {
   const parsed = schema.safeParse(input);

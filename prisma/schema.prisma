@@ -586,6 +586,7 @@ model SupplyItem {
   unit_price   Decimal?            @db.Decimal(14, 0)
   image_url    String?
   is_active    Boolean             @default(true)
+  deleted_at DateTime? @db.Timestamptz(6)
   created_at   DateTime            @default(now()) @db.Timestamptz(6)
   low_stock_threshold Int?
   transactions SupplyTransaction[]
@@ -625,6 +626,7 @@ model Supplier {
   name        String         @unique
   website_url String?
   is_active   Boolean        @default(true)
+  deleted_at DateTime? @db.Timestamptz(6)
   created_at  DateTime       @default(now()) @db.Timestamptz(6)
   receipts    StockReceipt[]
 
@@ -649,6 +651,7 @@ model StockReceipt {
   author_id        Int
   reviewer_id      Int?
   review_note      String?
+  deleted_at DateTime? @db.Timestamptz(6)
   created_at       DateTime           @default(now()) @db.Timestamptz(6)
   posted_at        DateTime?          @db.Timestamptz(6)
   simulated_paid_at DateTime?         @db.Timestamptz(6)

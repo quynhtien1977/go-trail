@@ -49,4 +49,6 @@ export type LegacyReceipt = {
 };
 export type StockReceiptPage = Page<StockReceiptSummary>;
 export type LegacyReceiptPage = Page<LegacyReceipt>;
-export type StockReceiptList = { source: "current"; page: StockReceiptPage } | { source: "legacy"; page: LegacyReceiptPage };
+export type StockReceiptCounts = Record<StockReceiptStatus, number>;
+export type StockReceiptList = { source: "current"; page: StockReceiptPage; summary: StockReceiptCounts }
+  | { source: "legacy"; page: LegacyReceiptPage };

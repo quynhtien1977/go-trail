@@ -1,7 +1,7 @@
 // Spreadsheet import/export for the back office: CSV, template and row checks (pure, unit-tested) plus file download.
 // The Excel libraries load on demand, so the list pages stay light.
 import { importFileLimit, importRowLimit } from "@/schemas/data-transfer";
-import { storageImageUrl } from "@/schemas/storage-image";
+import { supplyImageUrl } from "@/schemas/storage-image";
 import { supplyImportRowSchema, supplyNameKey, type SupplyCategory, type SupplyImportRow, type SupplyItemDto } from "@/schemas/inventory";
 import { SUPPLY_CATEGORY_LABELS } from "./supply-ui";
 
@@ -105,7 +105,7 @@ export const supplyTemplate: SheetTable = {
   rows: [["Nước suối", "Nước uống", "chai 500ml", 5000, 50, null], ["Lương khô", "Đồ ăn", "gói 100g", 15000, 20, null],
     ["Băng gạc y tế", "Y tế", "hộp", null, null, null]],
 };
-const validImage = storageImageUrl("supplies");
+const validImage = supplyImageUrl;
 
 export type ImportProblem = { line: number; message: string };
 export type SupplyImportCheck = { rows: SupplyImportRow[]; problems: ImportProblem[] };
@@ -143,7 +143,7 @@ export function checkSupplyRows(sheet: readonly (readonly unknown[])[]): SupplyI
     if (price && !/^(0|[1-9]\d{0,13})$/.test(price)) issues.push("Đơn giá phải là số tiền VND nguyên, không âm");
     if (threshold && (!/^\d+$/.test(threshold) || Number(threshold) > 2147483647)) issues.push("Ngưỡng cảnh báo tồn phải là số nguyên không âm");
     if (image && !validImage.safeParse(image).success) {
-      issues.push("Link hình ảnh phải là ảnh .webp, .jpg hoặc .png trong thư mục supplies của Supabase Storage dự án");
+      issues.push("Link hình ảnh phải là URL ảnh HTTPS công khai, không kèm tên đăng nhập hoặc mật khẩu");
     }
     const key = supplyNameKey(name), first = seen.get(key);
     if (name && first !== undefined) issues.push(`Trùng tên với dòng ${first}`);
