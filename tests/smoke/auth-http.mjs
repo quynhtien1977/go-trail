@@ -14,6 +14,9 @@ import { getRedisConfig } from "../../src/server/auth/redis.ts";
 nextEnv.loadEnvConfig(process.cwd(), true, { info() {}, error() {} });
 getRedisConfig(); // Fail with a safe error before starting any child processes.
 const database = await createTestDatabase();
+// Keep fixture writes and the runtime's UTC sessions on the same clock. The
+// PGlite socket otherwise interprets Date parameters in its host-local zone.
+await database.sql.exec("SET TIME ZONE 'UTC'");
 const db = database.client;
 const lease = createServer();
 lease.listen(0, "127.0.0.1");
@@ -74,6 +77,9 @@ try {
       full_name: `Test ${role}`, phone: "0901234567", password_hash, created_at: new Date("2026-10-12T18:00:00Z") } }));
   }
   const other = await db.user.create({ data: { email: "other@smoke.example.test", full_name: "Test Other", phone: "0901234567", password_hash } });
+  const fixtureClock = await database.sql.query("SELECT EXTRACT(EPOCH FROM created_at)::text AS epoch FROM users WHERE user_id = $1", [users.get("Customer").user_id]);
+  assert.equal(Number(fixtureClock.rows[0].epoch), Date.parse("2026-10-12T18:00:00Z") / 1000,
+    "Fixture must store the intended UTC instant before portal timezone assertions run");
   const staff = await db.staff.create({ data: { user_id: users.get("Leader").user_id, full_name: "Test Leader", phone: "0901234567", staff_type: "Leader" } });
   const trip = await db.trip.create({ data: { name: "Smoke trail", city: "Tây Ninh", location_name: "Núi", length_km: "5", base_price: "500000", description: "Test", schedule_content: "Test" } });
   const vehicle = await db.vehicle.create({ data: { plate_number: "SMOKE", vehicle_type: "Bus", seat_count: 16 } });
