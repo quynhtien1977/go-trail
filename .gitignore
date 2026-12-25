@@ -54,6 +54,7 @@ docs/*
 # Local verification artifacts (screenshots, browser-tool logs)
 /.tmp/
 /.playwright-mcp/
+/backups/
 
 tools/
 tasks/

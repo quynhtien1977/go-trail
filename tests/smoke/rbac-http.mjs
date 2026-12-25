@@ -13,6 +13,8 @@ import { fareBreakdownSchema } from "../../src/schemas/fare.ts";
 // Never load .env, log cookies/provider diagnostics or connect to a remote DB/Redis.
 const roles = ["Customer", "Leader", "RouteMgr", "HRMgr", "Admin"];
 const database = await createTestDatabase({ beforeMigration: "20261021000000_five_roles" });
+// Keep fixture writes and the runtime's UTC sessions on the same clock on non-UTC hosts.
+await database.sql.exec("SET TIME ZONE 'UTC'");
 const db = database.client;
 const secret = randomBytes(32).toString("hex");
 // Fixture webhook key; never inherit a real SEPAY_API_KEY from the environment.
@@ -285,6 +287,7 @@ try {
   route("staff/departures/[id]", `/api/staff/departures/${draft.departure_id}`, ["RouteMgr", "Admin"], {
     GET: undefined, PATCH: () => ({ min_passengers: 2 }) });
   route("staff/departures/[id]/assignments", `/api/staff/departures/${departures[3].departure_id}/assignments`, ["RouteMgr", "Leader", "HRMgr", "Admin"], { GET: undefined });
+  route("staff/departures/[id]/seats", `/api/staff/departures/${departures[3].departure_id}/seats`, ["RouteMgr", "HRMgr", "Admin"], { GET: undefined });
   route("staff/departures/[id]/vehicles", `/api/staff/departures/${draft.departure_id}/vehicles`, ["HRMgr", "Admin"], { POST: () => ({ vehicle_id: operationsVehicle.vehicle_id }) });
   endpoints.at(-1).success = 200;
   route("staff/departures/[id]/vehicles/[vehicleId]", `/api/staff/departures/${draft.departure_id}/vehicles/${removeVehicle.vehicle_id}`, ["HRMgr", "Admin"], { DELETE: undefined });

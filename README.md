@@ -98,6 +98,16 @@ Hai lệnh nạp dữ liệu tham chiếu, không sao chép khách hàng, mật 
 
 `db:seed` dành cho fixture PostgreSQL local có thể bỏ; script không cho seed Supabase. Không reset DB có dữ liệu cần giữ.
 
+Nếu chạy PostgreSQL 17 local bằng Docker:
+
+```bash
+docker compose up -d postgres
+node scripts/db/local-db.mjs restore
+npm run db:status
+```
+
+Cấu hình `DATABASE_URL` và `DIRECT_URL` trỏ về `postgresql://postgres:postgres@127.0.0.1:5432/gotrail` trong `.env`. Thư mục `backups/` đã được `.gitignore` để không đưa file dump DB lên Git.
+
 ### 4. Thanh toán và cron
 
 Trang VietQR cung cấp hướng dẫn chuyển khoản. Webhook được xác thực và đối chiếu thành công mới xác nhận thanh toán; xem QR không tự chuyển hóa đơn sang Paid. Dùng môi trường kiểm thử khi chuẩn bị demo và kiểm soát việc phát sinh chuyển khoản thật.
