@@ -24,6 +24,7 @@ import { VietnamTimeCell } from "@/components/ui/vietnam-time-cell";
 import { cn } from "@/lib/utils";
 import { fetchRouteManagerOptions } from "@/lib/customer-account-ui";
 import { AssignmentPanel, summarizeCrew } from "./assignment-panel";
+import { DepartureSeatMapPanel } from "./departure-seat-map-panel";
 import {
   DepartureStatusPill, departureStatusLabel, departureStatusOptions, Drawer, EmptyState, Notice, Panel, RefreshButton, ResourceView,
   SectionHeader, SelectField, thClass, useResource, type NoticeValue,
@@ -325,6 +326,9 @@ function DepartureDetailDrawer({ departureId, actorRole, canAssign, onClose, onC
         {(data) => {
           const next = transitions[data.status];
           const summary = crew && crew.departure_id === data.departure_id ? summarizeCrew(crew) : null;
+          const seatMapSyncKey = crew && crew.departure_id === data.departure_id
+            ? (crew.vehicles.map((vehicle) => `${vehicle.dep_vehicle_id}:${vehicle.generated_seats}`).join(",") || "empty")
+            : null;
           return (
             <div className="space-y-6">
               <div className="space-y-2 text-xs text-[#263449]">
@@ -376,6 +380,7 @@ function DepartureDetailDrawer({ departureId, actorRole, canAssign, onClose, onC
               )}
 
               {/* Remount on status change: editable actions depend on the departure status. */}
+              <DepartureSeatMapPanel departureId={data.departure_id} refreshKey={seatMapSyncKey} />
               {data.status === "Draft" && !canAssign && <p className="rounded-[8px] border border-[#D8E2EF] bg-[#F3F6FB]/75 p-3 text-sm text-[#3D4E66]">
                 Nhờ quản lý nhân sự gán xe cho chuyến này trước khi mở bán. Họ có thể chọn chuyến trong mục Vận hành.
               </p>}
@@ -592,6 +597,7 @@ function DepartureLookup() {
   const [draftStatus, setDraftStatus] = useState(status);
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<DepartureOptionDto | null>(null);
+  const [crew, setCrew] = useState<AssignmentDto | null>(null);
   const departureColumns = useMasterColumnWidths({ departure: 105, start: 155 });
   const detailTriggerRef = useRef<HTMLElement | null>(null);
   const savedScrollYRef = useRef<number | null>(null);
@@ -606,6 +612,7 @@ function DepartureLookup() {
     if (selected?.departure_id === item.departure_id) return;
     if (selected === null) savedScrollYRef.current = window.scrollY;
     detailTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setCrew(null);
     setSelected(item);
   }
 
@@ -614,6 +621,7 @@ function DepartureLookup() {
     const scrollY = savedScrollYRef.current;
     detailTriggerRef.current = null;
     savedScrollYRef.current = null;
+    setCrew(null);
     setSelected(null);
     if (restoreFocus) {
       requestAnimationFrame(() => {
@@ -629,6 +637,10 @@ function DepartureLookup() {
     }
   }, [selected]);
 
+  const seatMapSyncKey = selected && crew && crew.departure_id === selected.departure_id
+    ? (crew.vehicles.map((vehicle) => `${vehicle.dep_vehicle_id}:${vehicle.generated_seats}`).join(",") || "empty")
+    : null;
+
   const detailPane = selected ? (
     <DetailPaneShell
       headingId={detailHeadingId}
@@ -638,7 +650,8 @@ function DepartureLookup() {
       statusBadge={<DepartureStatusPill status={selected.status} />}
       onClose={() => closeDeparture()}
     >
-      <AssignmentPanel key={selected.departure_id} departureId={selected.departure_id} canEdit />
+      <AssignmentPanel key={selected.departure_id} departureId={selected.departure_id} canEdit onChanged={setCrew} />
+      <DepartureSeatMapPanel departureId={selected.departure_id} refreshKey={seatMapSyncKey} />
     </DetailPaneShell>
   ) : null;
 

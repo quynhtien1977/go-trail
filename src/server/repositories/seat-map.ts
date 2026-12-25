@@ -12,3 +12,14 @@ export function findPublicSeatMap(db: DataClient, departureId: number, now: Date
         seat: { select: { seat_name: true, floor_level: true, x_position: true, y_position: true } } } } } } },
   });
 }
+
+// Staff projection across all departure statuses; omits invoice_id, buyer, passenger and payment data.
+export function findManagedSeatMap(db: DataClient, departureId: number) {
+  return db.departure.findUnique({
+    where: { departure_id: departureId },
+    select: { departure_id: true, vehicles: { orderBy: { dep_vehicle_id: "asc" }, select: { dep_vehicle_id: true,
+      vehicle: { select: { vehicle_type: true, plate_number: true } },
+      seats: { select: { dep_seat_id: true, status: true, locked_until: true,
+        seat: { select: { seat_name: true, floor_level: true, x_position: true, y_position: true } } } } } } },
+  });
+}

@@ -3,6 +3,7 @@ import type { MaintenanceDto, SeatDto, VehicleDto, VehicleSummaryDto, vehicleSta
 import type { StaffDto, staffStatuses, staffTypes } from "@/schemas/staff";
 import type { DepartureOptionDto, ManagedDepartureDto, departureStatuses } from "@/schemas/departure";
 import type { AssignmentDto } from "@/schemas/assignment";
+import type { SeatMapDto } from "@/schemas/seat-map";
 import type { BulkTripPromotionInput, PromotionDetail, PromotionDetailQuery, TripPromotionDto, TripPromotionPatch } from "@/schemas/promotions";
 import type {
   CreateSupplyItemInput, DepartureSupplySummaryDto, MovementInput, SupplyCategory,
@@ -124,6 +125,7 @@ export const departureApi = {
   list: (tripId: number, query: { page?: number; pageSize?: number; status?: DepartureStatus }) =>
     get<Page<ManagedDepartureDto>>(`/api/staff/trips/${tripId}/departures`, query),
   read: (id: number) => get<ManagedDepartureDto>(`/api/staff/departures/${id}`),
+  seatMap: (id: number) => get<SeatMapDto>(`/api/staff/departures/${id}/seats`),
   create: (tripId: number, input: DepartureInput) =>
     post<ManagedDepartureDto>(`/api/staff/trips/${tripId}/departures`, input),
   update: (id: number, input: Partial<DepartureInput>) => patch<ManagedDepartureDto>(`/api/staff/departures/${id}`, input),

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { before, beforeEach, after, test } from "node:test";
 import { createTestDatabase } from "./helpers/test-database.mjs";
 import { assignVehicle } from "../src/server/services/assignments.ts";
-import { readPublicSeatMap } from "../src/server/services/seat-map.ts";
+import { readManagedSeatMap, readPublicSeatMap } from "../src/server/services/seat-map.ts";
 
 let database, db, hr, customer, trip;
 const now = new Date("2026-10-18T00:00:00Z");
@@ -153,4 +153,67 @@ test("public reads support an empty map and reject missing or invalid departure 
   for (const id of [0, -1, 1.5, NaN, Infinity, 2147483648]) {
     await assert.rejects(readPublicSeatMap(db, id, now), { code: "INVALID_INPUT", status: 422 });
   }
+});
+
+test("staff managed seat map covers all statuses, exposes plate_number, hides buyer PII, and enforces RBAC", async () => {
+  const adminUser = await db.user.create({ data: { email: "admin@seat.example.test", password_hash: "x", full_name: "Admin", phone: "0900000001", role: "Admin" } });
+  const rmUser = await db.user.create({ data: { email: "rm@seat.example.test", password_hash: "x", full_name: "RouteMgr", phone: "0900000002", role: "RouteMgr" } });
+  const leaderUser = await db.user.create({ data: { email: "leader@seat.example.test", password_hash: "x", full_name: "Leader", phone: "0900000003", role: "Leader" } });
+  const lockedUser = await db.user.create({ data: { email: "locked@seat.example.test", password_hash: "x", full_name: "Locked", phone: "0900000004", role: "Admin", status: "Locked" } });
+  const adminActor = { user_id: adminUser.user_id, role: "Admin", auth_version: 0 };
+  const rmActor = { user_id: rmUser.user_id, role: "RouteMgr", auth_version: 0 };
+  const leaderActor = { user_id: leaderUser.user_id, role: "Leader", auth_version: 0 };
+  const customerActor = { user_id: customer.user_id, role: "Customer", auth_version: 0 };
+  const lockedActor = { user_id: lockedUser.user_id, role: "Admin", auth_version: 0 };
+
+  const bus = await vehicle("51B-999.88", "A");
+  const allStatuses = ["Draft", "Open", "Closed", "Confirmed", "Running", "Ended"];
+  for (const status of allStatuses) {
+    const dep = await departure({
+      status,
+      departure_date: new Date("2026-10-17T02:00:00Z"),
+      booking_deadline: new Date("2026-10-17T00:00:00Z"),
+    });
+    const depVehicle = await db.departureVehicle.create({ data: { departure_id: dep.departure_id, vehicle_id: bus.vehicle_id } });
+    const seats = await db.vehicleSeat.findMany({ where: { vehicle_id: bus.vehicle_id }, orderBy: { seat_name: "asc" } });
+    await db.departureSeat.createMany({ data: seats.map((s) => ({ dep_vehicle_id: depVehicle.dep_vehicle_id, seat_id: s.seat_id })) });
+    const depSeats = await db.departureSeat.findMany({ where: { dep_vehicle_id: depVehicle.dep_vehicle_id }, include: { seat: true } });
+    const byName = new Map(depSeats.map((s) => [s.seat.seat_name, s]));
+    const invoice = await db.invoice.create({ data: { customer_id: customer.user_id, departure_id: dep.departure_id,
+      payment_code: `GTSECRET${status}`, total_amount: "1000000", expires_at: now } });
+    await db.departureSeat.update({ where: { dep_seat_id: byName.get("A01").dep_seat_id },
+      data: { status: "Locked", invoice_id: invoice.invoice_id, locked_until: now } });
+    await db.departureSeat.update({ where: { dep_seat_id: byName.get("A02").dep_seat_id },
+      data: { status: "Locked", invoice_id: invoice.invoice_id, locked_until: new Date(now.getTime() + 60_000) } });
+    await db.departureSeat.update({ where: { dep_seat_id: byName.get("A03").dep_seat_id },
+      data: { status: "Sold", invoice_id: invoice.invoice_id } });
+
+    if (status === "Ended") {
+      await db.trip.update({ where: { trip_id: trip.trip_id }, data: { is_active: false } });
+    }
+    for (const actor of [adminActor, rmActor, hr]) {
+      const map = await readManagedSeatMap(db, actor, dep.departure_id, now);
+      assert.equal(map.departure_id, dep.departure_id);
+      assert.equal(map.booking_seat_limit, undefined);
+      assert.equal(map.vehicles.length, 1);
+      assert.equal(map.vehicles[0].plate_number, "51B-999.88");
+      assert.deepEqual(map.vehicles[0].seats.map((s) => `${s.seat_name}:${s.status}`), ["A01:Available", "A02:Locked", "A03:Sold"]);
+      const serialized = JSON.stringify(map);
+      for (const secret of [`GTSECRET${status}`, "invoice", "locked_until", "Người Mua", "0911111111"]) {
+        assert.ok(!serialized.includes(secret), secret);
+      }
+      assert.equal((await db.departureSeat.findUniqueOrThrow({ where: { dep_seat_id: byName.get("A01").dep_seat_id } })).status, "Locked");
+    }
+    if (status === "Ended") {
+      await db.trip.update({ where: { trip_id: trip.trip_id }, data: { is_active: true } });
+    }
+  }
+
+  const probe = await departure({ status: "Confirmed" });
+  await assert.rejects(readManagedSeatMap(db, customerActor, probe.departure_id, now), { code: "FORBIDDEN", status: 403 });
+  await assert.rejects(readManagedSeatMap(db, leaderActor, probe.departure_id, now), { code: "FORBIDDEN", status: 403 });
+  await assert.rejects(readManagedSeatMap(db, lockedActor, probe.departure_id, now), { code: "UNAUTHENTICATED", status: 401 });
+  await assert.rejects(readManagedSeatMap(db, { user_id: adminUser.user_id, role: "Admin", auth_version: 9 }, probe.departure_id, now), { code: "UNAUTHENTICATED", status: 401 });
+  await assert.rejects(readManagedSeatMap(db, adminActor, 2147483647, now), { code: "NOT_FOUND", status: 404 });
+  await assert.rejects(readManagedSeatMap(db, adminActor, 0, now), { code: "INVALID_INPUT", status: 422 });
 });
