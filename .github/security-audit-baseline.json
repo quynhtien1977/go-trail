@@ -1,7 +1,7 @@
 {
-  "version": "1.7.0",
-  "reviewedAt": "2026-12-03",
-  "reviewDeadline": "2026-12-17T23:59:59Z",
-  "notes": "Reviewed the current package lock on 2026-12-03 using the online npm registry. The audit returned zero advisories. Removed the exception for deepmerge because GitHub withdrew GHSA-gcqx-w48m-w2h4 on 2026-11-16 (https://github.com/advisories/GHSA-gcqx-w48m-w2h4). No exceptions are approved in this baseline.",
+  "version": "1.8.0",
+  "reviewedAt": "2026-12-25",
+  "reviewDeadline": "2027-01-08T23:59:59Z",
+  "notes": "Reviewed the current package lock on 2026-12-25 using the online npm registry. Patched transitive advisories in hono, postcss-selector-parser, and semver via npm audit fix and overrode transitive mysql2 to 3.27.0 in package.json (keeping prisma 7.10.1). The online audit returned zero advisories. No exceptions are approved in this baseline.",
   "exceptions": []
 }

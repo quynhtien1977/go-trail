@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "src/components/accounts/back-office-shell.tsx"
+        ],
+        "createdAt": "2026-11-27T16:50:48.251Z",
+        "reason": "Go-Trail DESIGN.md section 8.4 specifies a 4px yellow active navigation indicator; this is a navigation link, not a card."
+      }
+    ]
+  }
+}

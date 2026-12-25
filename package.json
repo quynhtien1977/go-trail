@@ -70,6 +70,7 @@
   },
   "overrides": {
     "minimatch@10": "11.0.10",
-    "effect": "3.22.5"
+    "effect": "3.22.5",
+    "mysql2": "3.27.0"
   }
 }
